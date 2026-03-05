@@ -45,7 +45,6 @@ export default function OnboardingScreen() {
 
   async function handleComplete() {
     await setHasSeenOnboarding(true);
-    router.replace(isLoggedIn ? "/(tabs)" : "/login");
   }
 
   function handleNext() {

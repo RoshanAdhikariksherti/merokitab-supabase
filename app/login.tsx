@@ -43,7 +43,7 @@ export default function LoginScreen() {
     setLoading(true);
     try {
       const ok = await login(email.trim(), password);
-      if (ok) { router.replace("/(tabs)"); return; }
+      if (ok) return;
       showToast("Invalid email or password.", "error");
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Login failed";
@@ -62,7 +62,7 @@ export default function LoginScreen() {
     setGLoading(true);
     try {
       const ok = await googleLogin();
-      if (ok) { router.replace("/(tabs)"); return; }
+      if (ok) return;
       // Don't show error — the useEffect auto-complete in AppContext may still handle the redirect
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Google login failed";

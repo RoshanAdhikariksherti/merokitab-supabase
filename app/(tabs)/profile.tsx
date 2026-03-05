@@ -136,7 +136,6 @@ export default function ProfileScreen() {
   function handleLogout() {
     showLogoutConfirm(async () => {
       await logout();
-      router.replace("/login");
     });
   }
 

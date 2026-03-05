@@ -31,11 +31,7 @@ export default function TabLayout() {
   const { browseNewBooksCount } = useBooksState();
   const unreadChatCount = chats.reduce((sum, chat) => sum + (chat.unreadCount || 0), 0);
 
-  useEffect(() => {
-    if (!isLoading && !isLoggedIn) {
-      router.replace("/login");
-    }
-  }, [isLoading, isLoggedIn]);
+
 
   if (isLoading || !isLoggedIn) return null;
 

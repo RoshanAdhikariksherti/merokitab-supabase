@@ -88,7 +88,6 @@ export default function SettingsScreen() {
   function handleLogout() {
     showLogoutConfirm(async () => {
       await logout();
-      router.replace("/login");
     });
   }
 
