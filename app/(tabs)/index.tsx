@@ -1,0 +1,423 @@
+import React, { useState, useMemo, useEffect } from "react";
+import {
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, FlatList, Platform, Image,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import { router } from "expo-router";
+import {
+  useBooksState,
+  useNotificationsState,
+  useSessionState,
+} from "@/context/AppContext";
+import { BookCard } from "@/components/BookCard";
+import { AdBanner } from "@/components/AdBanner";
+import type { BookCategory, Book } from "@/context/AppContext";
+
+const CATEGORIES: { label: BookCategory; icon: string }[] = [
+  { label: "Fiction", icon: "book" },
+  { label: "Science", icon: "flask" },
+  { label: "Education", icon: "school" },
+  { label: "Technology", icon: "laptop" },
+  { label: "Literature", icon: "reader" },
+  { label: "Children", icon: "happy" },
+  { label: "History", icon: "time" },
+  { label: "Softcopy", icon: "cloud-download" },
+];
+
+const OFFER_SECTIONS = [
+  { title: "Hot Deal", subtitle: "Save extra Rs. 80 on combos above Rs. 999", badge: "HOT", color: "#EF4444" },
+  { title: "Black Friday", subtitle: "Limited-time markdown on selected bestsellers", badge: "BF", color: "#111827" },
+  { title: "Festival Offer", subtitle: "Dashain/Tihar special cashback up to Rs. 150", badge: "FEST", color: "#EA580C" },
+  { title: "Student Pick", subtitle: "Exam prep bundle discount for 3+ books", badge: "STUDY", color: "#194a7a" },
+];
+
+export default function HomeScreen() {
+  const insets = useSafeAreaInsets();
+  const { books, aiSearch } = useBooksState();
+  const { profile, colors, t } = useSessionState();
+  const { unreadNotifCount } = useNotificationsState();
+  const [searchText, setSearchText] = useState("");
+  const [aiSuggestions, setAiSuggestions] = useState<Book[]>([]);
+  const topInset = Platform.OS === "web" ? 67 : insets.top;
+
+  const availableBooks = useMemo(() => books.filter((book) => !book.isSold), [books]);
+  const newArrivals = useMemo(
+    () =>
+      [...availableBooks]
+        .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime())
+        .slice(0, 10),
+    [availableBooks],
+  );
+  const nearYou = useMemo(
+    () =>
+      [...availableBooks]
+        .filter(
+          (b) =>
+            (b.distance || 999) <= 20 &&
+            b.sellerPhone !== profile.id &&
+            b.sellerPhone !== profile.userId &&
+            b.sellerPhone !== profile.phone,
+        )
+        .sort((a, b) => (a.distance || 999) - (b.distance || 999))
+        .slice(0, 8),
+    [availableBooks, profile.id, profile.userId, profile.phone],
+  );
+  const softcopies = useMemo(() => availableBooks.filter((book) => book.isSoftcopy).slice(0, 6), [availableBooks]);
+
+  const topSellers = useMemo(() => {
+    const map: Record<string, { name: string; location: string; count: number; phone: string; sellerKey: string; avatar?: string }> = {};
+    availableBooks.forEach((b, idx) => {
+      const sellerPhone = String(b.sellerPhone || "").trim();
+      const sellerName = String(b.sellerName || "Seller").trim();
+      const mapKey = sellerPhone || `${sellerName.toLowerCase()}-${idx}`;
+      if (!map[mapKey]) {
+        map[mapKey] = {
+          name: sellerName || "Seller",
+          location: String(b.sellerLocation || "").trim(),
+          count: 0,
+          phone: sellerPhone,
+          sellerKey: mapKey,
+          avatar: String(b.sellerAvatar || "").trim() || undefined,
+        };
+      }
+      map[mapKey].count++;
+      if (!map[mapKey].avatar && b.sellerAvatar) {
+        map[mapKey].avatar = String(b.sellerAvatar);
+      }
+    });
+    return Object.values(map).sort((a, b) => b.count - a.count).slice(0, 6);
+  }, [availableBooks]);
+
+  function handleSearch() {
+    if (searchText.trim()) router.push({ pathname: "/browse", params: { q: searchText.trim() } });
+  }
+
+  function handleNearMe() {
+    router.push({ pathname: "/browse", params: { sort: "near" } });
+  }
+
+  function handleCategoryPress(category: BookCategory) {
+    router.push({ pathname: "/browse", params: { category } });
+  }
+
+  useEffect(() => {
+    const query = searchText.trim();
+    if (query.length <= 2) {
+      setAiSuggestions([]);
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(() => {
+      void (async () => {
+        const result = await aiSearch(query);
+        if (!active) return;
+        if (Array.isArray(result)) {
+          setAiSuggestions(result.slice(0, 3));
+          return;
+        }
+        setAiSuggestions([]);
+      })();
+    }, 300);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [searchText, aiSearch]);
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
+        {/* Premium Header */}
+        <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={[styles.header, { paddingTop: topInset + 12 }]}>
+          <View style={styles.headerTop}>
+            <View>
+              <Text style={styles.greeting}>{t("namaste")}</Text>
+              <Text style={styles.userName}>{profile.name}</Text>
+            </View>
+            <View style={styles.headerIcons}>
+              <Pressable style={styles.roundBtn} onPress={() => router.push("/notifications")}>
+                <Ionicons name="notifications-outline" size={22} color="#fff" />
+                {(unreadNotifCount > 0) && (
+                  <View style={[styles.badge, { backgroundColor: colors.error }]}>
+                    <Text style={styles.badgeNum}>{unreadNotifCount > 99 ? "99+" : unreadNotifCount}</Text>
+                  </View>
+                )}
+              </Pressable>
+              <Pressable style={styles.logoWrap}>
+                <Ionicons name="sparkles" size={16} color={colors.accent} />
+                <Text style={styles.logoText}>MK Pro</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {/* AI Search Bar */}
+          <View style={styles.searchContainer}>
+            <View style={[styles.searchBar, { backgroundColor: colors.surface }]}>
+              <Ionicons name="search" size={20} color={colors.primary} style={{ marginLeft: 15 }} />
+              <TextInput
+                style={[styles.searchInput, { color: colors.textPrimary }]}
+                placeholder={t("search")} placeholderTextColor={colors.textTertiary}
+                value={searchText} onChangeText={setSearchText} onSubmitEditing={handleSearch}
+              />
+            </View>
+            <Pressable style={[styles.nearMeBtn, { backgroundColor: colors.accent }]} onPress={handleNearMe}>
+              <Ionicons name="navigate" size={22} color="#fff" />
+            </Pressable>
+          </View>
+
+          {/* AI Suggestions Overlay (Simple) */}
+          {aiSuggestions.length > 0 && (
+            <View style={[styles.aiOverlay, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+              <View style={styles.aiLabel}>
+                <Ionicons name="sparkles" size={14} color={colors.accent} />
+                <Text style={[styles.aiText, { color: colors.textSecondary }]}>{t("aiSearchLabel")}</Text>
+              </View>
+              {aiSuggestions.map((b, idx) => (
+                <Pressable
+                  key={`ai-${b.id || "no-id"}-${idx}`}
+                  style={styles.aiItem}
+                  onPress={() => b.id && router.push({ pathname: "/book/[id]", params: { id: b.id } })}
+                  disabled={!b.id}
+                >
+                  <Ionicons name="book-outline" size={14} color={colors.textTertiary} />
+                  <Text style={[styles.aiItemText, { color: colors.textPrimary }]}>{b.title}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </LinearGradient>
+
+        {/* Categories Grid (Upgraded) */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{t("browseByCategory")}</Text>
+          <View style={styles.categoryGrid}>
+            {CATEGORIES.map(cat => (
+              <Pressable key={cat.label} style={styles.categoryCard} onPress={() => handleCategoryPress(cat.label)}>
+                <View style={[styles.categoryIconWrap, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
+                  <Ionicons name={cat.icon as any} size={24} color={colors.primary} />
+                </View>
+                <Text style={[styles.categoryLabel, { color: colors.textSecondary }]}>{t(cat.label)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        {/* Near You Section */}
+        {nearYou.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 {t("nearYou")}</Text>
+              <Pressable onPress={() => router.push("/browse")}>
+                <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+              </Pressable>
+            </View>
+            <FlatList
+              horizontal
+              data={nearYou}
+              keyExtractor={(item, idx) => item.id || `near-${idx}-${item.title || "book"}`}
+              renderItem={({ item }) => <View style={{ marginLeft: 16 }}><BookCard book={item} colors={colors} /></View>}
+              showsHorizontalScrollIndicator={false}
+              snapToInterval={172}
+              decelerationRate="fast"
+              initialNumToRender={5}
+              maxToRenderPerBatch={5}
+              windowSize={5}
+              removeClippedSubviews={Platform.OS === "android"}
+            />
+          </View>
+        )}
+
+        {/* Softcopy Category */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Softcopy Category</Text>
+            <Pressable onPress={() => router.push({ pathname: "/browse", params: { filter: "softcopy" } })}>
+              <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+            </Pressable>
+          </View>
+          {softcopies.length > 0 ? (
+            <FlatList
+              horizontal
+              data={softcopies}
+              keyExtractor={(item, idx) => item.id || `soft-${idx}-${item.title || "book"}`}
+              renderItem={({ item }) => <View style={{ marginLeft: 16 }}><BookCard book={item} colors={colors} /></View>}
+              showsHorizontalScrollIndicator={false}
+              initialNumToRender={5}
+              maxToRenderPerBatch={5}
+              windowSize={5}
+              removeClippedSubviews={Platform.OS === "android"}
+            />
+          ) : (
+            <View style={{ paddingHorizontal: 16 }}>
+              <Pressable
+                style={[styles.emptySoftcopyCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+                onPress={() => router.push({ pathname: "/browse", params: { filter: "softcopy" } })}
+              >
+                <Ionicons name="cloud-download-outline" size={22} color={colors.primary} />
+                <Text style={[styles.emptySoftcopyText, { color: colors.textSecondary }]}>No softcopy listed yet. Tap to explore digital category.</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+
+        <AdBanner size="banner" />
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Offers for You</Text>
+          </View>
+          <View style={{ paddingHorizontal: 16 }}>
+            <View style={[styles.offerCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
+              <View style={styles.offerGrid}>
+                {OFFER_SECTIONS.map((offer) => (
+                  <View key={offer.title} style={[styles.offerItem, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+                    <View style={[styles.offerBadge, { backgroundColor: offer.color }]}>
+                      <Text style={styles.offerBadgeText}>{offer.badge}</Text>
+                    </View>
+                    <Text style={[styles.offerItemTitle, { color: colors.textPrimary }]}>{offer.title}</Text>
+                    <Text style={[styles.offerItemSub, { color: colors.textSecondary }]} numberOfLines={2}>
+                      {offer.subtitle}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          </View>
+        </View>
+
+        {/* Top Sellers */}
+        {topSellers.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>🏆 {t("topSellers")}</Text>
+              <Pressable onPress={() => router.push("/browse")}>
+                <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+              </Pressable>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16 }}>
+              {topSellers.map((seller, idx) => (
+                <Pressable
+                  key={seller.sellerKey || `seller-${idx}`}
+                  style={[styles.sellerCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}
+                  onPress={() => seller.phone && router.push({ pathname: "/seller/[id]", params: { id: seller.phone } })}
+                  disabled={!seller.phone}
+                >
+                  {seller.avatar ? (
+                    <Image source={{ uri: seller.avatar }} style={styles.sellerAvatarImg} />
+                  ) : (
+                    <LinearGradient colors={[colors.primary, colors.primaryDark]} style={styles.sellerAvatar}>
+                      <Text style={styles.sellerAvatarText}>{seller.name.charAt(0)}</Text>
+                    </LinearGradient>
+                  )}
+                  <Text style={[styles.sellerName, { color: colors.textPrimary }]} numberOfLines={1}>{seller.name}</Text>
+                  <View style={[styles.sellerBadge, { backgroundColor: colors.tag }]}>
+                    <Text style={[styles.sellerCount, { color: colors.primary }]}>{seller.count} books</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
+        {/* Broker-Free Banner */}
+        <View style={styles.bannerSection}>
+          <LinearGradient colors={[colors.primary, colors.primaryDark]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.banner}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.bannerTag}>{t("premiumUi")}</Text>
+              <Text style={styles.bannerTitle}>{t("buyAndSell")}</Text>
+              <Text style={styles.bannerSub}>{t("turnOldBooks")}</Text>
+              <Pressable style={styles.bannerBtn} onPress={() => router.push("/sell")}>
+                <Text style={[styles.bannerBtnText, { color: colors.primary }]}>{t("sellABook")}</Text>
+              </Pressable>
+            </View>
+            <Ionicons name="infinite" size={100} color="rgba(255,255,255,0.1)" style={{ position: "absolute", right: -20 }} />
+          </LinearGradient>
+        </View>
+
+        {/* New Arrivals List */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>🆕 {t("newArrivals")}</Text>
+            <Pressable onPress={() => router.push("/browse")}>
+              <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+            </Pressable>
+          </View>
+          <View style={{ paddingHorizontal: 16 }}>
+            {newArrivals.slice(0, 6).map((book, idx) => (
+              <BookCard key={book.id || `new-${idx}-${book.title || "book"}`} book={book} horizontal colors={colors} />
+            ))}
+          </View>
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  header: { paddingBottom: 28, paddingHorizontal: 16, borderBottomLeftRadius: 32, borderBottomRightRadius: 32 },
+  headerTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 },
+  greeting: { fontSize: 13, fontFamily: "Poppins_400Regular", color: "rgba(255,255,255,0.8)" },
+  userName: { fontSize: 22, fontFamily: "Poppins_700Bold", color: "#fff" },
+  headerIcons: { flexDirection: "row", alignItems: "center", gap: 12 },
+  roundBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.15)", alignItems: "center", justifyContent: "center" },
+  badgeNum: { color: "#fff", fontSize: 8, fontFamily: "Poppins_700Bold" },
+  badge: { position: "absolute", top: 10, right: 10, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: "#fff" },
+  logoWrap: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#fff", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 },
+  logoText: { fontSize: 13, fontFamily: "Poppins_700Bold", color: "#1B5E20" },
+  searchContainer: { flexDirection: "row", gap: 10, alignItems: "center" },
+  searchBar: { flex: 1, flexDirection: "row", alignItems: "center", borderRadius: 16, height: 54, elevation: 10, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 10 },
+  searchInput: { flex: 1, fontSize: 15, fontFamily: "Poppins_500Medium", paddingHorizontal: 12, height: "100%" },
+  nearMeBtn: { width: 54, height: 54, borderRadius: 16, alignItems: "center", justifyContent: "center", elevation: 5 },
+  aiOverlay: { marginHorizontal: 0, marginTop: 10, borderRadius: 16, padding: 12, gap: 10, elevation: 8 },
+  aiLabel: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 },
+  aiText: { fontSize: 11, fontFamily: "Poppins_600SemiBold" },
+  aiItem: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 4 },
+  aiItemText: { fontSize: 14, fontFamily: "Poppins_500Medium" },
+  section: { marginTop: 28 },
+  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
+  sectionTitle: { fontSize: 18, fontFamily: "Poppins_700Bold", paddingHorizontal: 16 },
+  seeAll: { fontSize: 13, fontFamily: "Poppins_600SemiBold", marginRight: 16 },
+  categoryGrid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 10 },
+  categoryCard: { width: "25%", alignItems: "center", marginBottom: 16 },
+  categoryIconWrap: { width: 58, height: 58, borderRadius: 20, alignItems: "center", justifyContent: "center", marginBottom: 8, elevation: 4, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 1, shadowRadius: 6 },
+  categoryLabel: { fontSize: 10, fontFamily: "Poppins_600SemiBold", textAlign: "center" },
+  sellerCard: { width: 120, borderRadius: 20, padding: 16, marginRight: 12, alignItems: "center", elevation: 3, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 1, shadowRadius: 6 },
+  sellerAvatar: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", marginBottom: 10 },
+  sellerAvatarImg: { width: 56, height: 56, borderRadius: 28, marginBottom: 10, backgroundColor: "#E5E7EB" },
+  sellerAvatarText: { fontSize: 24, fontFamily: "Poppins_700Bold", color: "#fff" },
+  sellerName: { fontSize: 13, fontFamily: "Poppins_700Bold", textAlign: "center" },
+  sellerBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, marginTop: 8 },
+  sellerCount: { fontSize: 10, fontFamily: "Poppins_700Bold" },
+  emptySoftcopyCard: {
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  emptySoftcopyText: { flex: 1, fontSize: 12, fontFamily: "Poppins_500Medium", lineHeight: 17 },
+  offerCard: {
+    borderRadius: 20, padding: 14, shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.1, shadowRadius: 12, elevation: 4,
+    borderWidth: 1, borderColor: "rgba(255,255,255,0.24)",
+  },
+  offerGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  offerItem: { width: "48%", borderWidth: 1, borderRadius: 14, padding: 10, minHeight: 96 },
+  offerBadge: { alignSelf: "flex-start", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 8 },
+  offerBadgeText: { color: "#fff", fontSize: 9, fontFamily: "Poppins_700Bold" },
+  offerItemTitle: { fontSize: 12, fontFamily: "Poppins_700Bold", marginBottom: 3 },
+  offerItemSub: { fontSize: 11, fontFamily: "Poppins_400Regular", lineHeight: 15 },
+  bannerSection: { paddingHorizontal: 16, marginTop: 30 },
+  banner: { borderRadius: 24, padding: 24, flexDirection: "row", alignItems: "center", overflow: "hidden" },
+  bannerTag: { fontSize: 10, fontFamily: "Poppins_700Bold", color: "rgba(255,255,255,0.7)", letterSpacing: 1.5, marginBottom: 6 },
+  bannerTitle: { fontSize: 24, fontFamily: "Poppins_800ExtraBold", color: "#fff", lineHeight: 30 },
+  bannerSub: { fontSize: 13, fontFamily: "Poppins_400Regular", color: "rgba(255,255,255,0.9)", marginTop: 4, marginBottom: 20 },
+  bannerBtn: { backgroundColor: "#fff", paddingHorizontal: 22, paddingVertical: 12, borderRadius: 14, alignSelf: "flex-start" },
+  bannerBtnText: { fontSize: 14, fontFamily: "Poppins_700Bold" },
+});

@@ -1,0 +1,191 @@
+import { router, Tabs } from "expo-router";
+import { BlurView } from "expo-blur";
+import { Platform, StyleSheet, View, Text } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import React, { useEffect } from "react";
+import * as Haptics from "expo-haptics";
+import {
+  useBooksState,
+  useCartState,
+  useChatsState,
+  useNotificationsState,
+  useSessionState,
+} from "@/context/AppContext";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+function Badge({ count, color }: { count: number; color: string }) {
+  if (count === 0) return null;
+  return (
+    <View style={[styles.badge, { backgroundColor: color }]}>
+      <Text style={styles.badgeText}>{count > 99 ? "99+" : count}</Text>
+    </View>
+  );
+}
+
+export default function TabLayout() {
+  const insets = useSafeAreaInsets();
+  const { colors, theme, isLoggedIn, isLoading } = useSessionState();
+  const { cartCount, hasSeenCart } = useCartState();
+  const { chats } = useChatsState();
+  const { unreadNotifCount, setNotifications } = useNotificationsState();
+  const { browseNewBooksCount } = useBooksState();
+  const unreadChatCount = chats.reduce((sum, chat) => sum + (chat.unreadCount || 0), 0);
+
+  useEffect(() => {
+    if (!isLoading && !isLoggedIn) {
+      router.replace("/login");
+    }
+  }, [isLoading, isLoggedIn]);
+
+  if (isLoading || !isLoggedIn) return null;
+
+  function markAllNotifsRead() {
+    if (setNotifications) {
+      setNotifications((prev) => prev.map((notification) => ({ ...notification, read: true })));
+    }
+  }
+  const isIOS = Platform.OS === "ios";
+  const isDark = theme === "dark";
+
+  const CONTENT_HEIGHT = 56;
+  const bottomInset = insets.bottom;
+
+  async function handleTabPress() {
+    if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }
+
+  return (
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.textTertiary,
+        tabBarLabelStyle: {
+          fontFamily: "Poppins_700Bold",
+          fontSize: 10,
+          marginBottom: 2,
+        },
+        tabBarStyle: {
+          position: "absolute",
+          backgroundColor: isIOS ? "transparent" : colors.surface,
+          borderTopWidth: 1,
+          borderTopColor: colors.border,
+          height: CONTENT_HEIGHT + bottomInset,
+          paddingBottom: bottomInset + 4,
+          paddingTop: 6,
+          elevation: 12,
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: -3 },
+          shadowOpacity: 0.08,
+          shadowRadius: 12,
+        },
+        tabBarBackground: () =>
+          isIOS ? (
+            <BlurView intensity={90} tint={isDark ? "dark" : "light"} style={StyleSheet.absoluteFill} />
+          ) : null,
+        tabBarHideOnKeyboard: true,
+      }}
+    >
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: "Home",
+          tabBarIcon: ({ color, focused }) => (
+            <View>
+              <Ionicons name={focused ? "home" : "home-outline"} size={22} color={color} />
+              {/* Only show badge when NOT on this tab */}
+              {!focused && <Badge count={unreadNotifCount || 0} color={colors.error} />}
+            </View>
+          ),
+        }}
+        listeners={{
+          tabPress: (e) => {
+            handleTabPress();
+            // Clear notif badge when home is tapped
+            markAllNotifsRead();
+          }
+        }}
+      />
+      <Tabs.Screen
+        name="browse"
+        options={{
+          title: "Browse",
+          tabBarIcon: ({ color, focused }) => (
+            <View>
+              <Ionicons name={focused ? "library" : "library-outline"} size={22} color={color} />
+              <Badge count={browseNewBooksCount || 0} color={colors.accent} />
+            </View>
+          ),
+        }}
+        listeners={{ tabPress: handleTabPress }}
+      />
+      <Tabs.Screen
+        name="sell"
+        options={{
+          title: "Sell",
+          tabBarIcon: ({ color, focused }) => (
+            <View style={[styles.sellBtn, { backgroundColor: colors.primary }]}>
+              <Ionicons name="add" size={26} color="#fff" />
+            </View>
+          ),
+          tabBarLabel: () => null,
+        }}
+        listeners={{ tabPress: handleTabPress }}
+      />
+      <Tabs.Screen
+        name="cart"
+        options={{
+          title: "Cart",
+          tabBarIcon: ({ color, focused }) => (
+            <View>
+              <Ionicons name={focused ? "cart" : "cart-outline"} size={22} color={color} />
+              <Badge count={cartCount === 0 || hasSeenCart ? 0 : cartCount} color={colors.error} />
+            </View>
+          ),
+        }}
+        listeners={{ tabPress: handleTabPress }}
+      />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          title: "Profile",
+          tabBarIcon: ({ color, focused }) => (
+            <View>
+              <Ionicons name={focused ? "person" : "person-outline"} size={22} color={color} />
+              <Badge count={unreadChatCount} color={colors.error} />
+            </View>
+          ),
+        }}
+        listeners={{ tabPress: handleTabPress }}
+      />
+    </Tabs>
+  );
+}
+
+const styles = StyleSheet.create({
+  badge: {
+    position: "absolute",
+    top: -6,
+    right: -10,
+    borderRadius: 8,
+    minWidth: 16,
+    height: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  badgeText: { color: "#fff", fontSize: 9, fontFamily: "Poppins_700Bold" },
+  sellBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+    elevation: 6,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+  },
+});

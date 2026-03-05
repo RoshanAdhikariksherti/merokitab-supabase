@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: merokitab-api
+    env: node
+    plan: starter
+    autoDeploy: true
+    buildCommand: npm ci && npm run server:build
+    startCommand: npm run server:prod
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: merokitab-postgres
+          property: connectionString
+      - key: DB_CLIENT
+        value: postgres
+      - key: PORT
+        value: "10000"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: FIREBASE_SERVER_KEY
+        sync: false
+      - key: AZURE_STORAGE_CONNECTION_STRING
+        sync: false
+      - key: AZURE_STORAGE_CONTAINER
+        value: merokitab-uploads
+      - key: PAYMENT_RECONCILE_INTERVAL_MS
+        value: "300000"
+
+databases:
+  - name: merokitab-postgres
+    plan: starter

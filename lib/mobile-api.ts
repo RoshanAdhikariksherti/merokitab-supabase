@@ -1,0 +1,958 @@
+import * as SecureStore from "expo-secure-store";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getApiUrlCandidates, markApiBaseUrlHealthy, getApiUrl } from "@/lib/query-client";
+
+export const AUTH_TOKEN_KEY = "mk_token";
+let secureStoreWarningShown = false;
+
+function logSecureStoreFallback(error: unknown) {
+  if (secureStoreWarningShown) return;
+  secureStoreWarningShown = true;
+  const message = error instanceof Error ? error.message : String(error);
+  console.warn(`SecureStore unavailable, falling back to AsyncStorage for auth token: ${message}`);
+}
+
+type RequestMethod = "GET" | "POST" | "PUT" | "DELETE";
+
+async function getAuthToken() {
+  try {
+    return await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+  } catch (error) {
+    logSecureStoreFallback(error);
+    return AsyncStorage.getItem(AUTH_TOKEN_KEY);
+  }
+}
+
+export async function getStoredAuthToken() {
+  return getAuthToken();
+}
+
+export async function setAuthToken(token: string) {
+  try {
+    await SecureStore.setItemAsync(AUTH_TOKEN_KEY, token);
+  } catch (error) {
+    logSecureStoreFallback(error);
+    await AsyncStorage.setItem(AUTH_TOKEN_KEY, token);
+  }
+}
+
+export async function clearAuthToken() {
+  try {
+    await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
+  } catch (error) {
+    logSecureStoreFallback(error);
+  }
+  await AsyncStorage.removeItem(AUTH_TOKEN_KEY);
+}
+
+/** Request timeout per URL candidate — keep low for fast failure feedback. */
+const PER_CANDIDATE_TIMEOUT_MS = 8_000;
+
+function buildUrl(path: string, params?: Record<string, string | number | boolean | undefined>) {
+  const baseUrl = getApiUrl().replace(/\/+$/, "");
+  return buildUrlForBase(baseUrl, path, params);
+}
+
+function buildUrlForBase(
+  baseUrl: string,
+  path: string,
+  params?: Record<string, string | number | boolean | undefined>,
+) {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const effectivePath =
+    baseUrl.toLowerCase().endsWith("/api") && normalizedPath.toLowerCase().startsWith("/api/")
+      ? normalizedPath.slice(4)
+      : normalizedPath;
+  const url = new URL(`${baseUrl}${effectivePath}`);
+
+  if (params) {
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== "") {
+        url.searchParams.set(key, String(value));
+      }
+    });
+  }
+
+  return url.toString();
+}
+
+function isNetworkFailure(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  if (error.name === "AbortError") return false;
+  const message = error.message.toLowerCase();
+  return (
+    message.includes("network request failed") ||
+    message.includes("failed to fetch") ||
+    message.includes("networkerror") ||
+    message.includes("load failed") ||
+    message.includes("fetch failed")
+  );
+}
+
+function withTimeout(signal: AbortSignal | undefined, timeoutMs: number) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      controller.abort();
+    } else {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+  }
+
+  const cleanup = () => {
+    clearTimeout(timeoutId);
+    if (signal) signal.removeEventListener("abort", onAbort);
+  };
+
+  return {
+    signal: controller.signal,
+    cleanup,
+    didTimeout: () => timedOut,
+  };
+}
+
+async function parseError(response: Response) {
+  try {
+    const data = await response.json();
+    if (data?.error === "Validation failed" && Array.isArray(data?.details) && data.details.length > 0) {
+      const first = data.details[0];
+      if (first?.path && first?.message) {
+        return `${first.path}: ${first.message}`;
+      }
+      if (first?.message) {
+        return String(first.message);
+      }
+    }
+    return data?.error || data?.message || `Request failed (${response.status})`;
+  } catch {
+    try {
+      const text = await response.text();
+      return text || `Request failed (${response.status})`;
+    } catch {
+      return `Request failed (${response.status})`;
+    }
+  }
+}
+
+export async function apiRequest<T>({
+  path,
+  method = "GET",
+  auth = false,
+  params,
+  body,
+  headers,
+  signal,
+}: {
+  path: string;
+  method?: RequestMethod;
+  auth?: boolean;
+  params?: Record<string, string | number | boolean | undefined>;
+  body?: unknown;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+}): Promise<T> {
+  const requestHeaders: Record<string, string> = { ...(headers || {}) };
+
+  if (auth) {
+    const token = (await getAuthToken())?.trim();
+    if (token) requestHeaders.Authorization = `Bearer ${token}`;
+  }
+
+  let requestBody: BodyInit | undefined;
+  if (body instanceof FormData) {
+    requestBody = body;
+  } else if (body !== undefined) {
+    requestHeaders["Content-Type"] = "application/json";
+    requestBody = JSON.stringify(body);
+  }
+
+  const baseCandidates = getApiUrlCandidates();
+  let lastNetworkError: Error | null = null;
+  const triedUrls: string[] = [];
+
+  for (const baseUrl of baseCandidates) {
+    const requestUrl = buildUrlForBase(baseUrl, path, params);
+    triedUrls.push(requestUrl);
+    const timeout = withTimeout(signal, PER_CANDIDATE_TIMEOUT_MS);
+    let response: Response;
+
+    try {
+      response = await fetch(requestUrl, {
+        method,
+        headers: requestHeaders,
+        body: requestBody,
+        signal: timeout.signal,
+      });
+      markApiBaseUrlHealthy(baseUrl);
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") {
+        if (timeout.didTimeout()) {
+          lastNetworkError = new Error(
+            `Request to ${baseUrl} timed out after ${PER_CANDIDATE_TIMEOUT_MS}ms`,
+          );
+          continue;
+        }
+
+        if (signal?.aborted) {
+          const abortError = new Error("Request canceled.");
+          abortError.name = "AbortError";
+          throw abortError;
+        }
+      }
+
+      if (isNetworkFailure(err)) {
+        lastNetworkError = err instanceof Error ? err : new Error(String(err));
+        continue;
+      }
+      throw err;
+    } finally {
+      timeout.cleanup();
+    }
+
+    if (!response.ok) {
+      if (auth && response.status === 401) {
+        // Token can become stale after server secret rotation; force clean session.
+        await clearAuthToken();
+      }
+      throw new Error(await parseError(response));
+    }
+
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      return {} as T;
+    }
+
+    return response.json() as Promise<T>;
+  }
+
+  // All candidates failed — build actionable error message
+  const defaultUrl = buildUrl(path, params);
+  const lastMsg = lastNetworkError?.message || "Network request failed";
+  const isTimeout = lastMsg.includes("timed out");
+  const hint = isTimeout
+    ? "Server may be slow or unreachable."
+    : "Make sure the API server is running and the device is on the same network.";
+  throw new Error(
+    `Cannot reach server (${defaultUrl}). ${hint} Tried: ${triedUrls.join(", ")}. Error: ${lastMsg}`,
+  );
+}
+
+export async function loginApi(email: string, password: string) {
+  return apiRequest<{
+    token?: string;
+    requiresTwoFactor?: boolean;
+    message?: string;
+    devTwoFactorCode?: string;
+    user: Record<string, unknown>;
+  }>({
+    path: "/api/auth/login",
+    method: "POST",
+    body: { email, password },
+  });
+}
+
+export async function signupApi(name: string, email: string, password: string) {
+  return apiRequest<{
+    verificationRequired: boolean;
+    user: Record<string, unknown>;
+    message?: string;
+    devEmailVerificationToken?: string;
+    devEmailVerificationCode?: string;
+  }>({
+    path: "/api/auth/signup",
+    method: "POST",
+    body: { name, email, password },
+  });
+}
+
+export async function forgotPasswordApi(email: string) {
+  return apiRequest<{
+    message: string;
+    devPasswordResetToken?: string;
+    devResetCode?: string;
+  }>({
+    path: "/api/auth/forgot-password",
+    method: "POST",
+    body: { email },
+  });
+}
+
+export async function resetPasswordApi(token: string, newPassword: string) {
+  return apiRequest<{
+    message: string;
+  }>({
+    path: "/api/auth/reset-password",
+    method: "POST",
+    body: { token, newPassword },
+  });
+}
+
+export async function verifyEmailApi(token: string) {
+  return apiRequest<{ message: string }>({
+    path: "/api/auth/verify-email",
+    method: "POST",
+    body: { token },
+  });
+}
+
+export async function resendVerificationApi(email: string) {
+  return apiRequest<{
+    message: string;
+    devEmailVerificationToken?: string;
+  }>({
+    path: "/api/auth/resend-verification",
+    method: "POST",
+    body: { email },
+  });
+}
+
+export async function socialLoginApi(
+  provider: "google",
+  payload: {
+    idToken?: string;
+    accessToken?: string;
+    email?: string;
+    name?: string;
+  },
+) {
+  return apiRequest<{
+    token: string;
+    user: Record<string, unknown>;
+  }>({
+    path: "/api/auth/social",
+    method: "POST",
+    body: {
+      provider,
+      idToken: payload.idToken,
+      accessToken: payload.accessToken,
+      email: payload.email,
+      name: payload.name,
+    },
+  });
+}
+
+export async function getMeApi() {
+  return apiRequest<Record<string, unknown>>({
+    path: "/api/auth/me",
+    auth: true,
+  });
+}
+
+export async function updateProfileApi(payload: Record<string, unknown>) {
+  return apiRequest<Record<string, unknown>>({
+    path: "/api/auth/profile",
+    method: "PUT",
+    auth: true,
+    body: payload,
+  });
+}
+
+export async function uploadAvatarApi(imageUri: string) {
+  const fd = new FormData();
+  fd.append("avatar", {
+    uri: imageUri,
+    name: `avatar-${Date.now()}.jpg`,
+    type: "image/jpeg",
+  } as unknown as Blob);
+
+  return apiRequest<{
+    avatar_url: string;
+    originalSize: number;
+    compressedSize: number;
+    message: string;
+  }>({
+    path: "/api/auth/avatar",
+    method: "POST",
+    auth: true,
+    body: fd,
+  });
+}
+
+export async function enableTwoFactorApi(password: string) {
+  return apiRequest<{ message: string }>({
+    path: "/api/auth/2fa/enable",
+    method: "POST",
+    auth: true,
+    body: { password },
+  });
+}
+
+export async function disableTwoFactorApi(password: string) {
+  return apiRequest<{ message: string }>({
+    path: "/api/auth/2fa/disable",
+    method: "POST",
+    auth: true,
+    body: { password },
+  });
+}
+
+export async function getBooksApi(params?: Record<string, string | number | boolean | undefined>) {
+  return apiRequest<{ books: Array<Record<string, unknown>> }>({
+    path: "/api/books",
+    params,
+    auth: true,
+  });
+}
+
+export async function createBookApi(payload: {
+  title: string;
+  author: string;
+  description?: string;
+  category?: string;
+  categories?: string[];
+  condition?: string;
+  price: number;
+  original_price?: number;
+  negotiable?: boolean;
+  is_softcopy?: boolean;
+  pickup_location?: string;
+  imageUri?: string;
+  pdfUri?: string;
+}, signal?: AbortSignal) {
+  const fd = new FormData();
+  fd.append("title", payload.title);
+  fd.append("author", payload.author);
+  fd.append("description", payload.description || "");
+  fd.append("category", payload.category || "Fiction");
+  fd.append("categories", JSON.stringify(payload.categories || [payload.category || "Fiction"]));
+  fd.append("condition", payload.condition || "Good");
+  fd.append("price", String(payload.price));
+  fd.append("original_price", String(payload.original_price || payload.price));
+  fd.append("negotiable", payload.negotiable ? "true" : "false");
+  fd.append("is_softcopy", payload.is_softcopy ? "true" : "false");
+  fd.append("pickup_location", payload.pickup_location || "");
+
+  if (payload.imageUri) {
+    fd.append("image", {
+      uri: payload.imageUri,
+      name: `book-${Date.now()}.jpg`,
+      type: "image/jpeg",
+    } as unknown as Blob);
+  }
+
+  if (payload.pdfUri) {
+    fd.append("pdf", {
+      uri: payload.pdfUri,
+      name: `book-${Date.now()}.pdf`,
+      type: "application/pdf",
+    } as unknown as Blob);
+  }
+
+  return apiRequest<Record<string, unknown>>({
+    path: "/api/books",
+    method: "POST",
+    auth: true,
+    body: fd,
+    signal,
+  });
+}
+
+export async function detectBookImageApi(imageUri: string, signal?: AbortSignal) {
+  const fd = new FormData();
+  fd.append("image", {
+    uri: imageUri,
+    name: `detect-${Date.now()}.jpg`,
+    type: "image/jpeg",
+  } as unknown as Blob);
+
+  return apiRequest<{
+    isBook: boolean;
+    confidence: number;
+    reasons: string[];
+    imageUrl?: string;
+    originalSize?: number;
+    compressedSize?: number;
+    suggestedTitle?: string;
+    message?: string;
+  }>({
+    path: "/api/books/detect",
+    method: "POST",
+    auth: true,
+    body: fd,
+    signal,
+  });
+}
+
+type UpdateBookPayload = {
+  title?: string;
+  author?: string;
+  price?: number;
+  description?: string;
+  condition?: string;
+  status?: "active" | "sold";
+  imageUri?: string;
+  pdfUri?: string;
+};
+
+function isLocalAssetUri(uri: string) {
+  return /^(file|content|ph|assets-library):/i.test(uri.trim());
+}
+
+export async function updateBookApi(bookId: string, payload: UpdateBookPayload) {
+  const imageUri = (payload.imageUri || "").trim();
+  const pdfUri = (payload.pdfUri || "").trim();
+  const hasUploadFile = Boolean(
+    (imageUri && isLocalAssetUri(imageUri)) || (pdfUri && isLocalAssetUri(pdfUri)),
+  );
+
+  if (hasUploadFile) {
+    const fd = new FormData();
+    if (payload.title !== undefined) fd.append("title", payload.title);
+    if (payload.author !== undefined) fd.append("author", payload.author);
+    if (payload.price !== undefined) fd.append("price", String(payload.price));
+    if (payload.description !== undefined) fd.append("description", payload.description);
+    if (payload.condition !== undefined) fd.append("condition", payload.condition);
+    if (payload.status !== undefined) fd.append("status", payload.status);
+
+    if (imageUri && isLocalAssetUri(imageUri)) {
+      fd.append("image", {
+        uri: imageUri,
+        name: `book-update-${Date.now()}.jpg`,
+        type: "image/jpeg",
+      } as unknown as Blob);
+    }
+
+    if (pdfUri && isLocalAssetUri(pdfUri)) {
+      fd.append("pdf", {
+        uri: pdfUri,
+        name: `book-update-${Date.now()}.pdf`,
+        type: "application/pdf",
+      } as unknown as Blob);
+    }
+
+    return apiRequest<Record<string, unknown>>({
+      path: `/api/books/${bookId}`,
+      method: "PUT",
+      auth: true,
+      body: fd,
+    });
+  }
+
+  return apiRequest<Record<string, unknown>>({
+    path: `/api/books/${bookId}`,
+    method: "PUT",
+    auth: true,
+    body: payload,
+  });
+}
+
+export async function getCartApi() {
+  return apiRequest<{
+    items: Array<{ book_id: string; quantity: number }>;
+  }>({
+    path: "/api/cart",
+    auth: true,
+  });
+}
+
+export async function addToCartApi(bookId: string) {
+  return apiRequest<Record<string, unknown>>({
+    path: "/api/cart",
+    method: "POST",
+    auth: true,
+    body: { bookId },
+  });
+}
+
+export async function removeFromCartApi(bookId: string) {
+  return apiRequest<Record<string, unknown>>({
+    path: `/api/cart/${bookId}`,
+    method: "DELETE",
+    auth: true,
+  });
+}
+
+export async function clearCartApi() {
+  return apiRequest<Record<string, unknown>>({
+    path: "/api/cart",
+    method: "DELETE",
+    auth: true,
+  });
+}
+
+export async function placeOrderApi(paymentMethod: "esewa" | "khalti") {
+  return apiRequest<{
+    orders: Array<{ id: string; orderNumber?: string; paymentReference?: string }>;
+    total: number;
+    paymentRequired?: boolean;
+    message: string;
+  }>({
+    path: "/api/orders",
+    method: "POST",
+    auth: true,
+    body: { paymentMethod },
+  });
+}
+
+export async function initiateEsewaPaymentApi(
+  orderId: string,
+  successUrl: string,
+  failureUrl: string,
+) {
+  return apiRequest<{
+    orderId: string;
+    orderNumber: string;
+    paymentMethod: "esewa";
+    totalAmount: number;
+    checkoutUrl: string;
+    paymentUrl: string;
+    fields: Record<string, string>;
+  }>({
+    path: "/api/payments/esewa/initiate",
+    method: "POST",
+    auth: true,
+    body: { orderId, successUrl, failureUrl },
+  });
+}
+
+export async function initiateKhaltiPaymentApi(
+  orderId: string,
+  returnUrl: string,
+  websiteUrl: string,
+) {
+  return apiRequest<{
+    orderId: string;
+    orderNumber: string;
+    paymentMethod: "khalti";
+    pidx: string;
+    paymentUrl: string;
+    expiresAt?: string;
+  }>({
+    path: "/api/payments/khalti/initiate",
+    method: "POST",
+    auth: true,
+    body: { orderId, returnUrl, websiteUrl },
+  });
+}
+
+export async function verifyPaymentApi(payload: {
+  orderId: string;
+  transactionUuid?: string;
+  pidx?: string;
+}) {
+  return apiRequest<{
+    order: Record<string, unknown>;
+  }>({
+    path: "/api/payments/verify",
+    method: "POST",
+    auth: true,
+    body: payload,
+  });
+}
+
+export async function getOrderPaymentEventsApi(orderId: string) {
+  return apiRequest<{
+    orderId: string;
+    summary: { total: number; completed: number; failed: number; pending: number };
+    events: Array<Record<string, unknown>>;
+  }>({
+    path: `/api/orders/${orderId}/payment-events`,
+    auth: true,
+  });
+}
+
+export async function getPaymentAuditApi(limit = 100) {
+  return apiRequest<{
+    summary: { total: number; completed: number; failed: number; pending: number };
+    events: Array<Record<string, unknown>>;
+  }>({
+    path: "/api/payments/audit",
+    auth: true,
+    params: { limit },
+  });
+}
+
+export async function reconcilePaymentsApi() {
+  return apiRequest<{
+    reconciled: number;
+    results: Array<{ orderId: string; result: string }>;
+  }>({
+    path: "/api/payments/reconcile",
+    method: "POST",
+    auth: true,
+    body: {},
+  });
+}
+
+export async function getOrdersApi(type: "bought" | "sold" = "bought") {
+  return apiRequest<{
+    orders: Array<Record<string, unknown>>;
+  }>({
+    path: "/api/orders",
+    params: { type, status: "all" },
+    auth: true,
+  });
+}
+
+export async function submitSellerReviewApi(payload: {
+  userId: string;
+  bookId?: string;
+  rating: number;
+  comment?: string;
+}) {
+  return apiRequest<{ message: string }>({
+    path: "/api/reviews",
+    method: "POST",
+    auth: true,
+    body: payload,
+  });
+}
+
+export async function getSellerReviewsApi(userId: string) {
+  return apiRequest<{
+    reviews: Array<Record<string, unknown>>;
+  }>({
+    path: `/api/reviews/${userId}`,
+    method: "GET",
+  });
+}
+
+export async function updateSellerReviewApi(reviewId: string, payload: {
+  rating: number;
+  comment?: string;
+}) {
+  return apiRequest<{ message: string }>({
+    path: `/api/reviews/${reviewId}`,
+    method: "PUT",
+    auth: true,
+    body: payload,
+  });
+}
+
+export async function deleteSellerReviewApi(reviewId: string) {
+  return apiRequest<{ message: string }>({
+    path: `/api/reviews/${reviewId}`,
+    method: "DELETE",
+    auth: true,
+  });
+}
+
+export async function getChatsApi() {
+  return apiRequest<{
+    chats: Array<Record<string, unknown>>;
+  }>({
+    path: "/api/chats",
+    auth: true,
+  });
+}
+
+export async function getChatMessagesApi(
+  chatId: string,
+  options?: { limit?: number; before?: string },
+) {
+  return apiRequest<{
+    messages: Array<Record<string, unknown>>;
+    hasMore?: boolean;
+  }>({
+    path: `/api/chats/${chatId}/messages`,
+    auth: true,
+    params: {
+      limit: options?.limit,
+      before: options?.before,
+    },
+  });
+}
+
+export async function createChatApi(payload: {
+  recipientId: string;
+  bookId: string;
+  message?: string;
+}) {
+  return apiRequest<{ chatId: string }>({
+    path: "/api/chats",
+    method: "POST",
+    auth: true,
+    body: payload,
+  });
+}
+
+export async function sendChatMessageApi(
+  chatId: string,
+  payload: { content: string; type?: "text" | "image"; replyToMessageId?: string },
+) {
+  return apiRequest<Record<string, unknown>>({
+    path: `/api/chats/${chatId}/messages`,
+    method: "POST",
+    auth: true,
+    body: {
+      content: payload.content,
+      type: payload.type || "text",
+      replyToMessageId: payload.replyToMessageId,
+    },
+  });
+}
+
+export async function sendChatImageApi(
+  chatId: string,
+  payload: { uri: string; name?: string; type?: string; file?: unknown },
+) {
+  const fd = new FormData();
+  if (payload.file) {
+    fd.append("image", payload.file as any);
+  } else {
+    fd.append("image", {
+      uri: payload.uri,
+      name: payload.name || `chat-${Date.now()}.jpg`,
+      type: payload.type || "image/jpeg",
+    } as any);
+  }
+  return apiRequest<Record<string, unknown>>({
+    path: `/api/chats/${chatId}/image`,
+    method: "POST",
+    auth: true,
+    body: fd,
+  });
+}
+
+export async function editChatMessageApi(chatId: string, messageId: string, content: string) {
+  return apiRequest<Record<string, unknown>>({
+    path: `/api/chats/${chatId}/messages/${messageId}`,
+    method: "PUT",
+    auth: true,
+    body: { content },
+  });
+}
+
+export async function deleteChatMessageApi(chatId: string, messageId: string) {
+  return apiRequest<Record<string, unknown>>({
+    path: `/api/chats/${chatId}/messages/${messageId}`,
+    method: "DELETE",
+    auth: true,
+  });
+}
+
+export async function reactChatMessageApi(chatId: string, messageId: string, emoji: string) {
+  return apiRequest<Record<string, unknown>>({
+    path: `/api/chats/${chatId}/messages/${messageId}/reaction`,
+    method: "POST",
+    auth: true,
+    body: { emoji },
+  });
+}
+
+export async function forwardChatMessageApi(chatId: string, messageId: string, targetChatId: string) {
+  return apiRequest<Record<string, unknown>>({
+    path: `/api/chats/${chatId}/messages/${messageId}/forward`,
+    method: "POST",
+    auth: true,
+    body: { targetChatId },
+  });
+}
+
+export async function getNotificationsApi() {
+  return apiRequest<{
+    notifications: Array<Record<string, unknown>>;
+    unreadCount: number;
+  }>({
+    path: "/api/notifications",
+    auth: true,
+  });
+}
+
+export async function markNotificationReadApi(notificationId: string) {
+  return apiRequest<{ message: string }>({
+    path: `/api/notifications/${notificationId}/read`,
+    method: "PUT",
+    auth: true,
+    body: {},
+  });
+}
+
+export async function markNotificationsReadAllApi() {
+  return apiRequest<{ message: string }>({
+    path: "/api/notifications/read-all",
+    method: "PUT",
+    auth: true,
+    body: {},
+  });
+}
+
+export async function registerPushTokenApi(token: string, platform?: string) {
+  return apiRequest<{ message: string }>({
+    path: "/api/notifications/push-token",
+    method: "POST",
+    auth: true,
+    body: { token, platform },
+  });
+}
+
+export async function updateLocationApi(payload: {
+  latitude: number;
+  longitude: number;
+  locationName?: string;
+}, signal?: AbortSignal) {
+  return apiRequest<{ message: string }>({
+    path: "/api/location",
+    method: "PUT",
+    auth: true,
+    body: payload,
+    signal,
+  });
+}
+
+export async function submitReportApi(payload: {
+  reportedUserId?: string;
+  reportType: string;
+  description?: string;
+}) {
+  return apiRequest<{ message: string }>({
+    path: "/api/reports",
+    method: "POST",
+    auth: true,
+    body: payload,
+  });
+}
+
+export async function aiSearchBooksApi(query: string, options?: {
+  limit?: number;
+  lat?: number;
+  lng?: number;
+}) {
+  return apiRequest<{
+    books: Array<Record<string, unknown>>;
+    advice?: string;
+  }>({
+    path: "/api/ai/search",
+    auth: true,
+    params: {
+      q: query,
+      limit: options?.limit,
+      lat: options?.lat,
+      lng: options?.lng,
+    },
+  });
+}
+
+export async function aiChatbotApi(message: string) {
+  return apiRequest<{
+    answer: string;
+    suggestions?: string[];
+  }>({
+    path: "/api/ai/chatbot",
+    method: "POST",
+    body: { message },
+  });
+}
+
+export async function exportPrivacyDataApi() {
+  return apiRequest<Record<string, unknown>>({
+    path: "/api/privacy/export",
+    auth: true,
+  });
+}
+
+export async function deletePrivacyDataApi(password: string) {
+  return apiRequest<{ message: string }>({
+    path: "/api/privacy/delete",
+    method: "POST",
+    auth: true,
+    body: { password },
+  });
+}

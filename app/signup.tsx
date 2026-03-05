@@ -1,0 +1,291 @@
+import React, { useState, useRef } from "react";
+import {
+  View, Text, StyleSheet, TextInput, Pressable, Platform,
+  KeyboardAvoidingView, ScrollView, ActivityIndicator, Animated,
+} from "react-native";
+
+const NATIVE_DRIVER = Platform.OS !== "web";
+import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import { router, useLocalSearchParams } from "expo-router";
+import { useSessionState } from "@/context/AppContext";
+import { useMUI } from "@/components/MaterialUI";
+import { resendVerificationApi, verifyEmailApi } from "@/lib/mobile-api";
+
+function Field({ icon, placeholder, value, onChangeText, secureTextEntry, keyboardType, autoCapitalize, rightIcon, onRightIcon, colors }: any) {
+  return (
+    <View style={[fld.wrap, { backgroundColor: colors.inputBg, borderColor: colors.border }]}>
+      <Ionicons name={icon} size={18} color={colors.primary} />
+      <TextInput
+        style={[fld.input, { color: colors.textPrimary }]}
+        placeholder={placeholder} placeholderTextColor={colors.textTertiary}
+        value={value} onChangeText={onChangeText}
+        secureTextEntry={secureTextEntry} keyboardType={keyboardType ?? "default"}
+        autoCapitalize={autoCapitalize ?? "sentences"} autoCorrect={false}
+      />
+      {rightIcon && (
+        <Pressable onPress={onRightIcon} hitSlop={10}>
+          <Ionicons name={rightIcon} size={18} color={colors.textSecondary} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+function OtpInput({ value, onChange, colors }: { value: string; onChange: (v: string) => void; colors: any }) {
+  const ref0 = useRef<TextInput>(null), ref1 = useRef<TextInput>(null), ref2 = useRef<TextInput>(null);
+  const ref3 = useRef<TextInput>(null), ref4 = useRef<TextInput>(null), ref5 = useRef<TextInput>(null);
+  const refs = [ref0, ref1, ref2, ref3, ref4, ref5];
+  const digits = value.padEnd(6, " ").split("").slice(0, 6);
+  function handleKey(idx: number, char: string) {
+    const clean = char.replace(/[^0-9]/g, "").slice(-1);
+    const arr = value.padEnd(6, "").split("");
+    if (clean) {
+      arr[idx] = clean;
+      onChange(arr.join("").replace(/ /g, ""));
+      if (idx < 5) refs[idx + 1].current?.focus();
+    } else {
+      arr[idx] = "";
+      onChange(arr.join("").replace(/ /g, ""));
+      if (idx > 0) refs[idx - 1].current?.focus();
+    }
+  }
+  return (
+    <View style={otp.row}>
+      {digits.map((d, i) => (
+        <TextInput key={i} ref={refs[i]}
+          style={[otp.box, { borderColor: d.trim() ? colors.primary : colors.border, backgroundColor: colors.inputBg, color: colors.textPrimary }]}
+          value={d.trim()} onChangeText={c => handleKey(i, c)}
+          maxLength={1} keyboardType="numeric" textAlign="center" />
+      ))}
+    </View>
+  );
+}
+
+type Step = "form" | "verify";
+
+export default function SignupScreen() {
+  const params = useLocalSearchParams<{ token?: string; email?: string }>();
+  const prefilledOtp = (typeof params.token === "string" ? params.token : "").replace(/\D/g, "").slice(0, 6);
+  const prefilledEmail = typeof params.email === "string" ? params.email.trim() : "";
+  const { signup, googleLogin, colors } = useSessionState();
+  const { showToast, showSuccess } = useMUI();
+  const [name, setName] = useState(""); const [email, setEmail] = useState(prefilledEmail); const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPw, setShowPw] = useState(false); const [showConfirmPw, setShowConfirmPw] = useState(false); const [loading, setLoading] = useState(false);
+  const [gLoading, setGLoading] = useState(false);
+  const [step, setStep] = useState<Step>(prefilledOtp ? "verify" : "form");
+  const [otp, setOtp] = useState(prefilledOtp); const [verifying, setVerifying] = useState(false); const [resending, setResending] = useState(false);
+  const slideX = useRef(new Animated.Value(0)).current;
+
+  function animToStep(s: Step) {
+    const dir = s === "verify" ? 300 : -300;
+    slideX.setValue(dir);
+    setStep(s);
+    Animated.spring(slideX, { toValue: 0, useNativeDriver: NATIVE_DRIVER, tension: 60, friction: 9 }).start();
+  }
+
+  async function handleSignup() {
+    if (!name.trim() || !email.trim() || !password.trim() || !confirmPassword.trim()) { showToast("Please fill in all fields.", "warning"); return; }
+    if (password.length < 8) { showToast("Password must be at least 8 characters.", "warning"); return; }
+    if (password !== confirmPassword) { showToast("Passwords do not match.", "warning"); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { showToast("Please enter a valid email address.", "warning"); return; }
+    setLoading(true);
+    try {
+      const ok = await signup(name.trim(), email.trim(), password);
+      if (ok) { showToast("Verification code sent. Verify email to create account.", "success"); animToStep("verify"); }
+      else showToast("Could not create account. Email may already be in use.", "error");
+    } finally { setLoading(false); }
+  }
+
+  async function handleVerify() {
+    if (otp.length < 6) { showToast("Enter the 6-digit code.", "warning"); return; }
+    setVerifying(true);
+    try {
+      await verifyEmailApi(otp);
+      showSuccess("Verified! 🎉", "Your email is confirmed. Welcome to Mero Kitab!");
+      setTimeout(() => router.replace("/login"), 2200);
+    } catch { showToast("Invalid or expired code. Try again.", "error"); }
+    finally { setVerifying(false); }
+  }
+
+  async function handleResend() {
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      showToast("Enter your email first, then resend code.", "warning");
+      return;
+    }
+    setResending(true);
+    try {
+      await resendVerificationApi(email.trim());
+      showToast("Code resent to " + email, "info");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not resend verification code.";
+      showToast(message, "error");
+    } finally {
+      setResending(false);
+    }
+  }
+
+  async function handleGoogle() { setGLoading(true); try { const ok = await googleLogin(); if (ok) { router.replace("/(tabs)"); return; } } catch (error) { const msg = error instanceof Error ? error.message : "Google sign-up failed"; showToast(msg, "error"); } finally { setGLoading(false); } }
+
+  if (step === "verify") {
+    return (
+      <View style={[s.container, { backgroundColor: colors.background }]}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={s.verifyHdr}>
+              <View style={[s.verifyIconWrap, { backgroundColor: "rgba(255,255,255,0.2)" }]}>
+                <Ionicons name="mail" size={36} color="#fff" />
+              </View>
+              <Text style={s.verifyHdrTitle}>Verify Email</Text>
+            </LinearGradient>
+            <Animated.View style={[s.verifyCard, { backgroundColor: colors.card, transform: [{ translateX: slideX }] }]}>
+              <Text style={[s.verifyTitle, { color: colors.textPrimary }]}>Check Your Inbox</Text>
+              <Text style={[s.verifySub, { color: colors.textSecondary }]}>
+                {email ? (
+                  <>
+                    We sent a 6-digit code to{"\n"}
+                    <Text style={[s.verifyEmailText, { color: colors.primary }]}>{email}</Text>
+                  </>
+                ) : "Enter the 6-digit code from your email."}
+              </Text>
+              <OtpInput value={otp} onChange={setOtp} colors={colors} />
+              <Pressable style={[s.btn, { backgroundColor: colors.primary, opacity: verifying ? 0.8 : 1 }]} onPress={handleVerify} disabled={verifying}>
+                {verifying ? <ActivityIndicator color="#fff" size="small" /> : <Text style={s.btnText}>Verify Email</Text>}
+              </Pressable>
+              <View style={s.resendRow}>
+                <Text style={[s.resendLabel, { color: colors.textSecondary }]}>Didn&apos;t receive it? </Text>
+                <Pressable onPress={handleResend} disabled={resending}>
+                  <Text style={[s.resendLink, { color: colors.primary }]}>{resending ? "Sending..." : "Resend Code"}</Text>
+                </Pressable>
+              </View>
+              <Pressable style={s.backRow} onPress={() => animToStep("form")}>
+                <Ionicons name="arrow-back" size={13} color={colors.textTertiary} />
+                <Text style={[s.backText, { color: colors.textTertiary }]}>Back to sign up</Text>
+              </Pressable>
+            </Animated.View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </View>
+    );
+  }
+
+  return (
+    <View style={[s.container, { backgroundColor: colors.background }]}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
+          <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={s.header}>
+            <View style={[s.logoCircle, { backgroundColor: "rgba(255,255,255,0.2)" }]}>
+              <Ionicons name="person-add" size={30} color="#fff" />
+            </View>
+            <Text style={s.logoTitle}>Join Mero Kitab</Text>
+            <Text style={s.logoSub}>Nepal&apos;s biggest book community</Text>
+          </LinearGradient>
+
+          <View style={s.form}>
+            <Text style={[s.title, { color: colors.textPrimary }]}>Create Account</Text>
+            <Text style={[s.subtitle, { color: colors.textSecondary }]}>Takes only a minute</Text>
+
+            <Text style={[s.label, { color: colors.textSecondary }]}>Full Name</Text>
+            <Field icon="person-outline" placeholder="Your full name" value={name} onChangeText={setName} colors={colors} autoCapitalize="words" />
+
+            <Text style={[s.label, { color: colors.textSecondary }]}>Email</Text>
+            <Field icon="mail-outline" placeholder="name@email.com" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" colors={colors} />
+
+            <Text style={[s.label, { color: colors.textSecondary }]}>Password</Text>
+            <Field icon="lock-closed-outline" placeholder="Min. 8 characters" value={password} onChangeText={setPassword}
+              secureTextEntry={!showPw} rightIcon={showPw ? "eye-off-outline" : "eye-outline"} onRightIcon={() => setShowPw(v => !v)} colors={colors} />
+            <Text style={[s.label, { color: colors.textSecondary }]}>Confirm Password</Text>
+            <Field icon="shield-checkmark-outline" placeholder="Re-enter password" value={confirmPassword} onChangeText={setConfirmPassword}
+              secureTextEntry={!showConfirmPw} rightIcon={showConfirmPw ? "eye-off-outline" : "eye-outline"} onRightIcon={() => setShowConfirmPw(v => !v)} colors={colors} />
+
+            <Pressable style={({ pressed }) => [s.btn, { backgroundColor: colors.primary, opacity: loading || pressed ? 0.85 : 1 }]} onPress={handleSignup} disabled={loading}>
+              {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnText}>Sign Up</Text>}
+            </Pressable>
+
+            <View style={s.dividerRow}>
+              <View style={[s.divLine, { backgroundColor: colors.border }]} />
+              <Text style={[s.divText, { color: colors.textTertiary }]}>or continue with</Text>
+              <View style={[s.divLine, { backgroundColor: colors.border }]} />
+            </View>
+
+            <View style={s.socialRow}>
+              <Pressable
+                style={({ pressed }) => [
+                  s.socialBtn,
+                  {
+                    borderColor: colors.border,
+                    backgroundColor: colors.surface,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+                onPress={handleGoogle}
+                disabled={gLoading}
+              >
+                <Ionicons name="logo-google" size={18} color="#EA4335" />
+                <Text style={[s.socialText, { color: colors.textPrimary }]}>
+                  {gLoading ? "..." : "Google"}
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={s.loginRow}>
+              <Text style={[s.loginLabel, { color: colors.textSecondary }]}>Already have an account? </Text>
+              <Pressable onPress={() => router.push("/login")}>
+                <Text style={[s.loginLink, { color: colors.primary }]}>Log In</Text>
+              </Pressable>
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+const fld = StyleSheet.create({
+  wrap: { flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 12, borderWidth: 1.5, paddingHorizontal: 14, height: 46, marginBottom: 10 },
+  input: { flex: 1, fontSize: 14, fontFamily: "Poppins_500Medium", height: "100%" },
+});
+const otp = StyleSheet.create({
+  row: { flexDirection: "row", gap: 10, justifyContent: "center", marginVertical: 20 },
+  box: { width: 44, height: 52, borderRadius: 12, borderWidth: 2, fontSize: 22, fontFamily: "Poppins_700Bold" },
+});
+const s = StyleSheet.create({
+  container: { flex: 1 },
+  header: { paddingTop: Platform.OS === "web" ? 50 : 68, paddingBottom: 24, alignItems: "center", borderBottomLeftRadius: 30, borderBottomRightRadius: 30 },
+  logoCircle: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", marginBottom: 8, borderWidth: 1, borderColor: "rgba(255,255,255,0.35)" },
+  logoTitle: { fontSize: 22, fontFamily: "Poppins_800ExtraBold", color: "#fff" },
+  logoSub: { fontSize: 11, fontFamily: "Poppins_400Regular", color: "rgba(255,255,255,0.85)", marginTop: 2 },
+  form: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28 },
+  title: { fontSize: 20, fontFamily: "Poppins_700Bold" },
+  subtitle: { fontSize: 12, fontFamily: "Poppins_400Regular", marginBottom: 14 },
+  label: { fontSize: 11, fontFamily: "Poppins_600SemiBold", marginBottom: 4 },
+  btn: { borderRadius: 12, paddingVertical: 13, alignItems: "center", elevation: 3, boxShadow: "0px 2px 5px rgba(0,0,0,0.12)", marginTop: 4, marginBottom: 2 },
+  btnText: { fontSize: 15, fontFamily: "Poppins_700Bold", color: "#fff" },
+  dividerRow: { flexDirection: "row", alignItems: "center", marginVertical: 12 },
+  divLine: { flex: 1, height: 1 },
+  divText: { marginHorizontal: 10, fontSize: 11, fontFamily: "Poppins_500Medium" },
+  socialRow: { flexDirection: "row", gap: 10, marginBottom: 16 },
+  socialBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 12, paddingVertical: 11, borderWidth: 1.5, elevation: 1 },
+  socialText: { fontSize: 13, fontFamily: "Poppins_600SemiBold" },
+  loginRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", marginTop: 2 },
+  loginLabel: { fontSize: 13, fontFamily: "Poppins_400Regular" },
+  loginLink: { fontSize: 13, fontFamily: "Poppins_700Bold" },
+  // Verify
+  verifyHdr: { paddingTop: Platform.OS === "web" ? 56 : 80, paddingBottom: 36, alignItems: "center", borderBottomLeftRadius: 36, borderBottomRightRadius: 36 },
+  verifyIconWrap: { width: 76, height: 76, borderRadius: 38, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.4)", marginBottom: 10 },
+  verifyHdrTitle: { fontSize: 20, fontFamily: "Poppins_700Bold", color: "#fff" },
+  verifyCard: { margin: 18, borderRadius: 22, padding: 22, elevation: 4, boxShadow: "0px 2px 8px rgba(0,0,0,0.08)" },
+  verifyTitle: { fontSize: 20, fontFamily: "Poppins_700Bold", textAlign: "center" },
+  verifySub: { fontSize: 13, fontFamily: "Poppins_400Regular", textAlign: "center", lineHeight: 20, marginTop: 6 },
+  verifyEmailText: { fontFamily: "Poppins_600SemiBold" },
+  resendRow: { flexDirection: "row", justifyContent: "center", marginTop: 14 },
+  resendLabel: { fontSize: 13, fontFamily: "Poppins_400Regular" },
+  resendLink: { fontSize: 13, fontFamily: "Poppins_700Bold" },
+  backRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, marginTop: 18 },
+  backText: { fontSize: 12, fontFamily: "Poppins_500Medium" },
+});
+
+
+
+

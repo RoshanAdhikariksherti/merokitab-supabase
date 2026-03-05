@@ -1,0 +1,425 @@
+import React, { useState, useEffect, useMemo } from "react";
+import {
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import * as ImagePicker from "expo-image-picker";
+import * as Haptics from "expo-haptics";
+import { router, useLocalSearchParams } from "expo-router";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useBooksState, useCartState, useChatsState, useSessionState } from "@/context/AppContext";
+import { useMUI } from "@/components/MaterialUI";
+import { BookCard } from "@/components/BookCard";
+import {
+  isPremiumFeatureActive,
+  PREMIUM_FEATURE_DURATIONS_MS,
+  unlockPremiumFeature,
+} from "@/lib/premium-features";
+
+type ProfileTab = "listings" | "orders" | "messages";
+const PROFILE_IMAGE_CHANGED_AT_KEY = "mk_profile_image_changed_at";
+const PROFILE_IMAGE_CHANGE_LOCK_DAYS = 60;
+
+export default function ProfileScreen() {
+  const insets = useSafeAreaInsets();
+  const { profile, updateProfile, colors, t, isLoggedIn, logout } = useSessionState();
+  const { books, removeBook } = useBooksState();
+  const { orders } = useCartState();
+  const { chats } = useChatsState();
+  const topInset = Platform.OS === "web" ? 67 : insets.top;
+  const params = useLocalSearchParams<{ tab?: string }>();
+
+  const { showLogoutConfirm, showSuccess, showAlert, showToast, showOrderReceipt } = useMUI();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(profile);
+  const [activeTab, setActiveTab] = useState<ProfileTab>("listings");
+
+  useEffect(() => {
+    if (params.tab === "orders") setActiveTab("orders");
+    if (params.tab === "messages") setActiveTab("messages");
+  }, [params.tab]);
+
+  const myListings = useMemo(
+    () =>
+      books.filter(
+        (b) =>
+          b.sellerPhone === profile.phone ||
+          (profile.userId && b.sellerPhone === profile.userId) ||
+          (profile.id && b.sellerPhone === profile.id),
+      ),
+    [books, profile.phone, profile.userId, profile.id],
+  );
+  const activeListings = useMemo(() => myListings.filter(b => !b.isSold), [myListings]);
+
+  async function handleSave() {
+    const result = await updateProfile(draft);
+    if (result.avatarUploaded) {
+      await AsyncStorage.setItem(PROFILE_IMAGE_CHANGED_AT_KEY, String(Date.now()));
+    }
+    if (Platform.OS !== "web") await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setEditing(false);
+    showSuccess("Profile Saved!", "Your profile has been updated successfully.");
+  }
+
+  async function pickProfileImage() {
+    const changedAtRaw = await AsyncStorage.getItem(PROFILE_IMAGE_CHANGED_AT_KEY);
+    if (changedAtRaw) {
+      const changedAt = Number(changedAtRaw);
+      if (Number.isFinite(changedAt)) {
+        const elapsedDays = (Date.now() - changedAt) / (1000 * 60 * 60 * 24);
+        if (elapsedDays < PROFILE_IMAGE_CHANGE_LOCK_DAYS) {
+          const daysLeft = Math.ceil(PROFILE_IMAGE_CHANGE_LOCK_DAYS - elapsedDays);
+          showToast(`You can change your profile image again in ${daysLeft} day${daysLeft > 1 ? "s" : ""}.`, "warning");
+          return;
+        }
+      }
+    }
+
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      showToast("Please allow photo library access.", "warning");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.7,
+    });
+    if (!result.canceled) {
+      setDraft(d => ({ ...d, imageUri: result.assets[0].uri }));
+    }
+  }
+
+  async function handleDeleteListing(id: string) {
+    showAlert({ title: "Remove Listing", message: "This will permanently remove your listing.", type: "warning", confirmText: "Remove", cancelText: "Cancel", destructive: true, onConfirm: () => removeBook(id) });
+  }
+
+  async function handleEditListing(id: string) {
+    const hasUnlock = await isPremiumFeatureActive("edit_media_unlock");
+    if (hasUnlock) {
+      router.push({ pathname: "/book/[id]", params: { id, edit: "1" } });
+      return;
+    }
+
+    showAlert({
+      title: "Watch Ad to Unlock",
+      message: "Feature-1: Watch one ad to unlock updating your book image or PDF from Edit Listing.",
+      type: "info",
+      confirmText: "Watch Ad",
+      cancelText: "Cancel",
+      onConfirm: async () => {
+        await unlockPremiumFeature("edit_media_unlock", PREMIUM_FEATURE_DURATIONS_MS.edit_media_unlock);
+        showToast("Feature-1 unlocked for 7 days. You can now update book image/PDF.", "success");
+        router.push({ pathname: "/book/[id]", params: { id, edit: "1" } });
+      },
+    });
+  }
+
+  function handleOpenOrder(order: any) {
+    showOrderReceipt({
+      orderId: order.id,
+      items: order.items.map((item: any) => ({
+        title: item.book.title,
+        author: item.book.author,
+        price: item.book.price * item.quantity,
+      })),
+      total: order.totalAmount,
+      method: order.paymentMethod,
+      date: new Date(order.createdAt).toLocaleString(),
+      status: order.status,
+    });
+  }
+
+  function handleLogout() {
+    showLogoutConfirm(async () => {
+      await logout();
+      router.replace("/login");
+    });
+  }
+
+  if (!isLoggedIn) {
+    return (
+      <View style={[styles.centered, { backgroundColor: colors.background }]}>
+        <Ionicons name="person-circle-outline" size={80} color={colors.border} />
+        <Text style={[styles.loginMsg, { color: colors.textSecondary }]}>{t("pleaseLoginFirst")}</Text>
+        <Pressable style={[styles.loginBtn, { backgroundColor: colors.primary }]} onPress={() => router.push("/login")}>
+          <Text style={styles.loginBtnText}>Login / Sign Up</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
+        <LinearGradient
+          colors={[colors.gradient1, colors.gradient2]}
+          style={[styles.header, { paddingTop: topInset + 20 }]}
+        >
+          <Pressable style={styles.logoutBtn} onPress={handleLogout}>
+            <Ionicons name="log-out-outline" size={24} color="#fff" />
+          </Pressable>
+          <Pressable style={styles.settingsBtnTap} onPress={() => router.push("/settings")}>
+            <Ionicons name="settings-outline" size={24} color="#fff" />
+          </Pressable>
+
+          <View style={styles.profileSection}>
+            <Pressable style={styles.avatarWrap} onPress={editing ? pickProfileImage : undefined}>
+              <View style={[styles.avatar, { borderColor: "#fff" }]}>
+                {draft.imageUri || profile.imageUri ? (
+                  <Image source={{ uri: editing ? draft.imageUri : profile.imageUri }} style={styles.avatarImg} />
+                ) : (
+                  <Text style={styles.avatarText}>{(profile.name || "U").charAt(0).toUpperCase()}</Text>
+                )}
+              </View>
+              {editing && <View style={styles.editBadge}><Ionicons name="camera" size={12} color="#fff" /></View>}
+            </Pressable>
+
+            <View style={styles.profileInfo}>
+              {editing ? (
+                <TextInput
+                  style={[styles.nameInput, { color: "#fff", borderBottomColor: "#fff" }]}
+                  value={draft.name} onChangeText={v => setDraft(d => ({ ...d, name: v }))}
+                />
+              ) : (
+                <Text style={styles.name}>{profile.name}</Text>
+              )}
+              <Text style={styles.email}>{profile.email}</Text>
+              <Pressable style={styles.editBtn} onPress={() => router.push("/edit-profile")}>
+                <Ionicons name={editing ? "checkmark" : "create-outline"} size={14} color="#fff" />
+                <Text style={styles.editBtnText}>{t("editProfile")}</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.statsRow}>
+            <View style={styles.stat}>
+              <Text style={styles.statNum}>{activeListings.length}</Text>
+              <Text style={styles.statLabel}>{t("listed")}</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.stat}>
+              <Text style={styles.statNum}>{orders.length}</Text>
+              <Text style={styles.statLabel}>{t("orders")}</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.stat}>
+              <Text style={styles.statNum}>{chats.length}</Text>
+              <Text style={styles.statLabel}>Chats</Text>
+            </View>
+          </View>
+        </LinearGradient>
+
+        {/* Tab Selector */}
+        <View style={[styles.tabContainer, { backgroundColor: colors.surface }]}>
+          {(["listings", "orders", "messages"] as ProfileTab[]).map(tab => (
+            <Pressable
+              key={tab}
+              style={[styles.tab, activeTab === tab && { borderBottomColor: colors.primary }]}
+              onPress={() => setActiveTab(tab)}
+            >
+              <Text style={[styles.tabText, { color: activeTab === tab ? colors.primary : colors.textTertiary }]}>
+                {tab === "listings" ? t("myListings") : tab === "orders" ? t("orders") : "Messages"}
+              </Text>
+              {tab === "messages" && chats.some(c => c.unreadCount > 0) && <View style={[styles.tabBadge, { backgroundColor: colors.error }]} />}
+            </Pressable>
+          ))}
+        </View>
+
+        {/* Tab Content */}
+        <View style={styles.content}>
+          {activeTab === "listings" && (
+            <View style={styles.grid}>
+              {activeListings.length === 0 && (
+                <View style={styles.empty}>
+                  <Text style={{ color: colors.textSecondary }}>No books listed yet.</Text>
+                </View>
+              )}
+              {activeListings.map(book => (
+                <View key={book.id} style={styles.gridItem}>
+                  <BookCard book={book} fullWidth colors={colors} />
+                  <View style={styles.listingActionRow}>
+                    <Pressable style={styles.listingActionBtn} onPress={() => handleEditListing(book.id)}>
+                      <Text style={{ color: colors.primary, fontSize: 11, fontFamily: "Poppins_600SemiBold" }}>Edit</Text>
+                    </Pressable>
+                    <Pressable style={styles.listingActionBtn} onPress={() => handleDeleteListing(book.id)}>
+                      <Text style={{ color: colors.error, fontSize: 11, fontFamily: "Poppins_600SemiBold" }}>Remove</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {activeTab === "orders" && (
+            <View style={styles.list}>
+              {orders.length === 0 && <Text style={[styles.empty, { color: colors.textSecondary }]}>No orders yet.</Text>}
+              {orders.map(order => (
+                <Pressable
+                  key={order.id}
+                  style={[styles.orderCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}
+                  onPress={() => handleOpenOrder(order)}
+                >
+                  <View style={styles.orderHead}>
+                    <Text style={[styles.orderId, { color: colors.textPrimary }]}>ID: #{order.id.slice(-6)}</Text>
+                    <View style={[styles.statusTag, { backgroundColor: colors.tag }]}>
+                      <Text style={[styles.statusText, { color: colors.primary }]}>{order.status}</Text>
+                    </View>
+                  </View>
+                  {order.items.map((item, i) => (
+                    <Text key={i} style={[styles.orderItem, { color: colors.textSecondary }]}>{item.book.title} x{item.quantity}</Text>
+                  ))}
+                  <View style={styles.orderFloor}>
+                    <Text style={[styles.orderTotal, { color: colors.textPrimary }]}>Total: Rs. {order.totalAmount}</Text>
+                    <View style={styles.orderDateRow}>
+                      <Text style={[styles.orderDate, { color: colors.textTertiary }]}>{new Date(order.createdAt).toLocaleDateString()}</Text>
+                      <Ionicons name="chevron-forward" size={13} color={colors.textTertiary} />
+                    </View>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          )}
+
+          {activeTab === "messages" && (
+            <View style={styles.list}>
+              {chats.length === 0 ? (
+                <View style={styles.emptyChat}>
+                  <Ionicons name="chatbubbles-outline" size={48} color={colors.border} />
+                  <Text style={[styles.emptyChatTitle, { color: colors.textPrimary }]}>No conversations yet</Text>
+                  <Text style={[styles.emptyChatSub, { color: colors.textSecondary }]}>Start chatting with sellers to see your chat history here</Text>
+                </View>
+              ) : (
+                <>
+                  <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                    {chats.length} conversation{chats.length !== 1 ? "s" : ""}
+                  </Text>
+                  {chats.map(chat => {
+                    const isUnread = chat.unreadCount > 0;
+                    const lastTime = chat.lastMessageTime
+                      ? (() => { const d = new Date(chat.lastMessageTime); const now = new Date(); const isToday = d.toDateString() === now.toDateString(); return isToday ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" }); })()
+                      : "";
+                    return (
+                      <Pressable
+                        key={chat.id}
+                        style={[styles.chatCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }, isUnread && { borderLeftWidth: 3, borderLeftColor: colors.primary }]}
+                        onPress={() => router.push({ pathname: "/chat/[id]", params: { id: chat.id } })}
+                      >
+                        {chat.otherUserAvatar ? (
+                          <Image source={{ uri: chat.otherUserAvatar }} style={styles.chatAvatarImage} />
+                        ) : (
+                          <LinearGradient colors={[colors.primary, colors.primaryDark]} style={styles.chatAvatar}>
+                            <Text style={styles.chatAvatarText}>{chat.otherUserName.charAt(0).toUpperCase()}</Text>
+                          </LinearGradient>
+                        )}
+                        <View style={{ flex: 1 }}>
+                          <View style={styles.chatHeaderRow}>
+                            <Text style={[styles.chatName, { color: colors.textPrimary }, isUnread && { fontFamily: "Poppins_700Bold" }]}>{chat.otherUserName}</Text>
+                            <Text style={[styles.chatTime, { color: isUnread ? colors.primary : colors.textTertiary }]}>{lastTime}</Text>
+                          </View>
+                          <Text style={[styles.chatMsg, { color: isUnread ? colors.textPrimary : colors.textSecondary }, isUnread && { fontFamily: "Poppins_600SemiBold" }]} numberOfLines={1}>
+                            {chat.lastMessage?.startsWith("[IMG]") ? "📷 Photo" : chat.lastMessage || "No messages yet"}
+                          </Text>
+                          <View style={styles.chatBookRow}>
+                            <Ionicons name="book-outline" size={11} color={colors.primary} />
+                            <Text style={[styles.chatBook, { color: colors.primary }]} numberOfLines={1}>{chat.bookTitle}</Text>
+                          </View>
+                        </View>
+                        {isUnread && (
+                          <View style={[styles.unreadBadge, { backgroundColor: colors.error }]}>
+                            <Text style={styles.unreadText}>{chat.unreadCount}</Text>
+                          </View>
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </>
+              )}
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      {editing && (
+        <View style={[styles.editFab, { backgroundColor: colors.primary }]}>
+          <Pressable style={styles.fabBtn} onPress={handleSave}>
+            <Ionicons name="checkmark" size={28} color="#fff" />
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  centered: { flex: 1, alignItems: "center", justifyContent: "center", padding: 40, gap: 20 },
+  loginMsg: { fontSize: 16, fontFamily: "Poppins_400Regular", textAlign: "center" },
+  loginBtn: { paddingHorizontal: 30, paddingVertical: 15, borderRadius: 15 },
+  loginBtnText: { color: "#fff", fontFamily: "Poppins_700Bold" },
+  header: { paddingBottom: 30, borderBottomLeftRadius: 30, borderBottomRightRadius: 30, elevation: 10 },
+  logoutBtn: { position: "absolute", left: 20, top: 40 },
+  settingsBtnTap: { position: "absolute", right: 20, top: 40 },
+  profileSection: { flexDirection: "row", alignItems: "center", paddingHorizontal: 25, gap: 20, marginTop: 20 },
+  avatarWrap: { position: "relative" },
+  avatar: { width: 90, height: 90, borderRadius: 45, backgroundColor: "rgba(255,255,255,0.2)", alignItems: "center", justifyContent: "center", borderWidth: 3, overflow: "hidden" },
+  avatarImg: { width: "100%", height: "100%" },
+  avatarText: { fontSize: 40, fontFamily: "Poppins_700Bold", color: "#fff" },
+  editBadge: { position: "absolute", bottom: 0, right: 0, width: 26, height: 26, borderRadius: 13, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#fff" },
+  profileInfo: { flex: 1, gap: 4 },
+  name: { fontSize: 24, fontFamily: "Poppins_700Bold", color: "#fff" },
+  nameInput: { fontSize: 22, fontFamily: "Poppins_700Bold", borderBottomWidth: 1, paddingBottom: 2 },
+  email: { fontSize: 13, fontFamily: "Poppins_400Regular", color: "rgba(255,255,255,0.8)" },
+  editBtn: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.2)", paddingHorizontal: 15, paddingVertical: 8, borderRadius: 20, alignSelf: "flex-start", marginTop: 10 },
+  editBtnText: { fontSize: 12, fontFamily: "Poppins_600SemiBold", color: "#fff" },
+  statsRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 30, marginTop: 30 },
+  stat: { alignItems: "center" },
+  statNum: { fontSize: 20, fontFamily: "Poppins_700Bold", color: "#fff" },
+  statLabel: { fontSize: 12, fontFamily: "Poppins_400Regular", color: "rgba(255,255,255,0.7)" },
+  statDivider: { width: 1, height: 24, backgroundColor: "rgba(255,255,255,0.2)" },
+  tabContainer: { flexDirection: "row", paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: "rgba(0,0,0,0.05)" },
+  tab: { flex: 1, paddingVertical: 18, alignItems: "center", borderBottomWidth: 3, borderBottomColor: "transparent" },
+  tabText: { fontSize: 14, fontFamily: "Poppins_700Bold" },
+  tabBadge: { position: "absolute", top: 12, right: 12, width: 8, height: 8, borderRadius: 4 },
+  content: { padding: 16 },
+  missingInfoCard: { flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 12 },
+  missingInfoTitle: { fontSize: 12, fontFamily: "Poppins_700Bold" },
+  missingInfoSub: { fontSize: 11, fontFamily: "Poppins_500Medium", marginTop: 2 },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  gridItem: { width: "48%", marginBottom: 10 },
+  listingActionRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 14, marginTop: 4 },
+  listingActionBtn: { paddingVertical: 6, paddingHorizontal: 4 },
+  list: { gap: 14 },
+  empty: { textAlign: "center", paddingVertical: 40, fontFamily: "Poppins_400Regular" },
+  orderCard: { padding: 16, borderRadius: 20, elevation: 3 },
+  orderHead: { flexDirection: "row", justifyContent: "space-between", marginBottom: 10 },
+  orderId: { fontSize: 14, fontFamily: "Poppins_700Bold" },
+  statusTag: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  statusText: { fontSize: 11, fontFamily: "Poppins_700Bold" },
+  orderItem: { fontSize: 13, fontFamily: "Poppins_400Regular", marginBottom: 4 },
+  orderFloor: { flexDirection: "row", justifyContent: "space-between", marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: "rgba(0,0,0,0.05)" },
+  orderTotal: { fontSize: 14, fontFamily: "Poppins_700Bold" },
+  orderDateRow: { flexDirection: "row", alignItems: "center", gap: 2 },
+  orderDate: { fontSize: 12 },
+  chatCard: { flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 20, elevation: 3, gap: 14 },
+  emptyChat: { alignItems: "center", paddingTop: 48, gap: 12, paddingHorizontal: 32 },
+  emptyChatTitle: { fontSize: 16, fontFamily: "Poppins_700Bold", textAlign: "center" },
+  emptyChatSub: { fontSize: 13, fontFamily: "Poppins_400Regular", textAlign: "center", lineHeight: 19 },
+  sectionLabel: { fontSize: 12, fontFamily: "Poppins_500Medium", paddingHorizontal: 4, marginBottom: 8 },
+  chatBookRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
+  chatAvatar: { width: 50, height: 50, borderRadius: 25, alignItems: "center", justifyContent: "center" },
+  chatAvatarImage: { width: 50, height: 50, borderRadius: 25, backgroundColor: "#E5E7EB" },
+  chatAvatarText: { color: "#fff", fontSize: 20, fontFamily: "Poppins_700Bold" },
+  chatHeaderRow: { flexDirection: "row", justifyContent: "space-between", marginBottom: 2 },
+  chatName: { fontSize: 15, fontFamily: "Poppins_700Bold" },
+  chatTime: { fontSize: 10 },
+  chatMsg: { fontSize: 13, fontFamily: "Poppins_400Regular", marginBottom: 4 },
+  chatBook: { fontSize: 11, fontFamily: "Poppins_600SemiBold" },
+  unreadBadge: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
+  unreadText: { color: "#fff", fontSize: 10, fontFamily: "Poppins_700Bold" },
+  editFab: { position: "absolute", right: 25, bottom: 100, width: 60, height: 60, borderRadius: 30, elevation: 8, alignItems: "center", justifyContent: "center" },
+  fabBtn: { width: "100%", height: "100%", alignItems: "center", justifyContent: "center" },
+});

@@ -1,0 +1,452 @@
+import React, { useState, useEffect } from "react";
+import {
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform,
+  Modal, FlatList, ActivityIndicator,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import * as ImagePicker from "expo-image-picker";
+import * as ImageManipulator from "expo-image-manipulator";
+import * as Haptics from "expo-haptics";
+import * as ExpoLocation from "expo-location";
+import Constants from "expo-constants";
+import { Image } from "react-native";
+import { router } from "expo-router";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useSessionState } from "@/context/AppContext";
+import { useMUI } from "@/components/MaterialUI";
+import { updateLocationApi } from "@/lib/mobile-api";
+import { requestPreciseLocation } from "@/lib/location-permission";
+
+const GENDER_OPTIONS = ["Male", "Female", "Other", "Prefer not to say"];
+const INTEREST_OPTIONS = ["Fiction", "Science", "Technology", "History", "Self-Help", "Literature", "Children's Books", "Education", "Comics", "Biography"];
+const NEPAL_UNIVERSITIES = [
+  "Tribhuvan University (TU)", "Kathmandu University (KU)", "Pokhara University (PU)", "Purbanchal University",
+  "Lumbini Buddhist University", "Agriculture and Forestry University (AFU)", "Mid-Western University",
+  "Far-Western University", "Nepal Sanskrit University", "Rajarshi Janak University",
+  "Madan Bhandari University of Science and Technology", "Other (mention below)",
+];
+const PROFILE_IMAGE_CHANGED_AT_KEY = "mk_profile_image_changed_at";
+const PROFILE_IMAGE_CHANGE_LOCK_DAYS = 60;
+
+// ── Compact field ──────────────────────────────────────────────────────────────
+function Field({ label, icon, value, onChangeText, placeholder, keyboardType, colors, multiline, editable = true }: any) {
+  return (
+    <View style={f.wrap}>
+      <Text style={[f.label, { color: colors.textSecondary }]}>{label}</Text>
+      <View style={[f.row, { backgroundColor: editable ? colors.inputBg : colors.background, borderColor: colors.border, opacity: editable ? 1 : 0.7 }]}>
+        <Ionicons name={icon} size={15} color={colors.primary} />
+        <TextInput
+          style={[f.input, { color: colors.textPrimary }, multiline && { minHeight: 64 }]}
+          value={value} onChangeText={onChangeText} placeholder={placeholder}
+          placeholderTextColor={colors.textTertiary}
+          keyboardType={keyboardType ?? "default"}
+          multiline={multiline} textAlignVertical={multiline ? "top" : "center"}
+          editable={editable}
+        />
+      </View>
+    </View>
+  );
+}
+
+function SectionTitle({ icon, title, colors }: any) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 14, marginBottom: 6, paddingHorizontal: 2 }}>
+      <Ionicons name={icon} size={13} color={colors.primary} />
+      <Text style={{ fontSize: 11, fontFamily: "Poppins_700Bold", letterSpacing: 0.4, textTransform: "uppercase", color: colors.textSecondary }}>{title}</Text>
+    </View>
+  );
+}
+
+function formatPreciseLocation(place: ExpoLocation.LocationGeocodedAddress | null | undefined): string {
+  if (!place) return "";
+  const parts = [
+    place.name,
+    place.street,
+    place.streetNumber,
+    place.city,
+    place.district,
+    place.subregion,
+    place.region,
+  ]
+    .map((part) => (typeof part === "string" ? part.trim() : ""))
+    .filter(Boolean)
+    .filter((part) => !/^nepal$/i.test(part));
+
+  const unique: string[] = [];
+  for (const part of parts) {
+    const exists = unique.some((added) => added.toLowerCase() === part.toLowerCase());
+    if (!exists) unique.push(part);
+  }
+  return unique.slice(0, 3).join(", ");
+}
+
+export default function EditProfileScreen() {
+  const insets = useSafeAreaInsets();
+  const { profile, updateProfile, colors } = useSessionState();
+  const { showToast, showSuccess } = useMUI();
+  const topInset = Platform.OS === "web" ? 67 : insets.top;
+
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [name, setName] = useState(profile.name || "");
+  const [email, setEmail] = useState(profile.email || "");
+  const [phone, setPhone] = useState(profile.phone || "");
+  const [address, setAddress] = useState(profile.location || "");
+  const [bio, setBio] = useState((profile as any).bio || "");
+  const [imageUri, setImageUri] = useState((profile as any).imageUri || "");
+  const [gender, setGender] = useState("");
+  const [university, setUniversity] = useState("");
+  const [customUniversity, setCustomUniversity] = useState("");
+  const [school, setSchool] = useState("");
+  const [interests, setInterests] = useState<string[]>([]);
+  const [hobbies, setHobbies] = useState("");
+  const [locating, setLocating] = useState(false);
+  const [exactLocation, setExactLocation] = useState(profile.location || "");
+  const [coordinatesLabel, setCoordinatesLabel] = useState("");
+  const [detectedCoords, setDetectedCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [deviceInfo, setDeviceInfo] = useState("");
+  // FIXED: university picker is a proper Modal now — not inline in scroll
+  const [showUnivModal, setShowUnivModal] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.getItem("mk_profile_extras").then(d => {
+      if (d) {
+        const p = JSON.parse(d);
+        setGender(p.gender || ""); setUniversity(p.university || ""); setCustomUniversity(p.customUniversity || "");
+        setSchool(p.school || ""); setInterests(p.interests || []); setHobbies(p.hobbies || "");
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if ((profile as any).imageUri && !imageUri) setImageUri((profile as any).imageUri);
+  }, [(profile as any).imageUri]);
+
+  useEffect(() => {
+    const modelName =
+      Constants.platform?.android?.model ||
+      Constants.platform?.ios?.model ||
+      Constants.deviceName ||
+      `${Platform.OS} device`;
+    setDeviceInfo(String(modelName || "Unknown device"));
+  }, []);
+
+  useEffect(() => {
+    if (profile.location && !exactLocation) {
+      setExactLocation(profile.location);
+    }
+  }, [profile.location, exactLocation]);
+
+  async function detectCurrentLocation(showStatus = true) {
+    setLocating(true);
+    try {
+      const locationResult = await requestPreciseLocation();
+      if (!locationResult.granted) {
+        if (showStatus && locationResult.reason === "insecure_context") {
+          showToast("Location access on web requires HTTPS (or localhost).", "warning");
+          return;
+        }
+        if (showStatus) showToast("Location permission is required to detect exact area.", "warning");
+        return;
+      }
+      const latitude = locationResult.latitude;
+      const longitude = locationResult.longitude;
+      setCoordinatesLabel(`${latitude}, ${longitude}`);
+      setDetectedCoords({ latitude, longitude });
+
+      let precise = "";
+      try {
+        const places = await ExpoLocation.reverseGeocodeAsync({ latitude, longitude });
+        precise = formatPreciseLocation(places[0]);
+      } catch {
+        // Use coordinate fallback below.
+      }
+      const finalLocation = (precise || `${latitude}, ${longitude}`).trim();
+      if (precise) {
+        setExactLocation(finalLocation);
+        setAddress(finalLocation);
+      } else {
+        setExactLocation(finalLocation);
+        setAddress(finalLocation);
+      }
+    } catch {
+      if (showStatus) showToast("Unable to detect precise location right now.", "warning");
+    } finally {
+      setLocating(false);
+    }
+  }
+
+  useEffect(() => {
+    detectCurrentLocation(false);
+  }, []);
+
+  function toggleInterest(item: string) {
+    setInterests(prev => prev.includes(item) ? prev.filter(i => i !== item) : [...prev, item]);
+  }
+
+  async function pickPhoto() {
+    const changedAtRaw = await AsyncStorage.getItem(PROFILE_IMAGE_CHANGED_AT_KEY);
+    if (changedAtRaw) {
+      const changedAt = Number(changedAtRaw);
+      if (Number.isFinite(changedAt)) {
+        const elapsedDays = (Date.now() - changedAt) / (1000 * 60 * 60 * 24);
+        if (elapsedDays < PROFILE_IMAGE_CHANGE_LOCK_DAYS) {
+          const daysLeft = Math.ceil(PROFILE_IMAGE_CHANGE_LOCK_DAYS - elapsedDays);
+          showToast(`You can change your profile image again in ${daysLeft} day${daysLeft > 1 ? "s" : ""}.`, "warning");
+          return;
+        }
+      }
+    }
+
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") { showToast("Allow photo library access.", "warning"); return; }
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 1,
+    });
+    if (res.canceled) return;
+    setUploading(true);
+    try {
+      const orig = res.assets[0];
+      const c = await ImageManipulator.manipulateAsync(orig.uri, [{ resize: { width: 400, height: 400 } }], { compress: 0.6, format: ImageManipulator.SaveFormat.JPEG });
+      setImageUri(c.uri);
+      const blob = await (await fetch(c.uri)).blob();
+      const origKB = orig.fileSize ? Math.round(orig.fileSize / 1024) : "?";
+      showToast(`📸 Photo updated! ${origKB}KB → ${Math.round(blob.size / 1024)}KB`, "success");
+    } catch { showToast("Photo updated!", "success"); }
+    finally { setUploading(false); }
+  }
+
+  async function handleSave() {
+    if (!name.trim()) { showToast("Name is required.", "warning"); return; }
+    setSaving(true);
+    try {
+      const locationToSave = (exactLocation || address).trim();
+      const result = await updateProfile({ ...profile, name: name.trim(), phone: phone.trim(), location: locationToSave, bio: bio.trim(), imageUri, email: email.trim() } as any);
+      if (detectedCoords) {
+        try {
+          await updateLocationApi({
+            latitude: detectedCoords.latitude,
+            longitude: detectedCoords.longitude,
+            locationName: locationToSave || undefined,
+          });
+        } catch {
+          // Do not block profile save if location sync fails.
+        }
+      }
+      if (result.avatarUploaded) {
+        await AsyncStorage.setItem(PROFILE_IMAGE_CHANGED_AT_KEY, String(Date.now()));
+      }
+      await AsyncStorage.setItem("mk_profile_extras", JSON.stringify({ gender, university, customUniversity, school, interests, hobbies }));
+      if (Platform.OS !== "web") await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      showSuccess("Profile Updated!", "Your profile has been saved successfully.");
+      setTimeout(() => router.back(), 2200);
+    } catch { showToast("Failed to update profile.", "error"); }
+    finally { setSaving(false); }
+  }
+
+  const displayUniv = university === "Other (mention below)" ? (customUniversity || "Other") : university;
+
+  return (
+    <View style={[s.container, { backgroundColor: colors.background }]}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 100 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        {/* Header */}
+        <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={[s.header, { paddingTop: topInset + 10 }]}>
+          <View style={s.headerRow}>
+            <Pressable style={s.backBtn} onPress={() => router.back()}>
+              <Ionicons name="arrow-back" size={20} color="#fff" />
+            </Pressable>
+            <Text style={s.headerTitle}>Edit Profile</Text>
+            <Pressable style={[s.saveBtn, { opacity: saving ? 0.7 : 1 }]} onPress={handleSave} disabled={saving}>
+              {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.saveBtnText}>Save</Text>}
+            </Pressable>
+          </View>
+
+          {/* Avatar */}
+          <View style={{ alignItems: "center", paddingBottom: 4 }}>
+            <Pressable style={s.avatarWrap} onPress={pickPhoto} disabled={uploading}>
+              {imageUri
+                ? <Image source={{ uri: imageUri }} style={s.avatar} />
+                : <View style={[s.avatar, { backgroundColor: "rgba(255,255,255,0.25)", alignItems: "center", justifyContent: "center" }]}>
+                  <Text style={s.avatarLetter}>{(name || "U").charAt(0).toUpperCase()}</Text>
+                </View>
+              }
+              <View style={s.cameraBtn}>
+                {uploading ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="camera" size={14} color="#fff" />}
+              </View>
+            </Pressable>
+            <Text style={s.changePhotoText}>Tap to change photo</Text>
+          </View>
+        </LinearGradient>
+
+        <View style={s.content}>
+          {/* ── Basic Info ── */}
+          <SectionTitle icon="person" title="Basic Information" colors={colors} />
+          <View style={[s.card, { backgroundColor: colors.card }]}>
+            <Field label="Full Name *" icon="person-outline" value={name} onChangeText={setName} placeholder="Your full name" colors={colors} />
+            <Field label="Email Address (read-only)" icon="mail-outline" value={email} onChangeText={() => { }} placeholder="name@email.com" keyboardType="email-address" editable={false} colors={colors} />
+            <Field label="Phone Number *" icon="call-outline" value={phone} onChangeText={setPhone} placeholder="+977-XXXXXXXXXX" keyboardType="phone-pad" colors={colors} />
+            <Field label="Address / City" icon="location-outline" value={address} onChangeText={setAddress} placeholder="e.g. Imadol, Gwarko, Lalitpur" colors={colors} />
+            <Field label="Detected Exact Location" icon="navigate-circle-outline" value={exactLocation || "Not detected yet"} onChangeText={() => { }} editable={false} colors={colors} />
+            <Field label="Coordinates" icon="locate-outline" value={coordinatesLabel || "Not detected yet"} onChangeText={() => { }} editable={false} colors={colors} />
+            <Field label="Device Model" icon="phone-portrait-outline" value={deviceInfo || "Unknown"} onChangeText={() => { }} editable={false} colors={colors} />
+            <Pressable
+              style={[s.locationBtn, { backgroundColor: colors.primary, opacity: locating ? 0.7 : 1 }]}
+              onPress={() => detectCurrentLocation(true)}
+              disabled={locating}
+            >
+              {locating ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <Ionicons name="locate" size={15} color="#fff" />
+                  <Text style={s.locationBtnText}>Use Current Exact Location</Text>
+                </>
+              )}
+            </Pressable>
+            <Field label="About You" icon="document-text-outline" value={bio} onChangeText={setBio} placeholder="Tell buyers/sellers about yourself..." colors={colors} multiline />
+          </View>
+
+          {/* ── Gender ── */}
+          <SectionTitle icon="male-female" title="Gender" colors={colors} />
+          <View style={[s.card, { backgroundColor: colors.card }]}>
+            <View style={s.chips}>
+              {GENDER_OPTIONS.map(g => (
+                <Pressable key={g} style={[s.chip, { borderColor: gender === g ? colors.primary : colors.border, backgroundColor: gender === g ? colors.primary : colors.background }]} onPress={() => setGender(g)}>
+                  <Text style={[s.chipText, { color: gender === g ? "#fff" : colors.textSecondary }]}>{g}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          {/* ── Education ── */}
+          <SectionTitle icon="school" title="Education" colors={colors} />
+          <View style={[s.card, { backgroundColor: colors.card }]}>
+            <Text style={[f.label, { color: colors.textSecondary }]}>College / University</Text>
+            {/* FIXED: tap opens a proper Modal — NOT inline below school input */}
+            <Pressable
+              style={[s.pickerTrigger, { backgroundColor: colors.inputBg, borderColor: colors.border }]}
+              onPress={() => setShowUnivModal(true)}
+            >
+              <Ionicons name="school-outline" size={15} color={colors.primary} />
+              <Text style={[s.pickerTriggerText, { color: displayUniv ? colors.textPrimary : colors.textTertiary, flex: 1 }]} numberOfLines={1}>
+                {displayUniv || "Select your university"}
+              </Text>
+              <Ionicons name="chevron-down" size={14} color={colors.textTertiary} />
+            </Pressable>
+
+            {university === "Other (mention below)" && (
+              <Field label="Specify University" icon="create-outline" value={customUniversity} onChangeText={setCustomUniversity} placeholder="Enter university name" colors={colors} />
+            )}
+
+            <Field label="School" icon="library-outline" value={school} onChangeText={setSchool} placeholder="e.g. XYZ Secondary School" colors={colors} />
+          </View>
+
+          {/* ── Interests ── */}
+          <SectionTitle icon="heart" title="Book Interests" colors={colors} />
+          <View style={[s.card, { backgroundColor: colors.card }]}>
+            <Text style={[s.subLabel, { color: colors.textTertiary }]}>Select genres you love</Text>
+            <View style={s.chips}>
+              {INTEREST_OPTIONS.map(item => (
+                <Pressable key={item} style={[s.chip, { borderColor: interests.includes(item) ? colors.primary : colors.border, backgroundColor: interests.includes(item) ? colors.primary : colors.background }]} onPress={() => toggleInterest(item)}>
+                  <Text style={[s.chipText, { color: interests.includes(item) ? "#fff" : colors.textSecondary }]}>{item}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={{ marginTop: 10 }}>
+              <Field label="Other Hobbies" icon="musical-notes-outline" value={hobbies} onChangeText={setHobbies} placeholder="e.g. Reading, Photography..." colors={colors} />
+            </View>
+          </View>
+
+          {/* Phone notice */}
+          <View style={[s.notice, { backgroundColor: colors.primary + "12", borderColor: colors.primary + "40" }]}>
+            <Ionicons name="information-circle" size={16} color={colors.primary} />
+            <Text style={[s.noticeText, { color: colors.primary }]}>Phone number is required to sell books. You can still buy books without adding a phone number.</Text>
+          </View>
+        </View>
+      </ScrollView>
+
+      {/* ── University Picker Modal — PROPER MODAL, not inline ── */}
+      <Modal visible={showUnivModal} transparent animationType="slide" onRequestClose={() => setShowUnivModal(false)}>
+        <View style={s.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setShowUnivModal(false)} />
+          <View style={[s.modalSheet, { backgroundColor: colors.surface }]}>
+            <View style={[s.modalHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[s.modalTitle, { color: colors.textPrimary }]}>Select University</Text>
+              <Pressable onPress={() => setShowUnivModal(false)} hitSlop={10}>
+                <Ionicons name="close" size={20} color={colors.textPrimary} />
+              </Pressable>
+            </View>
+            <FlatList
+              data={NEPAL_UNIVERSITIES}
+              keyExtractor={i => i}
+              showsVerticalScrollIndicator={false}
+              renderItem={({ item }) => (
+                <Pressable
+                  style={[s.modalItem, { borderBottomColor: colors.border, backgroundColor: university === item ? colors.primary + "12" : "transparent" }]}
+                  onPress={() => { setUniversity(item); setShowUnivModal(false); }}
+                >
+                  <Text style={[s.modalItemText, { color: university === item ? colors.primary : colors.textPrimary }]} numberOfLines={2}>{item}</Text>
+                  {university === item && <Ionicons name="checkmark-circle" size={16} color={colors.primary} />}
+                </Pressable>
+              )}
+            />
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const f = StyleSheet.create({
+  wrap: { marginBottom: 10 },
+  label: { fontSize: 11, fontFamily: "Poppins_600SemiBold", marginBottom: 5 },
+  row: { flexDirection: "row", alignItems: "flex-start", gap: 9, borderRadius: 10, borderWidth: 1.5, paddingHorizontal: 12, paddingVertical: 9, minHeight: 42 },
+  input: { flex: 1, fontSize: 13, fontFamily: "Poppins_400Regular" },
+});
+const s = StyleSheet.create({
+  container: { flex: 1 },
+  header: { paddingBottom: 20 },
+  headerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18, paddingBottom: 14 },
+  backBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.2)", alignItems: "center", justifyContent: "center" },
+  headerTitle: { fontSize: 17, fontFamily: "Poppins_700Bold", color: "#fff" },
+  saveBtn: { backgroundColor: "rgba(255,255,255,0.25)", borderRadius: 18, paddingHorizontal: 16, paddingVertical: 7 },
+  saveBtnText: { color: "#fff", fontFamily: "Poppins_700Bold", fontSize: 13 },
+  avatarWrap: { position: "relative", marginBottom: 5 },
+  avatar: { width: 82, height: 82, borderRadius: 41, borderWidth: 2.5, borderColor: "#fff" },
+  avatarLetter: { fontSize: 32, fontFamily: "Poppins_700Bold", color: "#fff" },
+  cameraBtn: { position: "absolute", bottom: 0, right: 0, backgroundColor: "rgba(0,0,0,0.65)", width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  changePhotoText: { color: "rgba(255,255,255,0.85)", fontSize: 11, fontFamily: "Poppins_400Regular" },
+  content: { padding: 14, gap: 2 },
+  card: { borderRadius: 14, padding: 14, marginBottom: 2, elevation: 1, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 3 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 18, borderWidth: 1.5 },
+  chipText: { fontSize: 12, fontFamily: "Poppins_600SemiBold" },
+  subLabel: { fontSize: 11, fontFamily: "Poppins_400Regular", marginBottom: 8 },
+  pickerTrigger: { flexDirection: "row", alignItems: "center", gap: 9, borderRadius: 10, borderWidth: 1.5, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 10 },
+  pickerTriggerText: { fontSize: 13, fontFamily: "Poppins_400Regular" },
+  locationBtn: {
+    marginBottom: 10,
+    borderRadius: 10,
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+  },
+  locationBtnText: { color: "#fff", fontFamily: "Poppins_700Bold", fontSize: 12 },
+  notice: { flexDirection: "row", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, marginTop: 6 },
+  noticeText: { flex: 1, fontSize: 12, fontFamily: "Poppins_500Medium", lineHeight: 17 },
+  // Modal
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
+  modalSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: "70%", elevation: 20, paddingBottom: 30 },
+  modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 16, borderBottomWidth: 1 },
+  modalTitle: { fontSize: 16, fontFamily: "Poppins_700Bold" },
+  modalItem: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18, paddingVertical: 13, borderBottomWidth: 1 },
+  modalItemText: { fontSize: 13, fontFamily: "Poppins_500Medium", flex: 1, marginRight: 8 },
+});

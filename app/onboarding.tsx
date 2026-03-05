@@ -1,0 +1,162 @@
+import React, { useState, useRef } from "react";
+import {
+  View, Text, StyleSheet, FlatList, Pressable, Dimensions,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { router } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import { useSessionState } from "@/context/AppContext";
+
+const { width, height } = Dimensions.get("window");
+
+export default function OnboardingScreen() {
+  const insets = useSafeAreaInsets();
+  const { setHasSeenOnboarding, isLoggedIn, colors, t } = useSessionState();
+  const [activeIndex, setActiveIndex] = useState(0);
+  const flatListRef = useRef<FlatList>(null);
+
+  const slides = [
+    {
+      id: "1",
+      title: t("discoverRareGems"),
+      desc: t("browseRareGemsDesc"),
+      icon: "library",
+      color1: colors.primary,
+      color2: colors.primaryDark,
+    },
+    {
+      id: "2",
+      title: t("ecoFriendlyReading"),
+      desc: t("ecoFriendlyDesc"),
+      icon: "leaf",
+      color1: colors.success,
+      color2: colors.primaryDark,
+    },
+    {
+      id: "3",
+      title: t("secureSimple"),
+      desc: t("secureSimpleDesc"),
+      icon: "shield-checkmark",
+      color1: colors.accent,
+      color2: colors.primary,
+    },
+  ];
+
+  async function handleComplete() {
+    await setHasSeenOnboarding(true);
+    router.replace(isLoggedIn ? "/(tabs)" : "/login");
+  }
+
+  function handleNext() {
+    if (activeIndex < slides.length - 1) {
+      flatListRef.current?.scrollToIndex({ index: activeIndex + 1 });
+    } else {
+      handleComplete();
+    }
+  }
+
+  const onViewableItemsChanged = useRef(({ viewableItems }: any) => {
+    if (viewableItems[0]) setActiveIndex(viewableItems[0].index);
+  }).current;
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <FlatList
+        ref={flatListRef}
+        data={slides}
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={{ itemVisiblePercentThreshold: 50 }}
+        keyExtractor={item => item.id}
+        renderItem={({ item }) => (
+          <View style={styles.slide}>
+            <LinearGradient
+              colors={[item.color1, item.color2]}
+              style={styles.imageContainer}
+            >
+              <Ionicons name={item.icon as any} size={120} color="#fff" />
+              <View style={styles.circle1} />
+              <View style={styles.circle2} />
+            </LinearGradient>
+            <View style={styles.info}>
+              <Text style={[styles.title, { color: colors.textPrimary }]}>{item.title}</Text>
+              <Text style={[styles.desc, { color: colors.textSecondary }]}>{item.desc}</Text>
+            </View>
+          </View>
+        )}
+      />
+
+      <View style={[styles.footer, { paddingBottom: insets.bottom + 30 }]}>
+        <View style={styles.dotRow}>
+          {slides.map((_, i) => (
+            <View
+              key={i}
+              style={[
+                styles.dot,
+                { backgroundColor: i === activeIndex ? colors.primary : colors.border },
+                i === activeIndex && { width: 24 },
+              ]}
+            />
+          ))}
+        </View>
+
+        <Pressable
+          style={({ pressed }) => [styles.btn, { backgroundColor: colors.primary, opacity: pressed ? 0.9 : 1 }]}
+          onPress={handleNext}
+        >
+          <Text style={styles.btnText}>
+            {activeIndex === slides.length - 1 ? t("getStarted") : t("next")}
+          </Text>
+          <Ionicons name="arrow-forward" size={18} color="#fff" />
+        </Pressable>
+
+        <Pressable style={styles.skipBtn} onPress={handleComplete}>
+          <Text style={[styles.skipTitle, { color: colors.textTertiary }]}>{t("skipIntro")}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  slide: { width, alignItems: "center" },
+  imageContainer: {
+    width: width * 0.9,
+    height: height * 0.45,
+    borderRadius: 40,
+    marginTop: height * 0.08,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    elevation: 10,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+  },
+  circle1: { position: "absolute", width: 200, height: 200, borderRadius: 100, backgroundColor: "rgba(255,255,255,0.1)", top: -50, right: -50 },
+  circle2: { position: "absolute", width: 150, height: 150, borderRadius: 75, backgroundColor: "rgba(255,255,255,0.05)", bottom: -30, left: -30 },
+  info: { padding: 40, alignItems: "center" },
+  title: { fontSize: 28, fontFamily: "Poppins_700Bold", textAlign: "center", marginBottom: 16 },
+  desc: { fontSize: 16, fontFamily: "Poppins_400Regular", textAlign: "center", lineHeight: 24 },
+  footer: { position: "absolute", bottom: 0, width: "100%", alignItems: "center" },
+  dotRow: { flexDirection: "row", gap: 8, marginBottom: 40 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  btn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingHorizontal: 40,
+    paddingVertical: 18,
+    borderRadius: 20,
+    width: width * 0.8,
+  },
+  btnText: { color: "#fff", fontSize: 16, fontFamily: "Poppins_700Bold" },
+  skipBtn: { marginTop: 20 },
+  skipTitle: { fontSize: 14, fontFamily: "Poppins_600SemiBold" },
+});

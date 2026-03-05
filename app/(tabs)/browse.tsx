@@ -1,0 +1,333 @@
+import React, { useDeferredValue, useEffect, useMemo, useState } from "react";
+import {
+  View, Text, StyleSheet, ScrollView, TextInput, Pressable, FlatList, Platform, useWindowDimensions, ActivityIndicator,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+import { useLocalSearchParams } from "expo-router";
+import * as Haptics from "expo-haptics";
+import { useBooksState, useSessionState } from "@/context/AppContext";
+import { BookCard } from "@/components/BookCard";
+import type { BookCategory, BookCondition } from "@/context/AppContext";
+
+const CATEGORIES: BookCategory[] = ["Fiction", "Science", "Education", "Technology", "Literature", "Children", "History", "Self-Help", "Softcopy"];
+const CONDITIONS: BookCondition[] = ["Like New", "Good", "Fair", "Used"];
+const SORT_OPTIONS = ["Newest", "Near Me", "Price: Low to High", "Price: High to Low"];
+const FILTER_TOKENS = [
+  ...CATEGORIES.map((cat) => cat.toLowerCase()),
+  ...CONDITIONS.map((cond) => cond.toLowerCase()),
+  "near me",
+  "near you",
+  "nearby",
+  "newest",
+  "latest",
+  "recent",
+  "price low",
+  "low to high",
+  "price high",
+  "high to low",
+  "sort by",
+  "category",
+  "condition",
+  "softcopy",
+  "soft copy",
+  "pdf",
+  "digital",
+  "ebook",
+];
+const FILTER_TOKEN_PATTERNS = FILTER_TOKENS.map(
+  (token) => new RegExp(`\\b${token.replace(/\s+/g, "\\s+")}\\b`, "gi"),
+);
+
+export default function BrowseScreen() {
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ q?: string; category?: string; sort?: string; filter?: string }>();
+  const { books, aiSearch, markBrowseSeen } = useBooksState();
+  const { colors, t, profile } = useSessionState();
+  const { width } = useWindowDimensions();
+  
+  const [search, setSearch] = useState(params.q || "");
+  const [selectedCategory, setSelectedCategory] = useState<BookCategory | null>(
+    (params.category as BookCategory) || null
+  );
+  const [selectedCondition, setSelectedCondition] = useState<BookCondition | null>(null);
+  const [isSoftcopy, setIsSoftcopy] = useState(params.filter === "softcopy");
+  const [sortBy, setSortBy] = useState(params.sort === "near" ? "Near Me" : "Newest");
+  const [showFilters, setShowFilters] = useState(false);
+  const [isAiSearching, setIsAiSearching] = useState(false);
+  const deferredSearch = useDeferredValue(search);
+
+  function isOwnListingBook(book: { sellerPhone: string }) {
+    return (
+      book.sellerPhone === profile.id ||
+      book.sellerPhone === profile.userId ||
+      book.sellerPhone === profile.phone
+    );
+  }
+
+  useEffect(() => {
+    // Mark browse badge as seen when user opens browse
+    if (markBrowseSeen) markBrowseSeen();
+  }, []);
+
+  useEffect(() => {
+    if (params.q) setSearch(params.q);
+    if (params.category) setSelectedCategory(params.category as BookCategory);
+    if (params.sort === "near") setSortBy("Near Me");
+    if (params.filter === "softcopy") setIsSoftcopy(true);
+  }, [params.q, params.category, params.sort, params.filter]);
+
+  const numColumns = width > 1000 ? 5 : width > 768 ? 4 : width > 480 ? 3 : 2;
+  const gap = 12;
+  const padding = 16;
+  const cardWidth = (width - (padding * 2) - (gap * (numColumns - 1))) / numColumns;
+
+  const filtered = useMemo(() => {
+    let result = books.filter(b => !b.isSold);
+    const qLower = deferredSearch.trim().toLowerCase();
+
+    const inferredCategory =
+      CATEGORIES.find((cat) => qLower.includes(cat.toLowerCase())) || null;
+    const inferredCondition =
+      CONDITIONS.find((cond) => qLower.includes(cond.toLowerCase())) || null;
+    const inferredNearMe = /\bnear me\b|\bnear you\b|\bnearby\b/.test(qLower);
+    const inferredSort =
+      qLower.includes("price low") || qLower.includes("low to high")
+        ? "Price: Low to High"
+        : qLower.includes("price high") || qLower.includes("high to low")
+          ? "Price: High to Low"
+          : qLower.includes("newest") || qLower.includes("latest") || qLower.includes("recent")
+            ? "Newest"
+            : null;
+
+    const queryForText = FILTER_TOKEN_PATTERNS
+      .reduce((acc, pattern) => acc.replace(pattern, " "), qLower)
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const effectiveCategory = selectedCategory || inferredCategory;
+    const effectiveCondition = selectedCondition || inferredCondition;
+    const effectiveSortBy = inferredNearMe ? "Near Me" : (inferredSort || sortBy);
+    const effectiveSoftcopy = isSoftcopy || /\bsoftcopy\b|\bsoft copy\b|\bpdf\b|\bdigital\b|\bebook\b/.test(qLower);
+    const forceSoftcopyOnly = effectiveSoftcopy || effectiveCategory === "Softcopy";
+    
+    if (queryForText) {
+      const q = queryForText;
+      result = result.filter(b => {
+        const categoryText = Array.isArray(b.categories) ? b.categories.join(" ") : b.category;
+        const matchesText = b.title.toLowerCase().includes(q) ||
+                          b.author.toLowerCase().includes(q) ||
+                          categoryText.toLowerCase().includes(q);
+        
+        // Smart keywords
+        const isCheapMatch = (q.includes("cheap") || q.includes("sasto")) && b.price < 150;
+        const isDigitalMatch = (q.includes("pdf") || q.includes("soft") || q.includes("digital")) && b.isSoftcopy;
+        const isConditionMatch = (q.includes("new") && b.condition === "Like New") || 
+                                (q.includes("used") && b.condition === "Used");
+        
+        return matchesText || isCheapMatch || isDigitalMatch || isConditionMatch;
+      });
+    }
+
+    if (effectiveCategory && effectiveCategory !== "Softcopy") {
+      result = result.filter((b) =>
+        b.category === effectiveCategory ||
+        (Array.isArray(b.categories) && b.categories.includes(effectiveCategory)),
+      );
+    }
+    if (forceSoftcopyOnly) {
+      result = result.filter((b) => b.isSoftcopy);
+    } else if (effectiveCondition) {
+      result = result.filter((b) => b.condition === effectiveCondition);
+    }
+
+    if (effectiveSortBy === "Near Me") {
+      result = result
+        .filter((b) => !isOwnListingBook(b))
+        .filter((b) => Number.isFinite(b.distance as number) && (b.distance as number) <= 20)
+        .sort((a, b) => (a.distance || 999) - (b.distance || 999));
+    } else {
+      if (effectiveSortBy === "Newest") result = [...result].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      if (effectiveSortBy === "Price: Low to High") result = [...result].sort((a, b) => a.price - b.price);
+      if (effectiveSortBy === "Price: High to Low") result = [...result].sort((a, b) => b.price - a.price);
+    }
+    
+    return result;
+  }, [books, deferredSearch, selectedCategory, selectedCondition, isSoftcopy, sortBy, profile.id, profile.userId, profile.phone]);
+
+  async function handleAiSearch() {
+    if (!search.trim()) return;
+    setIsAiSearching(true);
+    if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const result = await aiSearch(search);
+    if (typeof result === "string") {
+      setSearch(result);
+    }
+    setIsAiSearching(false);
+  }
+
+  const topInset = Platform.OS === "web" ? 67 : insets.top;
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <View style={[styles.header, { paddingTop: topInset + 10, backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+        <View style={styles.headerTitleRow}>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>{t("browse")}</Text>
+          <View style={[styles.badge, { backgroundColor: colors.tag }]}>
+            <Text style={[styles.badgeText, { color: colors.primary }]}>{filtered.length} {t("items")}</Text>
+          </View>
+        </View>
+
+        <View style={styles.searchContainer}>
+          <View style={[styles.searchBar, { backgroundColor: colors.inputBg, borderColor: colors.border }]}>
+            <Ionicons name="search" size={18} color={colors.textTertiary} />
+            <TextInput
+              style={[styles.searchInput, { color: colors.textPrimary }]}
+              placeholder={t("search")}
+              placeholderTextColor={colors.textTertiary}
+              value={search}
+              onChangeText={setSearch}
+              onSubmitEditing={handleAiSearch}
+            />
+            {isAiSearching ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : search ? (
+              <Pressable onPress={() => setSearch("")}>
+                <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
+              </Pressable>
+            ) : (
+              <Pressable onPress={handleAiSearch}>
+                <Ionicons name="sparkles" size={18} color={colors.primary} />
+              </Pressable>
+            )}
+          </View>
+          <Pressable 
+            style={[styles.filterBtn, { backgroundColor: showFilters ? colors.primary : colors.card, borderColor: colors.border }]} 
+            onPress={() => setShowFilters(!showFilters)}
+          >
+            <Ionicons name="options-outline" size={20} color={showFilters ? "#fff" : colors.textPrimary} />
+          </Pressable>
+        </View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+          <Pressable 
+            style={[styles.chip, !selectedCategory && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+            onPress={() => { setSelectedCategory(null); setShowFilters(false); }}
+          >
+            <Text style={[styles.chipText, { color: !selectedCategory ? "#fff" : colors.textSecondary }]}>{t("all")}</Text>
+          </Pressable>
+          {CATEGORIES.map(cat => (
+            <Pressable 
+              key={cat} 
+              style={[styles.chip, { backgroundColor: colors.card, borderColor: colors.border }, selectedCategory === cat && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+              onPress={() => { setSelectedCategory(cat); setShowFilters(false); }}
+            >
+              <Text style={[styles.chipText, { color: selectedCategory === cat ? "#fff" : colors.textSecondary }]}>{t(cat)}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
+
+      {showFilters && (
+        <View style={[styles.filtersPanel, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+          <View style={styles.filterGroup}>
+            <Text style={[styles.filterTitle, { color: colors.textSecondary }]}>{t("sortBy")}</Text>
+            <View style={styles.filterOptions}>
+              {SORT_OPTIONS.map(opt => (
+                <Pressable 
+                  key={opt} 
+                  style={[styles.optChip, { borderColor: colors.border }, sortBy === opt && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                  onPress={() => { setSortBy(opt); setShowFilters(false); }}
+                >
+                  <Text style={[styles.optText, { color: sortBy === opt ? "#fff" : colors.textSecondary }]}>
+                    {opt === "Newest"
+                      ? t("newest")
+                      : opt === "Near Me"
+                        ? t("nearYou")
+                      : opt === "Price: Low to High"
+                        ? t("priceLowHigh")
+                        : opt === "Price: High to Low"
+                          ? t("priceHighLow")
+                          : opt}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+          
+          <View style={[styles.filterGroup, { marginTop: 15 }]}>
+            <Text style={[styles.filterTitle, { color: colors.textSecondary }]}>{t("condition")}</Text>
+            <View style={styles.filterOptions}>
+              <Pressable 
+                style={[styles.optChip, { borderColor: colors.border }, isSoftcopy && { backgroundColor: colors.accent, borderColor: colors.accent }]}
+                onPress={() => { setIsSoftcopy(!isSoftcopy); setShowFilters(false); }}
+              >
+                <Text style={[styles.optText, { color: isSoftcopy ? "#fff" : colors.textSecondary }]}>Softcopy</Text>
+              </Pressable>
+              {CONDITIONS.map(cond => (
+                <Pressable 
+                  key={cond} 
+                  style={[styles.optChip, { borderColor: colors.border }, selectedCondition === cond && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                  onPress={() => { setSelectedCondition(selectedCondition === cond ? null : cond); setShowFilters(false); }}
+                >
+                  <Text style={[styles.optText, { color: selectedCondition === cond ? "#fff" : colors.textSecondary }]}>{cond}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </View>
+      )}
+
+      <FlatList
+        data={filtered}
+        keyExtractor={item => item.id}
+        numColumns={numColumns}
+        key={numColumns}
+        contentContainerStyle={[styles.list, { paddingBottom: 110 }]}
+        columnWrapperStyle={styles.columnWrapper}
+        showsVerticalScrollIndicator={false}
+        renderItem={({ item }) => (
+          <View style={{ width: cardWidth, marginBottom: gap }}>
+            <BookCard book={item} fullWidth colors={colors} />
+          </View>
+        )}
+        ListEmptyComponent={() => (
+          <View style={styles.empty}>
+            <Ionicons name="book-outline" size={60} color={colors.border} />
+            <Text style={[styles.emptyText, { color: colors.textSecondary }]}>{t("noBooksFound")}</Text>
+            <Pressable style={[styles.clearBtn, { borderColor: colors.primary }]} onPress={() => {setSearch(""); setSelectedCategory(null); setSelectedCondition(null); setIsSoftcopy(false);}}>
+              <Text style={{ color: colors.primary, fontFamily: "Poppins_700Bold" }}>{t("clearFilters")}</Text>
+            </Pressable>
+          </View>
+        )}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  header: { paddingBottom: 12, borderBottomWidth: 1 },
+  headerTitleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, marginBottom: 15 },
+  title: { fontSize: 24, fontFamily: "Poppins_800ExtraBold" },
+  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
+  badgeText: { fontSize: 11, fontFamily: "Poppins_700Bold" },
+  searchContainer: { flexDirection: "row", gap: 10, paddingHorizontal: 16, marginBottom: 15 },
+  searchBar: { flex: 1, flexDirection: "row", alignItems: "center", borderRadius: 16, borderWidth: 1.5, paddingHorizontal: 15, height: 50, gap: 10 },
+  searchInput: { flex: 1, height: "100%", fontSize: 14, fontFamily: "Poppins_500Medium" },
+  filterBtn: { width: 50, height: 50, borderRadius: 16, alignItems: "center", justifyContent: "center", borderWidth: 1.5 },
+  chipRow: { paddingLeft: 16, paddingRight: 10, gap: 8, paddingBottom: 12 },
+  chip: { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 12, borderWidth: 1.5 },
+  chipText: { fontSize: 13, fontFamily: "Poppins_700Bold" },
+  filtersPanel: { padding: 16, borderBottomWidth: 1 },
+  filterGroup: {},
+  filterTitle: { fontSize: 12, fontFamily: "Poppins_600SemiBold", marginBottom: 10 },
+  filterOptions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  optChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, borderWidth: 1 },
+  optText: { fontSize: 12, fontFamily: "Poppins_600SemiBold" },
+  list: { padding: 16 },
+  columnWrapper: { justifyContent: "flex-start", gap: 12 },
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 100, paddingHorizontal: 40 },
+  emptyText: { textAlign: "center", fontSize: 15, fontFamily: "Poppins_400Regular", marginTop: 15, marginBottom: 20 },
+  clearBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12, borderWidth: 1.5 },
+});

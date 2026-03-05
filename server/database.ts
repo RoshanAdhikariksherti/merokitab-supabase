@@ -1,0 +1,257 @@
+import "dotenv/config";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { Pool, type PoolClient, type QueryResult } from "pg";
+
+type ParamsInput = unknown[] | Record<string, unknown>;
+
+function compileSql(sqlText: string, params: ParamsInput = []) {
+  const values: unknown[] = [];
+  let text = sqlText.trim().replace(/;\s*$/, "");
+
+  if (Array.isArray(params)) {
+    let idx = 0;
+    text = text.replace(/\?/g, () => {
+      idx += 1;
+      return `$${idx}`;
+    });
+    return { text, values: params };
+  }
+
+  text = text.replace(/@([a-zA-Z_][a-zA-Z0-9_]*)/g, (_match, key: string) => {
+    values.push(params[key]);
+    return `$${values.length}`;
+  });
+  return { text, values };
+}
+
+async function queryWith(
+  executor: Pick<Pool, "query"> | Pick<PoolClient, "query">,
+  sqlText: string,
+  params?: ParamsInput,
+) {
+  const compiled = compileSql(sqlText, params || []);
+  return executor.query(compiled.text, compiled.values);
+}
+
+export type RunResult = { changes: number; lastInsertRowid?: string | number | null };
+
+class PgStatement {
+  constructor(
+    private readonly executor: Pick<Pool, "query"> | Pick<PoolClient, "query">,
+    private readonly sqlText: string,
+  ) { }
+
+  async get(...params: unknown[]) {
+    const result = await queryWith(
+      this.executor,
+      `SELECT * FROM (${this.sqlText}) AS _mk_q LIMIT 1`,
+      params,
+    );
+    return result.rows[0];
+  }
+
+  async all(...params: unknown[]) {
+    const result = await queryWith(this.executor, this.sqlText, params);
+    return result.rows;
+  }
+
+  async run(...params: unknown[]) {
+    let finalParams: ParamsInput = params;
+    if (params.length === 1 && params[0] && typeof params[0] === "object" && !Array.isArray(params[0])) {
+      finalParams = params[0] as Record<string, unknown>;
+    }
+    const result = await queryWith(this.executor, this.sqlText, finalParams);
+    const output: RunResult = { changes: result.rowCount || 0, lastInsertRowid: null };
+    return output;
+  }
+}
+
+class PgDatabase {
+  constructor(private readonly executor: Pool | PoolClient) { }
+
+  prepare(sqlText: string) {
+    return new PgStatement(this.executor, sqlText);
+  }
+
+  async exec(sqlText: string) {
+    return queryWith(this.executor, sqlText, []);
+  }
+}
+
+function quoteIdent(value: string) {
+  return `"${value.replace(/"/g, "\"\"")}"`;
+}
+
+const databaseUrl = process.env.DATABASE_URL?.trim() || "";
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL is required. SQLite runtime has been removed.");
+}
+
+const pool = new Pool({
+  connectionString: databaseUrl,
+  max: Math.max(8, Number(process.env.PG_POOL_MAX || 40)),
+  idleTimeoutMillis: Math.max(1_000, Number(process.env.PG_IDLE_TIMEOUT_MS || 30_000)),
+  connectionTimeoutMillis: Math.max(1_000, Number(process.env.PG_CONNECT_TIMEOUT_MS || 10_000)),
+  ssl: process.env.PG_SSL === "false" ? false : undefined,
+});
+
+const txStorage = new AsyncLocalStorage<PgDatabase>();
+
+async function transaction<T>(fn: () => Promise<T> | T) {
+  const client = await pool.connect();
+  const txDb = new PgDatabase(client);
+  try {
+    await client.query("BEGIN");
+    const result = await txStorage.run(txDb, async () => fn());
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export interface DBLike {
+  prepare: (sqlText: string) => PgStatement;
+  exec: (sqlText: string) => Promise<QueryResult>;
+  transaction: <T>(fn: (...args: any[]) => Promise<T> | T) => (...args: any[]) => Promise<T>;
+}
+
+const db: DBLike = {
+  prepare(sqlText: string) {
+    const txDb = txStorage.getStore();
+    if (txDb) return txDb.prepare(sqlText);
+    return new PgDatabase(pool).prepare(sqlText);
+  },
+  exec(sqlText: string) {
+    const txDb = txStorage.getStore();
+    if (txDb) return txDb.exec(sqlText);
+    return new PgDatabase(pool).exec(sqlText);
+  },
+  transaction<T>(fn: (...args: any[]) => Promise<T> | T) {
+    return async (...args: any[]) => transaction(() => fn(...args));
+  },
+};
+
+export async function initDatabase() {
+  await pool.query("SELECT 1");
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS pending_signups (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      reserved_user_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_pending_signups_email ON pending_signups(email)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_pending_signups_token_hash ON pending_signups(token_hash)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_books_status_created_at ON books(status, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_books_seller_status ON books(seller_id, status)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_books_price ON books(price)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_books_geo ON books(latitude, longitude)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_favorites_user_book ON favorites(user_id, book_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_cart_user_book ON cart(user_id, book_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_messages_chat_created_at ON messages(chat_id, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_messages_chat_sender_read ON messages(chat_id, sender_id, is_read)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_chats_participant1_last_message ON chats(participant1_id, last_message_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_chats_participant2_last_message ON chats(participant2_id, last_message_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_notifications_user_read_created ON notifications(user_id, is_read, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_orders_buyer_created_at ON orders(buyer_id, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_orders_seller_created_at ON orders(seller_id, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_orders_payment_status_created_at ON orders(payment_status, created_at DESC)");
+  await migrateLegacyTextTimestampColumns();
+}
+
+async function migrateLegacyTextTimestampColumns() {
+  await pool.query(`
+    CREATE OR REPLACE FUNCTION mk_safe_timestamptz(value TEXT)
+    RETURNS TIMESTAMPTZ
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+      IF value IS NULL OR BTRIM(value) = '' THEN
+        RETURN NULL;
+      END IF;
+      RETURN value::timestamptz;
+    EXCEPTION WHEN others THEN
+      RETURN NULL;
+    END;
+    $$;
+  `);
+
+  const { rows } = await pool.query<{
+    table_name: string;
+    column_name: string;
+    is_nullable: "YES" | "NO";
+  }>(`
+    SELECT table_name, column_name, is_nullable
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND data_type = 'text'
+      AND column_name LIKE '%\\_at' ESCAPE '\\'
+    ORDER BY table_name, column_name
+  `);
+
+  for (const row of rows) {
+    const tableName = quoteIdent(row.table_name);
+    const columnName = quoteIdent(row.column_name);
+    const isNullable = row.is_nullable === "YES";
+
+    // Drop text defaults before type conversion to avoid implicit cast failures.
+    await pool.query(`ALTER TABLE ${tableName} ALTER COLUMN ${columnName} DROP DEFAULT`);
+
+    const fallbackExpr =
+      row.column_name === "expires_at"
+        ? "NOW() - INTERVAL '100 years'"
+        : "NOW()";
+
+    const usingExpr = isNullable
+      ? `mk_safe_timestamptz(${columnName})`
+      : `COALESCE(mk_safe_timestamptz(${columnName}), ${fallbackExpr})`;
+
+    await pool.query(`
+      ALTER TABLE ${tableName}
+      ALTER COLUMN ${columnName}
+      TYPE TIMESTAMPTZ
+      USING ${usingExpr}
+    `);
+
+    if (row.column_name === "created_at" || row.column_name === "updated_at") {
+      await pool.query(`ALTER TABLE ${tableName} ALTER COLUMN ${columnName} SET DEFAULT NOW()`);
+    }
+  }
+
+  await pool.query("DROP FUNCTION IF EXISTS mk_safe_timestamptz(TEXT)");
+}
+
+export function createDatabaseBackup(options?: { directory?: string; prefix?: string }) {
+  return {
+    mode: "managed-postgres",
+    provider: process.env.RENDER ? "render-postgres" : "external-postgres",
+    backupPath: null,
+    sizeBytes: 0,
+    directory: options?.directory || process.env.DB_BACKUP_DIR || "managed",
+    prefix: options?.prefix || "managed",
+    createdAt: new Date().toISOString(),
+    note: "File-based snapshots are disabled for PostgreSQL runtime. Use provider-managed backups.",
+  };
+}
+
+export function pruneOldBackups(_options?: { directory?: string; retentionDays?: number }) {
+  return {
+    mode: "managed-postgres",
+    deleted: 0,
+    note: "No local backup files to prune in PostgreSQL runtime.",
+  };
+}
+
+export default db;
+export { db, pool };

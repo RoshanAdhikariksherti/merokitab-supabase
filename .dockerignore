@@ -1,0 +1,14 @@
+node_modules
+.expo
+.git
+.github
+npm-debug.log
+yarn-error.log
+dist
+server_dist
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+
