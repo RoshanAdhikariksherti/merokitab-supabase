@@ -97,6 +97,304 @@ const pool = new Pool({
 
 const txStorage = new AsyncLocalStorage<PgDatabase>();
 
+async function ensureCoreSchema() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL UNIQUE,
+      email TEXT NOT NULL UNIQUE,
+      password TEXT NOT NULL,
+      name TEXT NOT NULL,
+      phone TEXT NOT NULL DEFAULT '',
+      address TEXT NOT NULL DEFAULT '',
+      bio TEXT NOT NULL DEFAULT '',
+      avatar_url TEXT NOT NULL DEFAULT '',
+      avatar_updated_at TIMESTAMPTZ,
+      instagram_url TEXT NOT NULL DEFAULT '',
+      auth_provider TEXT NOT NULL DEFAULT 'email',
+      email_verified SMALLINT NOT NULL DEFAULT 0,
+      email_verified_at TIMESTAMPTZ,
+      two_factor_enabled SMALLINT NOT NULL DEFAULT 0,
+      notifications_enabled SMALLINT NOT NULL DEFAULT 1,
+      push_token TEXT NOT NULL DEFAULT '',
+      push_token_updated_at TIMESTAMPTZ,
+      language TEXT NOT NULL DEFAULT 'en',
+      theme TEXT NOT NULL DEFAULT 'system',
+      location_name TEXT NOT NULL DEFAULT '',
+      latitude DOUBLE PRECISION,
+      longitude DOUBLE PRECISION,
+      seller_level INTEGER NOT NULL DEFAULT 1,
+      total_sold INTEGER NOT NULL DEFAULT 0,
+      total_bought INTEGER NOT NULL DEFAULT 0,
+      rating DOUBLE PRECISION NOT NULL DEFAULT 0,
+      review_count INTEGER NOT NULL DEFAULT 0,
+      is_verified SMALLINT NOT NULL DEFAULT 0,
+      wallet_balance NUMERIC(12,2) NOT NULL DEFAULT 0,
+      wallet_pending NUMERIC(12,2) NOT NULL DEFAULT 0,
+      total_earned NUMERIC(12,2) NOT NULL DEFAULT 0,
+      total_spent NUMERIC(12,2) NOT NULL DEFAULT 0,
+      last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS books (
+      id TEXT PRIMARY KEY,
+      seller_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      author TEXT NOT NULL DEFAULT '',
+      publisher TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      price NUMERIC(12,2) NOT NULL DEFAULT 0,
+      original_price NUMERIC(12,2) NOT NULL DEFAULT 0,
+      condition TEXT NOT NULL DEFAULT 'Good',
+      category TEXT NOT NULL DEFAULT 'Fiction',
+      categories TEXT NOT NULL DEFAULT 'Fiction',
+      is_softcopy SMALLINT NOT NULL DEFAULT 0,
+      pdf_url TEXT NOT NULL DEFAULT '',
+      language TEXT NOT NULL DEFAULT 'English',
+      pages INTEGER NOT NULL DEFAULT 0,
+      negotiable SMALLINT NOT NULL DEFAULT 0,
+      image_url TEXT NOT NULL DEFAULT '',
+      image_compressed SMALLINT NOT NULL DEFAULT 0,
+      pickup_location TEXT NOT NULL DEFAULT '',
+      ml_detected_title TEXT NOT NULL DEFAULT '',
+      ml_detected_publisher TEXT NOT NULL DEFAULT '',
+      ml_confidence DOUBLE PRECISION NOT NULL DEFAULT 0,
+      latitude DOUBLE PRECISION,
+      longitude DOUBLE PRECISION,
+      location_name TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active',
+      views INTEGER NOT NULL DEFAULT 0,
+      favorites_count INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS favorites (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      book_id TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(user_id, book_id)
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS cart (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      book_id TEXT NOT NULL,
+      quantity INTEGER NOT NULL DEFAULT 1,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(user_id, book_id)
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS chats (
+      id TEXT PRIMARY KEY,
+      participant1_id TEXT NOT NULL,
+      participant2_id TEXT NOT NULL,
+      book_id TEXT NOT NULL,
+      last_message TEXT NOT NULL DEFAULT '',
+      last_message_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS messages (
+      id TEXT PRIMARY KEY,
+      chat_id TEXT NOT NULL,
+      sender_id TEXT NOT NULL,
+      content TEXT NOT NULL DEFAULT '',
+      message_type TEXT NOT NULL DEFAULT 'text',
+      is_read SMALLINT NOT NULL DEFAULT 0,
+      reply_to_message_id TEXT,
+      reply_preview TEXT NOT NULL DEFAULT '',
+      reaction_json TEXT NOT NULL DEFAULT '{}',
+      is_deleted SMALLINT NOT NULL DEFAULT 0,
+      edited_at TIMESTAMPTZ,
+      deleted_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS notifications (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      icon TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'general',
+      reference_id TEXT NOT NULL DEFAULT '',
+      is_read SMALLINT NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id TEXT PRIMARY KEY,
+      order_number TEXT NOT NULL UNIQUE,
+      buyer_id TEXT NOT NULL,
+      seller_id TEXT NOT NULL,
+      total_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+      commission NUMERIC(12,2) NOT NULL DEFAULT 0,
+      payment_method TEXT NOT NULL,
+      payment_status TEXT NOT NULL DEFAULT 'pending',
+      payment_reference TEXT NOT NULL DEFAULT '',
+      payment_provider_data TEXT NOT NULL DEFAULT '{}',
+      payment_verified_at TIMESTAMPTZ,
+      payment_failed_reason TEXT NOT NULL DEFAULT '',
+      delivery_status TEXT NOT NULL DEFAULT 'pending',
+      delivery_address TEXT NOT NULL DEFAULT '',
+      buyer_latitude DOUBLE PRECISION,
+      buyer_longitude DOUBLE PRECISION,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS order_items (
+      id TEXT PRIMARY KEY,
+      order_id TEXT NOT NULL,
+      book_id TEXT NOT NULL,
+      price NUMERIC(12,2) NOT NULL DEFAULT 0,
+      quantity INTEGER NOT NULL DEFAULT 1,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS transactions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+      description TEXT NOT NULL DEFAULT '',
+      reference_id TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'completed',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS payment_events (
+      id TEXT PRIMARY KEY,
+      order_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      status TEXT NOT NULL,
+      payload TEXT NOT NULL DEFAULT '{}',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      processed_at TIMESTAMPTZ
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS reviews (
+      id TEXT PRIMARY KEY,
+      reviewer_id TEXT NOT NULL,
+      reviewed_user_id TEXT,
+      book_id TEXT,
+      rating INTEGER NOT NULL DEFAULT 5,
+      comment TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(reviewer_id, reviewed_user_id)
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS reports (
+      id TEXT PRIMARY KEY,
+      reporter_id TEXT NOT NULL,
+      reported_user_id TEXT,
+      report_type TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS badges (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      badge_name TEXT NOT NULL,
+      badge_icon TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(user_id, badge_name)
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS social_accounts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      provider_user_id TEXT NOT NULL,
+      provider_email TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(provider, provider_user_id)
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS email_verification_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS two_factor_codes (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      purpose TEXT NOT NULL DEFAULT 'login',
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS location_history (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      latitude DOUBLE PRECISION NOT NULL,
+      longitude DOUBLE PRECISION NOT NULL,
+      location_name TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT 'app',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+}
+
 async function transaction<T>(fn: () => Promise<T> | T) {
   const client = await pool.connect();
   const txDb = new PgDatabase(client);
@@ -137,6 +435,7 @@ const db: DBLike = {
 
 export async function initDatabase() {
   await pool.query("SELECT 1");
+  await ensureCoreSchema();
   await pool.query(`
     CREATE TABLE IF NOT EXISTS pending_signups (
       id TEXT PRIMARY KEY,
