@@ -9,10 +9,12 @@
     "server:dev": "cross-env DOTENV_CONFIG_PATH=.env.development NODE_ENV=development tsx server/index.ts",
     "expo:start:static:build": "npx expo start --no-dev --minify --localhost",
     "expo:static:build": "node scripts/build.js",
+ 
     "server:build": "esbuild server/index.ts --platform=node --packages=external --bundle --format=esm --outdir=server_dist",
-    "server:prod:local": "cross-env DOTENV_CONFIG_PATH=.env.production.local NODE_ENV=production node server_dist/index.js",
     "server:prod": "cross-env DOTENV_CONFIG_PATH=.env.production NODE_ENV=production node server_dist/index.js",
-    "start": "npx expo start",
+    "start": "npm run server:prod",
+    "server:prod:local": "cross-env DOTENV_CONFIG_PATH=.env.production.local NODE_ENV=production node server_dist/index.js",
+
     "test": "tsx --test tests/**/*.test.ts",
     "ci:check": "npm run lint && npx tsc --noEmit && npm run test && npm run server:build",
     "lint": "npx expo lint",

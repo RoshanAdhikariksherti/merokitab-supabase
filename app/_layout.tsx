@@ -18,7 +18,7 @@ import {
 } from "@expo-google-fonts/noto-sans-devanagari";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
-const PUBLIC_ROUTES = new Set(["login", "signup", "reset-password", "onboarding"]);
+const PUBLIC_ROUTES = new Set(["login", "signup", "reset-password", "onboarding", "oauthredirect"]);
 let hasShownInAppSplash = false;
 
 SplashScreen.preventAutoHideAsync();
@@ -195,6 +195,7 @@ function RootLayoutNav() {
       <Stack.Screen name="login" />
       <Stack.Screen name="signup" />
       <Stack.Screen name="reset-password" />
+      <Stack.Screen name="oauthredirect" />
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="book/[id]" />
       <Stack.Screen name="checkout" />

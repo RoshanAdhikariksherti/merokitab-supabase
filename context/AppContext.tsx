@@ -1626,10 +1626,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
               setIsLoggedIn(false);
               void refreshBooks().catch(() => setBooks(SEED_BOOKS));
             } else {
-              // Only log genuine unexpected errors (e.g. network failure)
-              console.warn("Profile load failed (network?):", error instanceof Error ? error.message : error);
-              // Network error - still allow app to load; periodic refresh will retry
-              setIsLoggedIn(true);
+              // Strict auth gate: if profile validation fails, force re-login.
+              console.warn("Profile validation failed. Forcing login:", error instanceof Error ? error.message : error);
+              await clearAuthToken();
+              setIsLoggedIn(false);
               void refreshBooks().catch(() => setBooks(SEED_BOOKS));
             }
           }

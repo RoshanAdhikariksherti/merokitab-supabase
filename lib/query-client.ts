@@ -2,20 +2,24 @@ import Constants from "expo-constants";
 import { Platform } from "react-native";
 
 let healthyApiBaseUrl: string | null = null;
+const DEFAULT_REMOTE_API_URL = "https://merokitab.onrender.com";
+
+function shouldUseLocalFallbacks() {
+  return process.env.EXPO_PUBLIC_ENABLE_LOCAL_API_FALLBACK === "true";
+}
 
 /**
  * Gets the base URL for the Express API server.
  * Priority:
  * 1) Previously healthy URL (cached from successful request)
- * 2) EXPO_PUBLIC_API_URL (explicit config — always preferred)
- * 3) Expo dev host (same LAN auto-detect)
+ * 2) EXPO_PUBLIC_API_URL (explicit config)
+ * 3) Default remote production API (Render)
  * 4) EXPO_PUBLIC_DOMAIN (fallback host or URL)
- * 5) Android emulator bridge (10.0.2.2)
- * 6) localhost fallback
+ * 5) Optional local fallbacks (when explicitly enabled)
  */
 export function getApiUrl(): string {
   const [firstCandidate] = getApiUrlCandidates();
-  return firstCandidate || "http://localhost:5000";
+  return firstCandidate || DEFAULT_REMOTE_API_URL;
 }
 
 export function getApiUrlCandidates(): string[] {
@@ -36,32 +40,28 @@ export function getApiUrlCandidates(): string[] {
   }
 
   const configuredApiUrl = normalizeConfiguredUrl(process.env.EXPO_PUBLIC_API_URL);
-  const expoHostApiUrl = getExpoHostApiUrl();
+  const defaultRemoteApiUrl = normalizeConfiguredUrl(DEFAULT_REMOTE_API_URL);
   const configuredDomain = normalizeConfiguredUrl(process.env.EXPO_PUBLIC_DOMAIN);
 
-  // 2) In dev: configured URL first, then expo host, then domain
-  //    Configured URL is what the developer intentionally set — should be tried first
+  // Prefer explicit config first, then hosted API default.
   push(configuredApiUrl);
+  push(defaultRemoteApiUrl);
+  push(configuredDomain);
 
-  if (__DEV__ && expoHostApiUrl) {
-    push(expoHostApiUrl);
+  // Local development fallbacks are opt-in to avoid accidental
+  // auth/fetch failures when backend is hosted remotely.
+  if (shouldUseLocalFallbacks()) {
+    const expoHostApiUrl = getExpoHostApiUrl();
+    if (expoHostApiUrl) {
+      push(expoHostApiUrl);
+    }
+
+    if (Platform.OS === "android") {
+      push("http://10.0.2.2:5000");
+    }
+
+    push("http://localhost:5000");
   }
-
-  if (configuredDomain) {
-    push(configuredDomain);
-  }
-
-  if (!__DEV__ && expoHostApiUrl) {
-    push(expoHostApiUrl);
-  }
-
-  // 3) Android emulator bridge
-  if (Platform.OS === "android") {
-    push("http://10.0.2.2:5000");
-  }
-
-  // 4) Final fallback
-  push("http://localhost:5000");
 
   return candidates;
 }
@@ -83,7 +83,7 @@ function normalizeConfiguredUrl(value: string | undefined): string | null {
   const trimmed = value?.trim();
   if (!trimmed) return null;
 
-  // Preserve explicit http:// scheme — critical for local dev
+  // Preserve explicit http:// scheme - critical for local dev
   const hasScheme = /^https?:\/\//i.test(trimmed);
   const withScheme = hasScheme ? trimmed : `https://${trimmed}`;
 

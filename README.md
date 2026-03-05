@@ -53,7 +53,7 @@ Copy-Item .env.example .env
 
 ```env
 JWT_SECRET=replace-with-a-strong-secret
-EXPO_PUBLIC_API_URL=http://localhost:5000
+EXPO_PUBLIC_API_URL=https://merokitab.onrender.com
 ```
 
 Generate a secure JWT secret:
@@ -130,3 +130,4 @@ Require shared secrets in headers:
 Primary deployment target is PostgreSQL + shared blob storage.
 
 - Azure Blob is supported for uploads (with local `/uploads` fallback if not configured).
+

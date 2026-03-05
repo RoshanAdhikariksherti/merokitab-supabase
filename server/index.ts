@@ -448,7 +448,7 @@ function setupErrorHandler(appInstance: express.Application) {
   const server = await registerRoutes(app);
   setupErrorHandler(app);
 
-  const port = parseInt(process.env.PORT || "5000", 10);
+  const port = parseInt(process.env.PORT || "10000", 10);
   const host = IS_PRODUCTION ? undefined : "0.0.0.0";
   server.listen(port, host, () => {
     const lanNote = host ? ` (accessible on LAN via http://<your-ip>:${port})` : "";
