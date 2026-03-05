@@ -7,7 +7,7 @@ export type PremiumFeatureKey =
   | "commission_relief";
 
 export const PREMIUM_FEATURE_DURATIONS_MS: Record<PremiumFeatureKey, number> = {
-  edit_media_unlock: 7 * 24 * 60 * 60 * 1000,
+  edit_media_unlock: 24 * 60 * 60 * 1000,
   nearby_reach_boost: 3 * 24 * 60 * 60 * 1000,
   wider_reach_boost: 3 * 24 * 60 * 60 * 1000,
   commission_relief: 7 * 24 * 60 * 60 * 1000,
@@ -70,4 +70,3 @@ export async function unlockPremiumFeature(
   await saveUnlocks(unlocks);
   return until;
 }
-

@@ -303,7 +303,18 @@ export default function HomeScreen() {
                 <Pressable
                   key={seller.sellerKey || `seller-${idx}`}
                   style={[styles.sellerCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}
-                  onPress={() => seller.phone && router.push({ pathname: "/seller/[id]", params: { id: seller.phone } })}
+                  onPress={() => {
+                    if (!seller.phone) return;
+                    const isOwnSeller =
+                      seller.phone === profile.id ||
+                      seller.phone === profile.userId ||
+                      seller.phone === profile.phone;
+                    if (isOwnSeller) {
+                      router.push({ pathname: "/profile", params: { tab: "listings" } });
+                      return;
+                    }
+                    router.push({ pathname: "/seller/[id]", params: { id: seller.phone } });
+                  }}
                   disabled={!seller.phone}
                 >
                   {seller.avatar ? (

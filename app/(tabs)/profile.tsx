@@ -14,13 +14,13 @@ import { useMUI } from "@/components/MaterialUI";
 import { BookCard } from "@/components/BookCard";
 import {
   isPremiumFeatureActive,
-  PREMIUM_FEATURE_DURATIONS_MS,
   unlockPremiumFeature,
 } from "@/lib/premium-features";
 
 type ProfileTab = "listings" | "orders" | "messages";
 const PROFILE_IMAGE_CHANGED_AT_KEY = "mk_profile_image_changed_at";
 const PROFILE_IMAGE_CHANGE_LOCK_DAYS = 60;
+const EDIT_UNLOCK_DURATION_MS = 24 * 60 * 60 * 1000;
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -105,14 +105,14 @@ export default function ProfileScreen() {
     }
 
     showAlert({
-      title: "Watch Ad to Unlock",
-      message: "Feature-1: Watch one ad to unlock updating your book image or PDF from Edit Listing.",
+      title: "Watch Ad to Unlock Editing",
+      message: "Watch one video ad to unlock Edit Listing for 24 hours.",
       type: "info",
       confirmText: "Watch Ad",
       cancelText: "Cancel",
       onConfirm: async () => {
-        await unlockPremiumFeature("edit_media_unlock", PREMIUM_FEATURE_DURATIONS_MS.edit_media_unlock);
-        showToast("Feature-1 unlocked for 7 days. You can now update book image/PDF.", "success");
+        await unlockPremiumFeature("edit_media_unlock", EDIT_UNLOCK_DURATION_MS);
+        showToast("Editing unlocked for 24 hours.", "success");
         router.push({ pathname: "/book/[id]", params: { id, edit: "1" } });
       },
     });

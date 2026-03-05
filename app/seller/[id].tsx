@@ -60,6 +60,10 @@ export default function SellerProfileScreen() {
   const [reportType, setReportType] = useState("suspicious_listing");
   const [reportDescription, setReportDescription] = useState("");
   const [submittingReport, setSubmittingReport] = useState(false);
+  const isOwnSeller =
+    id === profile.id ||
+    id === profile.userId ||
+    id === profile.phone;
 
   const sellerInfo = useMemo(() => {
     const book = books.find((b) => b.sellerPhone === id);
@@ -74,19 +78,20 @@ export default function SellerProfileScreen() {
 
   const sellerBooks = useMemo(() => books.filter((b) => b.sellerPhone === id && !b.isSold), [id, books]);
   const soldBooks = useMemo(() => books.filter((b) => b.sellerPhone === id && b.isSold), [id, books]);
-  const isOwnSeller =
-    id === profile.id ||
-    id === profile.userId ||
-    id === profile.phone;
   const myReview = useMemo(
     () => reviews.find((item) => item.reviewerId === profile.id),
     [reviews, profile.id],
   );
 
   useEffect(() => {
+    if (!isOwnSeller) return;
+    router.replace({ pathname: "/profile", params: { tab: "listings" } });
+  }, [isOwnSeller]);
+
+  useEffect(() => {
     let active = true;
     async function loadReviews() {
-      if (!id) return;
+      if (!id || isOwnSeller) return;
       setLoadingReviews(true);
       try {
         const response = await getSellerReviewsApi(id);
@@ -102,7 +107,13 @@ export default function SellerProfileScreen() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, isOwnSeller]);
+
+  if (isOwnSeller) {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]} />
+    );
+  }
 
   const averageRating = useMemo(() => {
     if (!reviews.length) return 0;

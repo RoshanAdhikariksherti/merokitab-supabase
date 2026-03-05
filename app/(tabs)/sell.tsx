@@ -19,7 +19,6 @@ import * as ImagePicker from "expo-image-picker";
 import * as Haptics from "expo-haptics";
 import * as DocumentPicker from "expo-document-picker";
 import * as ExpoLocation from "expo-location";
-import * as FileSystem from "expo-file-system/legacy";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { useBooksState, useSessionState } from "@/context/AppContext";
 import type { BookCategory, BookCondition } from "@/context/AppContext";
@@ -98,6 +97,10 @@ export default function SellScreen() {
   const { profile, colors, t, isLoggedIn } = useSessionState();
   const { showSuccess, showToast, showWarning, showAlert } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
+  const tabBarHeight = 56 + insets.bottom;
+  const actionBarBottomOffset = tabBarHeight + 8;
+  const actionBarPaddingBottom = Platform.OS === "ios" ? 14 : 10;
+  const scrollBottomPadding = actionBarBottomOffset + 128;
 
   const abortControllerRef = React.useRef<AbortController | null>(null);
 
@@ -110,10 +113,11 @@ export default function SellScreen() {
   const [pickingPdf, setPickingPdf] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState<BookCategory[]>([]);
   const [imageStats, setImageStats] = useState<{ originalKb: number; compressedKb: number } | null>(null);
-  const [detectedTitle, setDetectedTitle] = useState("");
   const [detectingLocation, setDetectingLocation] = useState(false);
   const [detectedExactLocation, setDetectedExactLocation] = useState("");
   const [secondaryAddress, setSecondaryAddress] = useState("");
+  const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
+  const [categorySearchText, setCategorySearchText] = useState("");
 
   const [form, setForm] = useState({
     title: "",
@@ -186,6 +190,25 @@ export default function SellScreen() {
   }, []);
 
   const isSoftcopyActive = isSoftcopy || selectedCategories.includes("Softcopy");
+  const selectedCategoryText = selectedCategories.length
+    ? selectedCategories.map((category) => t(category)).join(", ")
+    : "Select one or more categories";
+  const filteredCategories = useMemo(() => {
+    const query = categorySearchText.trim().toLowerCase();
+    if (!query) return CATEGORIES;
+    return CATEGORIES.filter((category) => {
+      const translated = t(category).toLowerCase();
+      return category.toLowerCase().includes(query) || translated.includes(query);
+    });
+  }, [categorySearchText, t]);
+
+  function toggleCategoryDropdown() {
+    setShowCategoryDropdown((prev) => {
+      const next = !prev;
+      if (!next) setCategorySearchText("");
+      return next;
+    });
+  }
 
   function handleSoftcopyToggle(value: boolean) {
     setIsSoftcopy(value);
@@ -255,43 +278,18 @@ export default function SellScreen() {
       const asset = result.assets[0];
       const maxBytes = 5 * 1024 * 1024;
       const originalSize = asset.size ?? 0;
-
-      let compressedUri = asset.uri;
-      let compressedSize = originalSize;
-      try {
-        const { PDFDocument } = await import("pdf-lib");
-        const sourceBase64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.Base64 });
-        const sourcePdf = await PDFDocument.load(sourceBase64);
-        const rebuiltPdf = await PDFDocument.create();
-        const pageIndices = sourcePdf.getPageIndices();
-        const copiedPages = await rebuiltPdf.copyPages(sourcePdf, pageIndices);
-        copiedPages.forEach((page) => rebuiltPdf.addPage(page));
-        const compressedBase64Raw = await rebuiltPdf.saveAsBase64({
-          useObjectStreams: true,
-          updateFieldAppearances: false,
-        });
-        const compressedBase64 = compressedBase64Raw.includes(",")
-          ? compressedBase64Raw.split(",")[1]
-          : compressedBase64Raw;
-        const nextUri = `${FileSystem.cacheDirectory || FileSystem.documentDirectory}pdf-compressed-${Date.now()}.pdf`;
-        await FileSystem.writeAsStringAsync(nextUri, compressedBase64, { encoding: FileSystem.EncodingType.Base64 });
-        compressedUri = nextUri;
-        compressedSize = Math.max(1, Math.round((compressedBase64.length * 3) / 4));
-      } catch {
-        // Fallback to original PDF when optimization fails.
-      }
-
-      if (compressedSize > maxBytes) {
+      const fileSize = originalSize;
+      if (fileSize > maxBytes) {
         showToast("PDF is over 5MB. Suggestion: compress it or remove extra pages, then upload again.", "warning", 4200, t("warning"));
         return;
       }
 
       setPdfFile({
         name: asset.name,
-        uri: compressedUri,
-        size: compressedSize,
+        uri: asset.uri,
+        size: fileSize,
         originalSize,
-        compressedSize,
+        compressedSize: fileSize,
       });
       setIsSoftcopy(true);
       setImageUri(null);
@@ -308,12 +306,7 @@ export default function SellScreen() {
       }));
 
       const originalMb = originalSize ? (originalSize / 1024 / 1024).toFixed(2) : "?";
-      const compressedMb = compressedSize ? (compressedSize / 1024 / 1024).toFixed(2) : "?";
-      if (originalSize > 0 && compressedSize >= originalSize) {
-        showToast(`${asset.name} (${originalMb}MB -> ${compressedMb}MB, already optimized)`, "success", 3200, t("pdfAttached"));
-      } else {
-        showToast(`${asset.name} (${originalMb}MB -> ${compressedMb}MB)`, "success", 3200, t("pdfAttached"));
-      }
+      showToast(`${asset.name} (${originalMb}MB / 5MB max)`, "success", 3200, t("pdfAttached"));
     } catch {
       showToast(t("pdfPickFailed"), "error");
     } finally {
@@ -381,11 +374,6 @@ export default function SellScreen() {
         return;
       }
 
-      if (!form.title.trim() && detection.suggestedTitle) {
-        setForm((prev) => ({ ...prev, title: detection.suggestedTitle! }));
-      }
-      setDetectedTitle(detection.suggestedTitle || "");
-
       const originalBytes = detection.originalSize || asset.fileSize || 0;
       const compressedBytes = detection.compressedSize || 0;
       if (originalBytes > 0 && compressedBytes > 0) {
@@ -400,7 +388,7 @@ export default function SellScreen() {
         t("photoUploadedOptimized"),
         "success",
         2200,
-        detection.suggestedTitle ? `Detected: ${detection.suggestedTitle}` : "Ready",
+        "Ready",
       );
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
@@ -428,16 +416,7 @@ export default function SellScreen() {
       });
       return;
     }
-    showAlert({
-      title: "Before Uploading",
-      message: IMAGE_UPLOAD_LOCK_MESSAGE,
-      type: "warning",
-      confirmText: "I Understand",
-      cancelText: t("cancel"),
-      onConfirm: () => {
-        void pickImageInternal();
-      },
-    });
+    void pickImageInternal();
   }
 
   function resetForm() {
@@ -458,8 +437,8 @@ export default function SellScreen() {
     setNegotiable(false);
     setIsSoftcopy(false);
     setImageStats(null);
-    setDetectedTitle("");
     setSecondaryAddress("");
+    setShowCategoryDropdown(false);
 
     // Abort and clear
     abortControllerRef.current?.abort();
@@ -673,7 +652,10 @@ export default function SellScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={{ paddingTop: topInset + 10, paddingBottom: 150 }} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={{ paddingTop: topInset + 10, paddingBottom: scrollBottomPadding }}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.headerArea}>
           <Text style={[styles.title, { color: colors.textPrimary }]}>{t("sell")}</Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{t("turnOldBooks")}</Text>
@@ -748,18 +730,11 @@ export default function SellScreen() {
                     <Ionicons name="flash" size={12} color="#fff" />
                     <Text style={styles.compressedText}>Optimized</Text>
                   </View>
-                  {(imageStats || detectedTitle) && (
+                  {imageStats && (
                     <View style={[styles.imageStatsWrap, { backgroundColor: "rgba(15,23,42,0.75)" }]}>
-                      {!!detectedTitle && (
-                        <Text style={styles.imageStatsText} numberOfLines={1}>
-                          Detected title: {detectedTitle}
-                        </Text>
-                      )}
-                      {imageStats && (
-                        <Text style={styles.imageStatsText}>
-                          Original: {imageStats.originalKb}KB {"->"} Compressed: {imageStats.compressedKb}KB
-                        </Text>
-                      )}
+                      <Text style={styles.imageStatsText}>
+                        Original: {imageStats.originalKb}KB {"->"} Compressed: {imageStats.compressedKb}KB
+                      </Text>
                     </View>
                   )}
                 </View>
@@ -930,31 +905,87 @@ export default function SellScreen() {
             <Text style={[styles.sectionTitle, { color: colors.textPrimary, paddingHorizontal: 0, marginBottom: 0 }]}>{t("category")} *</Text>
             <Text style={[styles.categoryCount, { color: colors.textSecondary }]}>{selectedCategories.length} {t("selectedCount")}</Text>
           </View>
-          <View style={styles.categoryGridWrap}>
-            {CATEGORIES.map((category) => {
-              const selected = selectedCategories.includes(category);
-              const locked = category === "Softcopy" && isSoftcopy;
-              return (
-                <Pressable
-                  key={category}
-                  style={[
-                    styles.gridChip,
-                    {
-                      backgroundColor: selected ? colors.primary : colors.card,
-                      borderColor: selected ? colors.primary : colors.border,
-                      opacity: locked ? 0.9 : 1,
-                    },
-                  ]}
-                  onPress={() => handleCategoryPress(category)}
-                >
-                  <Text style={[styles.gridChipText, { color: selected ? "#fff" : colors.textSecondary }]} numberOfLines={2}>
-                    {t(category)}
-                  </Text>
-                  {selected && <Ionicons name="checkmark-circle" size={14} color="#fff" style={styles.gridCheck} />}
-                </Pressable>
-              );
-            })}
-          </View>
+          <Pressable
+            style={[styles.categoryDropdownInput, { backgroundColor: colors.card, borderColor: colors.border }]}
+            onPress={toggleCategoryDropdown}
+          >
+            <Text
+              style={[
+                styles.categoryDropdownText,
+                {
+                  color: selectedCategories.length ? colors.textPrimary : colors.textTertiary,
+                },
+              ]}
+              numberOfLines={2}
+            >
+              {selectedCategoryText}
+            </Text>
+            <Ionicons
+              name={showCategoryDropdown ? "chevron-up" : "chevron-down"}
+              size={18}
+              color={colors.textSecondary}
+            />
+          </Pressable>
+
+          {showCategoryDropdown && (
+            <View style={[styles.categoryOptionList, { backgroundColor: colors.card, borderColor: colors.border, shadowColor: colors.cardShadow }]}>
+              <View style={[styles.categorySearchWrap, { borderBottomColor: colors.border }]}>
+                <Ionicons name="search-outline" size={16} color={colors.textTertiary} />
+                <TextInput
+                  style={[styles.categorySearchInput, { color: colors.textPrimary }]}
+                  value={categorySearchText}
+                  onChangeText={setCategorySearchText}
+                  placeholder="Search category..."
+                  placeholderTextColor={colors.textTertiary}
+                />
+              </View>
+
+              <ScrollView style={styles.categoryOptionScroll} nestedScrollEnabled>
+                {filteredCategories.length === 0 && (
+                  <View style={styles.categoryNoResult}>
+                    <Text style={[styles.categoryOptionSub, { color: colors.textSecondary }]}>No matching category found</Text>
+                  </View>
+                )}
+
+                {filteredCategories.map((category, index) => {
+                  const selected = selectedCategories.includes(category);
+                  const locked = category === "Softcopy" && isSoftcopy;
+                  const isLast = index === filteredCategories.length - 1;
+                  return (
+                    <Pressable
+                      key={category}
+                      style={[
+                        styles.categoryOptionRow,
+                        {
+                          borderBottomColor: colors.border,
+                          borderBottomWidth: isLast ? 0 : 1,
+                          opacity: locked ? 0.7 : 1,
+                        },
+                      ]}
+                      disabled={locked}
+                      onPress={() => handleCategoryPress(category)}
+                    >
+                      <View style={styles.categoryOptionTextWrap}>
+                        <Text style={[styles.categoryOptionLabel, { color: colors.textPrimary }]}>
+                          {t(category)}
+                        </Text>
+                        {locked && (
+                          <Text style={[styles.categoryOptionSub, { color: colors.textSecondary }]}>
+                            Required while Softcopy is enabled
+                          </Text>
+                        )}
+                      </View>
+                      <Ionicons
+                        name={selected ? "checkmark-circle" : "ellipse-outline"}
+                        size={20}
+                        color={selected ? colors.primary : colors.textTertiary}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
         </View>
 
         {!isSoftcopyActive && (
@@ -1033,7 +1064,17 @@ export default function SellScreen() {
         )}
       </ScrollView>
 
-      <View style={[styles.bottomPersistent, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
+      <View
+        style={[
+          styles.bottomPersistent,
+          {
+            backgroundColor: colors.background,
+            borderTopColor: colors.border,
+            bottom: actionBarBottomOffset,
+            paddingBottom: actionBarPaddingBottom,
+          },
+        ]}
+      >
         <View style={styles.footerButtons}>
           <Pressable
             style={[styles.cancelBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
@@ -1049,6 +1090,7 @@ export default function SellScreen() {
               {
                 backgroundColor: isFormValid ? colors.primary : colors.textTertiary,
                 opacity: submitting ? 0.7 : 1,
+                borderColor: isFormValid ? colors.primary : colors.border,
               },
             ]}
             onPress={handleListMyBookPress}
@@ -1058,7 +1100,7 @@ export default function SellScreen() {
               <ActivityIndicator color="#fff" size="small" />
             ) : (
               <>
-                <Text style={styles.submitBtnText}>{t("listMyBook")}</Text>
+                <Text style={styles.submitBtnText}>Add to Listing</Text>
               </>
             )}
           </Pressable>
@@ -1198,6 +1240,51 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   categoryCount: { fontSize: 12, fontFamily: "Poppins_500Medium" },
+  categoryDropdownInput: {
+    marginHorizontal: 20,
+    minHeight: 52,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  categoryDropdownText: { flex: 1, fontSize: 13, fontFamily: "Poppins_500Medium" },
+  categoryOptionList: {
+    marginHorizontal: 20,
+    marginTop: 8,
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: "hidden",
+    elevation: 3,
+  },
+  categorySearchWrap: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderBottomWidth: 1,
+  },
+  categorySearchInput: { flex: 1, fontSize: 13, fontFamily: "Poppins_500Medium", paddingVertical: 8 },
+  categoryOptionScroll: { maxHeight: 230 },
+  categoryNoResult: { paddingHorizontal: 14, paddingVertical: 14 },
+  categoryOptionRow: {
+    minHeight: 54,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  categoryOptionTextWrap: { flex: 1 },
+  categoryOptionLabel: { fontSize: 14, fontFamily: "Poppins_600SemiBold" },
+  categoryOptionSub: { fontSize: 11, fontFamily: "Poppins_400Regular", marginTop: 2 },
   categoryGridWrap: {
     marginHorizontal: 20,
     flexDirection: "row",
@@ -1259,6 +1346,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 18,
     borderRadius: 20,
+    borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

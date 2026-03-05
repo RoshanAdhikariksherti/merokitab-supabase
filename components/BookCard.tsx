@@ -72,7 +72,7 @@ export const BookCard = React.memo(function BookCard({ book, horizontal, fullWid
         <View style={styles.imagePlaceholder}>
           {book.imageUri ? (
             <Image
-              source={book.imageUri}
+              source={{ uri: book.imageUri }}
               style={styles.image}
               contentFit="cover"
               cachePolicy="memory-disk"
@@ -141,7 +141,7 @@ export const BookCard = React.memo(function BookCard({ book, horizontal, fullWid
       <View style={styles.cardImageWrap}>
         {book.imageUri ? (
           <Image
-            source={book.imageUri}
+            source={{ uri: book.imageUri }}
             style={styles.cardImage}
             contentFit="cover"
             cachePolicy="memory-disk"

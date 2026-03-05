@@ -47,6 +47,7 @@ export async function clearAuthToken() {
 
 /** Request timeout per URL candidate — keep low for fast failure feedback. */
 const PER_CANDIDATE_TIMEOUT_MS = 8_000;
+const RENDER_COLD_START_TIMEOUT_MS = 30_000;
 
 function buildUrl(path: string, params?: Record<string, string | number | boolean | undefined>) {
   const baseUrl = getApiUrl().replace(/\/+$/, "");
@@ -87,6 +88,19 @@ function isNetworkFailure(error: unknown) {
     message.includes("load failed") ||
     message.includes("fetch failed")
   );
+}
+
+function isRenderHost(baseUrl: string) {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase().endsWith("onrender.com");
+  } catch {
+    return false;
+  }
+}
+
+function isAuthPath(path: string) {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  return normalized.toLowerCase().startsWith("/api/auth/");
 }
 
 function withTimeout(signal: AbortSignal | undefined, timeoutMs: number) {
@@ -179,57 +193,73 @@ export async function apiRequest<T>({
 
   for (const baseUrl of baseCandidates) {
     const requestUrl = buildUrlForBase(baseUrl, path, params);
-    triedUrls.push(requestUrl);
-    const timeout = withTimeout(signal, PER_CANDIDATE_TIMEOUT_MS);
-    let response: Response;
+    const shouldRetryForColdStart = isRenderHost(baseUrl) && isAuthPath(path);
+    const maxAttempts = shouldRetryForColdStart ? 2 : 1;
 
-    try {
-      response = await fetch(requestUrl, {
-        method,
-        headers: requestHeaders,
-        body: requestBody,
-        signal: timeout.signal,
-      });
-      markApiBaseUrlHealthy(baseUrl);
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name === "AbortError") {
-        if (timeout.didTimeout()) {
-          lastNetworkError = new Error(
-            `Request to ${baseUrl} timed out after ${PER_CANDIDATE_TIMEOUT_MS}ms`,
-          );
-          continue;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const timeoutMs =
+        attempt === 1
+          ? PER_CANDIDATE_TIMEOUT_MS
+          : RENDER_COLD_START_TIMEOUT_MS;
+      triedUrls.push(`${requestUrl} (attempt ${attempt}, timeout ${timeoutMs}ms)`);
+
+      const timeout = withTimeout(signal, timeoutMs);
+      let response: Response;
+
+      try {
+        response = await fetch(requestUrl, {
+          method,
+          headers: requestHeaders,
+          body: requestBody,
+          signal: timeout.signal,
+        });
+        markApiBaseUrlHealthy(baseUrl);
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === "AbortError") {
+          if (timeout.didTimeout()) {
+            lastNetworkError = new Error(
+              `Request to ${baseUrl} timed out after ${timeoutMs}ms`,
+            );
+            if (attempt < maxAttempts) {
+              continue;
+            }
+            break;
+          }
+
+          if (signal?.aborted) {
+            const abortError = new Error("Request canceled.");
+            abortError.name = "AbortError";
+            throw abortError;
+          }
         }
 
-        if (signal?.aborted) {
-          const abortError = new Error("Request canceled.");
-          abortError.name = "AbortError";
-          throw abortError;
+        if (isNetworkFailure(err)) {
+          lastNetworkError = err instanceof Error ? err : new Error(String(err));
+          if (attempt < maxAttempts) {
+            continue;
+          }
+          break;
         }
+        throw err;
+      } finally {
+        timeout.cleanup();
       }
 
-      if (isNetworkFailure(err)) {
-        lastNetworkError = err instanceof Error ? err : new Error(String(err));
-        continue;
+      if (!response.ok) {
+        if (auth && response.status === 401) {
+          // Token can become stale after server secret rotation; force clean session.
+          await clearAuthToken();
+        }
+        throw new Error(await parseError(response));
       }
-      throw err;
-    } finally {
-      timeout.cleanup();
-    }
 
-    if (!response.ok) {
-      if (auth && response.status === 401) {
-        // Token can become stale after server secret rotation; force clean session.
-        await clearAuthToken();
+      const contentType = response.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        return {} as T;
       }
-      throw new Error(await parseError(response));
-    }
 
-    const contentType = response.headers.get("content-type") || "";
-    if (!contentType.includes("application/json")) {
-      return {} as T;
+      return response.json() as Promise<T>;
     }
-
-    return response.json() as Promise<T>;
   }
 
   // All candidates failed — build actionable error message
@@ -237,8 +267,8 @@ export async function apiRequest<T>({
   const lastMsg = lastNetworkError?.message || "Network request failed";
   const isTimeout = lastMsg.includes("timed out");
   const hint = isTimeout
-    ? "Server may be slow or unreachable."
-    : "Make sure the API server is running and the device is on the same network.";
+    ? "Server may be slow or waking from cold start. Please retry."
+    : "Make sure the API server is reachable.";
   throw new Error(
     `Cannot reach server (${defaultUrl}). ${hint} Tried: ${triedUrls.join(", ")}. Error: ${lastMsg}`,
   );

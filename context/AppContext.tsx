@@ -450,10 +450,14 @@ function asNumber(value: unknown, fallback = 0) {
 }
 
 function toAbsoluteImagePath(value: unknown) {
-  const path = asString(value);
+  const path = asString(value).trim();
   if (!path) return "";
   if (path.startsWith("http://") || path.startsWith("https://")) return path;
-  return `${getApiUrl()}${path}`;
+  if (path.startsWith("file:") || path.startsWith("content:") || path.startsWith("data:")) return path;
+
+  const baseUrl = getApiUrl().replace(/\/+$/, "");
+  const normalizedPath = (path.startsWith("/") ? path : `/${path}`).replace(/^\/api\/uploads\//i, "/uploads/");
+  return `${baseUrl}${normalizedPath}`;
 }
 
 function normalizeCondition(value: unknown): BookCondition {
@@ -1029,7 +1033,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               idToken = asString(tokenResponse.idToken);
               accessToken = asString(tokenResponse.accessToken);
             } catch (exchangeError) {
-              console.error("[GoogleAuth] Code exchange failed", exchangeError);
+              console.warn("[GoogleAuth] Code exchange failed", exchangeError);
             }
           }
         }
@@ -1051,7 +1055,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           refreshChats(), refreshNotifications(),
         ]).then(() => void syncPreciseLocation());
       } catch (error) {
-        console.error("[GoogleAuth] Auto-login failed", error);
+        console.warn("[GoogleAuth] Auto-login failed", error);
       } finally {
         googleLoginProcessingRef.current = false;
       }
@@ -1951,7 +1955,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ]).then(() => void syncPreciseLocation());
       return true;
     } catch (error) {
-      console.error("Google login failed", error);
+      console.warn("Google login failed", error);
       return false;
     } finally {
       googleLoginProcessingRef.current = false;

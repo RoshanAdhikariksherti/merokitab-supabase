@@ -164,28 +164,56 @@ export default function BookDetailScreen() {
 
   async function openEditListing() {
     if (!isOwnListing) return;
-
     const hasUnlock = await isPremiumFeatureActive("edit_media_unlock");
     if (!hasUnlock) {
       showAlert({
-        title: "Watch Ad to Unlock",
-        message: "Feature-1: Watch one ad to enable book image/PDF update in Edit Listing.",
+        title: "Watch Ad to Unlock Editing",
+        message: "Watch one video ad to unlock Edit Listing for 24 hours.",
         type: "info",
         confirmText: "Watch Ad",
         cancelText: "Cancel",
         onConfirm: async () => {
           await unlockPremiumFeature("edit_media_unlock", PREMIUM_FEATURE_DURATIONS_MS.edit_media_unlock);
-          showToast("Feature-1 unlocked for 7 days. Image/PDF update is now enabled.", "success");
+          showToast("Editing unlocked for 24 hours.", "success");
           openEditModal();
         },
       });
       return;
     }
-
     openEditModal();
   }
 
-  async function handlePickEditImage() {
+  async function ensureMediaUpdateUnlocked(mediaType: "image" | "pdf"): Promise<boolean> {
+    const hasUnlock = await isPremiumFeatureActive("edit_media_unlock");
+    if (hasUnlock) return true;
+
+    showAlert({
+      title: "Watch Ad to Unlock",
+      message: mediaType === "pdf"
+        ? "Watch one video ad to unlock PDF update for this listing."
+        : "Watch one video ad to unlock image update for this listing.",
+      type: "info",
+      confirmText: "Watch Ad",
+      cancelText: "Cancel",
+      onConfirm: async () => {
+        await unlockPremiumFeature("edit_media_unlock", PREMIUM_FEATURE_DURATIONS_MS.edit_media_unlock);
+        showToast("Media update unlocked for 24 hours.", "success");
+        if (mediaType === "pdf") {
+          await handlePickEditPdf(true);
+        } else {
+          await handlePickEditImage(true);
+        }
+      },
+    });
+    return false;
+  }
+
+  async function handlePickEditImage(skipUnlockCheck = false) {
+    if (currentBook.isSoftcopy) return;
+    if (!skipUnlockCheck) {
+      const allowed = await ensureMediaUpdateUnlocked("image");
+      if (!allowed) return;
+    }
     setPickingEditImage(true);
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -207,7 +235,12 @@ export default function BookDetailScreen() {
     }
   }
 
-  async function handlePickEditPdf() {
+  async function handlePickEditPdf(skipUnlockCheck = false) {
+    if (!currentBook.isSoftcopy) return;
+    if (!skipUnlockCheck) {
+      const allowed = await ensureMediaUpdateUnlocked("pdf");
+      if (!allowed) return;
+    }
     setPickingEditPdf(true);
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -227,12 +260,13 @@ export default function BookDetailScreen() {
     const description = editDraft.description.trim();
     const parsedPrice = Number.parseInt(editDraft.price, 10);
     const minAllowedPrice = currentBook.isSoftcopy ? 1 : 1;
+    const effectivePrice = isFreeSoftcopy ? 1 : parsedPrice;
 
     if (title.length < 2) {
       showWarning("Invalid Title", "Book title must be at least 2 characters.");
       return;
     }
-    if (!Number.isFinite(parsedPrice) || parsedPrice < minAllowedPrice) {
+    if (!Number.isFinite(effectivePrice) || effectivePrice < minAllowedPrice) {
       showWarning("Invalid Price", currentBook.isSoftcopy ? "Softcopy price must be at least 1." : "Price must be greater than 0.");
       return;
     }
@@ -243,14 +277,21 @@ export default function BookDetailScreen() {
 
     setSavingEdit(true);
     try {
+      const nextImageUri = editDraft.imageUri.trim();
+      const nextPdfUri = editDraft.pdfUri.trim();
+      const currentImageUri = (currentBook.imageUri || "").trim();
+      const currentPdfUri = (currentBook.pdfUri || "").trim();
+      const changedImageUri = nextImageUri && nextImageUri !== currentImageUri ? nextImageUri : undefined;
+      const changedPdfUri = nextPdfUri && nextPdfUri !== currentPdfUri ? nextPdfUri : undefined;
+
       await updateBook(currentBook.id, {
         title,
         author: editDraft.author.trim() || "",
-        price: parsedPrice,
+        price: effectivePrice,
         description,
-        condition: editDraft.condition as any,
-        imageUri: editDraft.imageUri.trim() || undefined,
-        pdfUri: editDraft.pdfUri.trim() || undefined,
+        condition: (currentBook.isSoftcopy ? currentBook.condition : editDraft.condition) as any,
+        imageUri: currentBook.isSoftcopy ? undefined : changedImageUri,
+        pdfUri: currentBook.isSoftcopy ? changedPdfUri : undefined,
       });
       setShowEditModal(false);
       showSuccess("Listing Updated", "Your book details have been updated.");
@@ -490,7 +531,13 @@ export default function BookDetailScreen() {
             )}
             <Pressable
               style={[styles.chatWithSellerBtn, { backgroundColor: colors.primary, borderColor: colors.primary }]}
-              onPress={() => router.push({ pathname: "/seller/[id]", params: { id: currentBook.sellerPhone } })}
+              onPress={() => {
+                if (isOwnListing) {
+                  router.push({ pathname: "/profile", params: { tab: "listings" } });
+                  return;
+                }
+                router.push({ pathname: "/seller/[id]", params: { id: currentBook.sellerPhone } });
+              }}
             >
               <Ionicons name="person-circle-outline" size={20} color="#fff" />
               <Text style={[styles.chatWithSellerText, { color: "#fff" }]}>{t("viewSellerProfile")}</Text>
@@ -568,6 +615,8 @@ export default function BookDetailScreen() {
         visible={showEditModal}
         draft={editDraft}
         setDraft={setEditDraft}
+        isSoftcopy={currentBook.isSoftcopy}
+        isFreeSoftcopy={isFreeSoftcopy}
         saving={savingEdit}
         pickingImage={pickingEditImage}
         pickingPdf={pickingEditPdf}
@@ -638,6 +687,8 @@ function EditListingModal({
   visible,
   draft,
   setDraft,
+  isSoftcopy,
+  isFreeSoftcopy,
   saving,
   pickingImage,
   pickingPdf,
@@ -678,35 +729,52 @@ function EditListingModal({
 
             <Text style={[editStyles.label, { color: colors.textSecondary }]}>Price</Text>
             <TextInput
-              style={[editStyles.input, { backgroundColor: colors.inputBg, color: colors.textPrimary, borderColor: colors.border }]}
+              style={[
+                editStyles.input,
+                {
+                  backgroundColor: isFreeSoftcopy ? colors.border + "35" : colors.inputBg,
+                  color: colors.textPrimary,
+                  borderColor: colors.border,
+                },
+              ]}
               value={draft.price}
               keyboardType="numeric"
               onChangeText={(value) => setDraft((prev: any) => ({ ...prev, price: value.replace(/[^0-9]/g, "") }))}
               placeholder="Price"
               placeholderTextColor={colors.textTertiary}
+              editable={!isFreeSoftcopy}
             />
+            {isFreeSoftcopy && (
+              <Text style={[editStyles.mediaFile, { color: colors.textSecondary }]}>
+                Free softcopy price is locked at 1.
+              </Text>
+            )}
 
-            <Text style={[editStyles.label, { color: colors.textSecondary }]}>Condition</Text>
-            <View style={editStyles.conditionRow}>
-              {EDITABLE_CONDITIONS.map((condition) => {
-                const selected = draft.condition === condition;
-                return (
-                  <Pressable
-                    key={condition}
-                    style={[
-                      editStyles.conditionBtn,
-                      {
-                        backgroundColor: selected ? colors.primary : colors.card,
-                        borderColor: selected ? colors.primary : colors.border,
-                      },
-                    ]}
-                    onPress={() => setDraft((prev: any) => ({ ...prev, condition }))}
-                  >
-                    <Text style={{ color: selected ? "#fff" : colors.textPrimary, fontFamily: "Poppins_600SemiBold", fontSize: 12 }}>{condition}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            {!isSoftcopy && (
+              <>
+                <Text style={[editStyles.label, { color: colors.textSecondary }]}>Condition</Text>
+                <View style={editStyles.conditionRow}>
+                  {EDITABLE_CONDITIONS.map((condition) => {
+                    const selected = draft.condition === condition;
+                    return (
+                      <Pressable
+                        key={condition}
+                        style={[
+                          editStyles.conditionBtn,
+                          {
+                            backgroundColor: selected ? colors.primary : colors.card,
+                            borderColor: selected ? colors.primary : colors.border,
+                          },
+                        ]}
+                        onPress={() => setDraft((prev: any) => ({ ...prev, condition }))}
+                      >
+                        <Text style={{ color: selected ? "#fff" : colors.textPrimary, fontFamily: "Poppins_600SemiBold", fontSize: 12 }}>{condition}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </>
+            )}
 
             <Text style={[editStyles.label, { color: colors.textSecondary }]}>Description</Text>
             <TextInput
@@ -721,45 +789,53 @@ function EditListingModal({
 
             <View style={[editStyles.mediaBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <View style={editStyles.mediaHeader}>
-                <Text style={[editStyles.mediaTitle, { color: colors.textPrimary }]}>Premium Media Update</Text>
-                <Text style={[editStyles.mediaSub, { color: colors.textSecondary }]}>Feature-1 unlocked</Text>
+                <Text style={[editStyles.mediaTitle, { color: colors.textPrimary }]}>
+                  {isSoftcopy ? "Softcopy PDF Update" : "Book Image Update"}
+                </Text>
+                <Text style={[editStyles.mediaSub, { color: colors.textSecondary }]}>Watch ad only when changing media</Text>
               </View>
               <View style={editStyles.mediaActionRow}>
-                <Pressable
-                  style={[editStyles.mediaBtn, { backgroundColor: colors.primary }]}
-                  onPress={onPickImage}
-                  disabled={saving || pickingImage}
-                >
-                  {pickingImage ? (
-                    <ActivityIndicator size="small" color="#fff" />
-                  ) : (
-                    <>
-                      <Ionicons name="image-outline" size={14} color="#fff" />
-                      <Text style={editStyles.mediaBtnText}>Change Image</Text>
-                    </>
-                  )}
-                </Pressable>
-                <Pressable
-                  style={[editStyles.mediaBtn, { backgroundColor: "#7C3AED" }]}
-                  onPress={onPickPdf}
-                  disabled={saving || pickingPdf}
-                >
-                  {pickingPdf ? (
-                    <ActivityIndicator size="small" color="#fff" />
-                  ) : (
-                    <>
-                      <Ionicons name="document-outline" size={14} color="#fff" />
-                      <Text style={editStyles.mediaBtnText}>Change PDF</Text>
-                    </>
-                  )}
-                </Pressable>
+                {isSoftcopy ? (
+                  <Pressable
+                    style={[editStyles.mediaBtn, { backgroundColor: "#7C3AED" }]}
+                    onPress={onPickPdf}
+                    disabled={saving || pickingPdf}
+                  >
+                    {pickingPdf ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <>
+                        <Ionicons name="document-outline" size={14} color="#fff" />
+                        <Text style={editStyles.mediaBtnText}>Change PDF</Text>
+                      </>
+                    )}
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    style={[editStyles.mediaBtn, { backgroundColor: colors.primary }]}
+                    onPress={onPickImage}
+                    disabled={saving || pickingImage}
+                  >
+                    {pickingImage ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <>
+                        <Ionicons name="image-outline" size={14} color="#fff" />
+                        <Text style={editStyles.mediaBtnText}>Change Image</Text>
+                      </>
+                    )}
+                  </Pressable>
+                )}
               </View>
-              <Text style={[editStyles.mediaFile, { color: colors.textSecondary }]} numberOfLines={1}>
-                Image: {draft.imageUri ? "Selected" : "Keep current"}
-              </Text>
-              <Text style={[editStyles.mediaFile, { color: colors.textSecondary }]} numberOfLines={1}>
-                PDF: {draft.pdfUri ? "Selected" : "Keep current"}
-              </Text>
+              {isSoftcopy ? (
+                <Text style={[editStyles.mediaFile, { color: colors.textSecondary }]} numberOfLines={1}>
+                  PDF: {draft.pdfUri ? "Selected" : "Keep current"}
+                </Text>
+              ) : (
+                <Text style={[editStyles.mediaFile, { color: colors.textSecondary }]} numberOfLines={1}>
+                  Image: {draft.imageUri ? "Selected" : "Keep current"}
+                </Text>
+              )}
             </View>
           </ScrollView>
 

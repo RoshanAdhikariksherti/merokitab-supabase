@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import {
   View, Text, StyleSheet, TextInput, Pressable, Platform,
-  KeyboardAvoidingView, ScrollView, ActivityIndicator,
+  KeyboardAvoidingView, ScrollView, ActivityIndicator, Image,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -79,7 +79,7 @@ export default function LoginScreen() {
           {/* Compact gradient header */}
           <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={s.header}>
             <View style={[s.logoCircle, { backgroundColor: "rgba(255,255,255,0.2)" }]}>
-              <Ionicons name="leaf" size={32} color="#fff" />
+              <Image source={require("../assets/images/icon.png")} style={s.appLogo} resizeMode="contain" />
             </View>
             <Text style={s.logoTitle}>Mero Kitab</Text>
             <Text style={s.logoSub}>{t("buyAndSell")}</Text>
@@ -157,6 +157,7 @@ const s = StyleSheet.create({
   container: { flex: 1 },
   header: { paddingTop: Platform.OS === "web" ? 50 : 68, paddingBottom: 24, alignItems: "center", borderBottomLeftRadius: 30, borderBottomRightRadius: 30, elevation: 4 },
   logoCircle: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", marginBottom: 8, borderWidth: 1, borderColor: "rgba(255,255,255,0.35)" },
+  appLogo: { width: 46, height: 46, borderRadius: 10 },
   logoTitle: { fontSize: 24, fontFamily: "Poppins_800ExtraBold", color: "#fff", letterSpacing: 0.3 },
   logoSub: { fontSize: 11, fontFamily: "Poppins_500Medium", color: "rgba(255,255,255,0.9)", marginTop: 2 },
   form: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28 },

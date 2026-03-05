@@ -1,7 +1,7 @@
 import React, { useState, useRef } from "react";
 import {
   View, Text, StyleSheet, TextInput, Pressable, Platform,
-  KeyboardAvoidingView, ScrollView, ActivityIndicator, Animated,
+  KeyboardAvoidingView, ScrollView, ActivityIndicator, Animated, Image,
 } from "react-native";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
@@ -176,7 +176,7 @@ export default function SignupScreen() {
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
           <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={s.header}>
             <View style={[s.logoCircle, { backgroundColor: "rgba(255,255,255,0.2)" }]}>
-              <Ionicons name="person-add" size={30} color="#fff" />
+              <Image source={require("../assets/images/icon.png")} style={s.appLogo} resizeMode="contain" />
             </View>
             <Text style={s.logoTitle}>Join Mero Kitab</Text>
             <Text style={s.logoSub}>Nepal&apos;s biggest book community</Text>
@@ -254,6 +254,7 @@ const s = StyleSheet.create({
   container: { flex: 1 },
   header: { paddingTop: Platform.OS === "web" ? 50 : 68, paddingBottom: 24, alignItems: "center", borderBottomLeftRadius: 30, borderBottomRightRadius: 30 },
   logoCircle: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", marginBottom: 8, borderWidth: 1, borderColor: "rgba(255,255,255,0.35)" },
+  appLogo: { width: 46, height: 46, borderRadius: 10 },
   logoTitle: { fontSize: 22, fontFamily: "Poppins_800ExtraBold", color: "#fff" },
   logoSub: { fontSize: 11, fontFamily: "Poppins_400Regular", color: "rgba(255,255,255,0.85)", marginTop: 2 },
   form: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28 },
