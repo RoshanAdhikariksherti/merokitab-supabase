@@ -1,16 +1,17 @@
 import { Stack, router, useGlobalSearchParams, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { reloadAppAsync } from "expo";
 import React, { useEffect, useRef, useState } from "react";
-import { View, StyleSheet, Text, Animated, Platform } from "react-native";
+import { View, StyleSheet, Text, Animated, Platform, Pressable } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { Ionicons } from "@expo/vector-icons";
+import { Feather, Ionicons } from "@expo/vector-icons";
+import { useFonts } from "expo-font";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppProvider, useSessionState } from "@/context/AppContext";
 import { MUIProvider } from "@/components/MaterialUI";
 import { AetherGrid } from "@/components/AetherGrid";
 import { initializeAds } from "@/lib/ads-util";
-import { useFonts } from "@expo-google-fonts/poppins";
 import {
   NotoSansDevanagari_400Regular,
   NotoSansDevanagari_700Bold,
@@ -31,6 +32,41 @@ function hasOAuthQueryParams(params: Record<string, string | string[] | undefine
 let hasShownInAppSplash = false;
 
 SplashScreen.preventAutoHideAsync();
+
+function FontBootFailure({ error }: { error: Error }) {
+  const [isReloading, setIsReloading] = useState(false);
+
+  const handleReload = async () => {
+    try {
+      setIsReloading(true);
+      await reloadAppAsync();
+    } catch {
+      setIsReloading(false);
+    }
+  };
+
+  return (
+    <View style={styles.fontErrorScreen}>
+      <Text style={styles.fontErrorTitle}>App fonts failed to load</Text>
+      <Text style={styles.fontErrorMessage}>
+        The icon font could not be loaded, so the app paused before rendering the UI.
+      </Text>
+      {__DEV__ ? <Text style={styles.fontErrorDetails}>{error.message}</Text> : null}
+      <Pressable
+        accessibilityRole="button"
+        onPress={handleReload}
+        style={({ pressed }) => [
+          styles.fontErrorButton,
+          { opacity: pressed || isReloading ? 0.9 : 1 },
+        ]}
+      >
+        <Text style={styles.fontErrorButtonText}>
+          {isReloading ? "Reloading..." : "Reload App"}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
 
 function InAppSplash({ onFinish }: { onFinish: () => void }) {
   const logoScale = useRef(new Animated.Value(0.9)).current;
@@ -225,18 +261,20 @@ function RootLayoutNav() {
   );
 }
 
-function SplashHider({ fontsLoaded }: { fontsLoaded: boolean }) {
+function SplashHider({ fontsLoaded, fontError }: { fontsLoaded: boolean; fontError: Error | null }) {
   const { isLoading } = useSessionState();
   useEffect(() => {
-    if (fontsLoaded && !isLoading) {
+    if ((fontsLoaded || fontError) && !isLoading) {
       SplashScreen.hideAsync().catch(() => { });
     }
-  }, [fontsLoaded, isLoading]);
+  }, [fontError, fontsLoaded, isLoading]);
   return null;
 }
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
+    ...Ionicons.font,
+    ...Feather.font,
     Poppins_400Regular: NotoSansDevanagari_400Regular,
     Poppins_500Medium: NotoSansDevanagari_400Regular,
     Poppins_600SemiBold: NotoSansDevanagari_700Bold,
@@ -259,8 +297,10 @@ export default function RootLayout() {
     <ErrorBoundary>
       <AppProvider>
         <AetherGrid />
-        <SplashHider fontsLoaded={fontsLoaded} />
-        {fontsLoaded ? (
+        <SplashHider fontsLoaded={fontsLoaded} fontError={fontError} />
+        {fontError ? (
+          <FontBootFailure error={fontError} />
+        ) : fontsLoaded ? (
           <GestureHandlerRootView style={styles.container}>
             <KeyboardProvider>
               <MUIProvider>
@@ -287,4 +327,47 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   bootPlaceholder: { flex: 1, backgroundColor: "#041D17" },
+  fontErrorScreen: {
+    flex: 1,
+    backgroundColor: "#041D17",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+  },
+  fontErrorTitle: {
+    color: "#FFFFFF",
+    fontSize: 24,
+    fontWeight: "700",
+    textAlign: "center",
+    marginBottom: 12,
+  },
+  fontErrorMessage: {
+    color: "rgba(255,255,255,0.8)",
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: "center",
+    maxWidth: 320,
+    marginBottom: 16,
+  },
+  fontErrorDetails: {
+    color: "rgba(255,255,255,0.65)",
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+    maxWidth: 340,
+    marginBottom: 20,
+  },
+  fontErrorButton: {
+    minWidth: 160,
+    borderRadius: 999,
+    paddingHorizontal: 22,
+    paddingVertical: 14,
+    backgroundColor: "#10B981",
+  },
+  fontErrorButtonText: {
+    color: "#041D17",
+    fontSize: 15,
+    fontWeight: "700",
+    textAlign: "center",
+  },
 });
