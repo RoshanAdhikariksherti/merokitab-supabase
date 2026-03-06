@@ -270,10 +270,14 @@ function buildReactionSummary(reactionByUser) {
 function mapChatMessageForResponse(messageRow) {
   const reactionByUser = parseReactionJson(messageRow?.reaction_json);
   const isDeleted = toNumber(messageRow?.is_deleted) === 1;
+  const originalSize = Math.max(0, Math.floor(toNumber(messageRow?.original_size, 0)));
+  const compressedSize = Math.max(0, Math.floor(toNumber(messageRow?.compressed_size, 0)));
   return {
     ...messageRow,
     is_deleted: isDeleted ? 1 : 0,
     is_read: toNumber(messageRow?.is_read) === 1 ? 1 : 0,
+    original_size: originalSize > 0 ? originalSize : null,
+    compressed_size: compressedSize > 0 ? compressedSize : null,
     reaction_json: serializeReactionJson(reactionByUser),
     reaction_by_user: reactionByUser,
     reactions: buildReactionSummary(reactionByUser),
@@ -867,6 +871,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     await db.exec("ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_preview TEXT");
     await db.exec("ALTER TABLE messages ADD COLUMN IF NOT EXISTS reaction_json TEXT NOT NULL DEFAULT '{}'");
     await db.exec("ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_deleted SMALLINT NOT NULL DEFAULT 0");
+    await db.exec("ALTER TABLE messages ADD COLUMN IF NOT EXISTS original_size INTEGER");
+    await db.exec("ALTER TABLE messages ADD COLUMN IF NOT EXISTS compressed_size INTEGER");
     await db.exec("ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ");
     await db.exec("ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ");
     await db.exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ DEFAULT NOW()");
@@ -2649,10 +2655,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
     const filename = `chat-${req.params.id}-${Date.now()}-${uuidv4()}.${formatInfo.ext}`;
     const saved = await compressAndSaveImage(req.file.buffer, "chats", filename);
+    const clientOriginalSize = Math.max(0, Math.floor(toNumber(req.body?.originalSize, 0)));
+    const clientCompressedSize = Math.max(0, Math.floor(toNumber(req.body?.compressedSize, 0)));
+    const originalSize = clientOriginalSize > 0 ? clientOriginalSize : saved.originalSize;
+    const compressedSize = clientCompressedSize > 0 ? clientCompressedSize : saved.compressedSize;
     const msgId = uuidv4();
     await db.prepare(
-      "INSERT INTO messages (id, chat_id, sender_id, content, message_type, reply_to_message_id, reply_preview) VALUES (?, ?, ?, ?, 'image', '', '')"
-    ).run(msgId, req.params.id, req.userId, saved.path);
+      "INSERT INTO messages (id, chat_id, sender_id, content, message_type, original_size, compressed_size, reply_to_message_id, reply_preview) VALUES (?, ?, ?, ?, 'image', ?, ?, '', '')"
+    ).run(msgId, req.params.id, req.userId, saved.path, originalSize, compressedSize);
 
     await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run("[IMG] Photo", req.params.id);
 
@@ -2666,6 +2676,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       id: msgId,
       content: saved.path,
       image_url: saved.path,
+      original_size: originalSize,
+      compressed_size: compressedSize,
       message_type: "image",
       sender_id: req.userId,
       sender_name: sender.name,
@@ -2695,7 +2707,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }).catch(() => { });
     }
 
-    res.status(201).json({ id: msgId, imageUrl: saved.path, message: messagePayload });
+    res.status(201).json({
+      id: msgId,
+      imageUrl: saved.path,
+      originalSize,
+      compressedSize,
+      message: messagePayload,
+    });
   });
   app.post("/api/chats/:id/messages", authMiddleware, async (req, res) => {
     const input = parseBody(sendChatMessageSchema, req.body, res);

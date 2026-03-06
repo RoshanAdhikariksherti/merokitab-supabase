@@ -3,7 +3,22 @@
 //  Default: light grey/white clean theme
 // ════════════════════════════════════
 
-export type ThemeName = "light" | "dark" | "light-green" | "light-blue" | "light-purple" | "light-pink" | "light-red" | "lime" | "premium-gold" | "premium-blue" | "premium-purple" | "premium-gray" | "premium-dark" | "premium-mint";
+export type ThemeName =
+  | "light"
+  | "dark"
+  | "light-green"
+  | "light-blue"
+  | "light-purple"
+  | "light-pink"
+  | "light-red"
+  | "lime"
+  | "premium-gold"
+  | "premium-blue"
+  | "premium-purple"
+  | "premium-gray"
+  | "premium-dark"
+  | "premium-mint"
+  | "premium-aether-green";
 
 export interface ThemeColors {
   primary: string;
@@ -518,6 +533,41 @@ const premiumMint: ThemeColors = {
   gridColor: "rgba(191, 242, 158, 0.08)",
 };
 
+const premiumAetherGreen: ThemeColors = {
+  primary: "#22C55E",
+  primaryDark: "#15803D",
+  primaryLight: "#86EFAC",
+  accent: "#B7F9C9",
+  accent2: "#0F2D1A",
+  accent3: "#1D4F2F",
+  background: "#06140D",
+  surface: "#0C1E14",
+  card: "#12291B",
+  textPrimary: "#E9FFF1",
+  textSecondary: "#9BE7B3",
+  textTertiary: "#7FB792",
+  border: "#1F3B2A",
+  success: "#22C55E",
+  error: "#EF4444",
+  warning: "#F59E0B",
+  tag: "#173524",
+  gradient1: "#22C55E",
+  gradient2: "#0EA85A",
+  gradientLight: "#0C1E14",
+  cardShadow: "rgba(0, 0, 0, 0.6)",
+  tabBar: "#06140D",
+  tabBarActive: "#86EFAC",
+  tabBarInactive: "#5E8E6F",
+  overlay: "rgba(0,0,0,0.85)",
+  inputBg: "#0F2518",
+  chatBubble: "#1F8A49",
+  chatBubbleOther: "#143624",
+  chatBubbleMale: "#1F8A49",
+  chatBubbleFemale: "#185F37",
+  isPremium: true,
+  gridColor: "rgba(134, 239, 172, 0.08)",
+};
+
 export const themes: Record<ThemeName, ThemeColors> = {
   "light": light,
   "dark": dark,
@@ -533,16 +583,17 @@ export const themes: Record<ThemeName, ThemeColors> = {
   "premium-gray": premiumGray,
   "premium-dark": premiumDark,
   "premium-mint": premiumMint,
+  "premium-aether-green": premiumAetherGreen,
 };
 
-export const Colors = lightGreen;
+export const Colors = premiumAetherGreen;
 
 export default {
   light: {
-    text: lightGreen.textPrimary,
-    background: lightGreen.background,
-    tint: lightGreen.primary,
-    tabIconDefault: lightGreen.tabBarInactive,
-    tabIconSelected: lightGreen.tabBarActive,
+    text: premiumAetherGreen.textPrimary,
+    background: premiumAetherGreen.background,
+    tint: premiumAetherGreen.primary,
+    tabIconDefault: premiumAetherGreen.tabBarInactive,
+    tabIconSelected: premiumAetherGreen.tabBarActive,
   },
 };

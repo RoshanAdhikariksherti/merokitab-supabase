@@ -304,16 +304,24 @@ export default function BookDetailScreen() {
   }
 
   async function openPdfFile() {
-    if (!currentBook.pdfUri) {
+    const pdfUrl = (currentBook.pdfUri || "").trim();
+    if (!pdfUrl) {
       showWarning("PDF Unavailable", "No PDF file attached for this listing.");
       return;
     }
-    const canOpen = await Linking.canOpenURL(currentBook.pdfUri);
-    if (!canOpen) {
-      showWarning("Preview Unavailable", "Could not open this PDF on your device.");
+    try {
+      await Linking.openURL(pdfUrl);
       return;
+    } catch {
+      // Fallback to Google Drive viewer if direct open fails on device.
     }
-    await Linking.openURL(currentBook.pdfUri);
+
+    try {
+      const driveViewerUrl = `https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(pdfUrl)}`;
+      await Linking.openURL(driveViewerUrl);
+    } catch {
+      showWarning("Preview Unavailable", "Could not open this PDF on your device.");
+    }
   }
 
   if (showChat) {
@@ -536,7 +544,12 @@ export default function BookDetailScreen() {
                   router.push({ pathname: "/profile", params: { tab: "listings" } });
                   return;
                 }
-                router.push({ pathname: "/seller/[id]", params: { id: currentBook.sellerPhone } });
+                const sellerId = String(currentBook.sellerPhone || "").trim();
+                if (!sellerId) {
+                  showToast("Seller profile is unavailable for this listing.", "warning");
+                  return;
+                }
+                router.push({ pathname: "/seller/[id]", params: { id: sellerId } });
               }}
             >
               <Ionicons name="person-circle-outline" size={20} color="#fff" />

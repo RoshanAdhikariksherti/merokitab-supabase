@@ -109,12 +109,6 @@ export default function SellerProfileScreen() {
     };
   }, [id, isOwnSeller]);
 
-  if (isOwnSeller) {
-    return (
-      <View style={[styles.container, { backgroundColor: colors.background }]} />
-    );
-  }
-
   const averageRating = useMemo(() => {
     if (!reviews.length) return 0;
     const total = reviews.reduce((sum, review) => sum + review.rating, 0);
@@ -124,6 +118,12 @@ export default function SellerProfileScreen() {
     () => (showAllFeedback ? reviews : reviews.slice(0, 5)),
     [reviews, showAllFeedback],
   );
+
+  if (isOwnSeller) {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]} />
+    );
+  }
 
   if (!sellerInfo) {
     return (

@@ -821,7 +821,7 @@ export async function sendChatMessageApi(
 
 export async function sendChatImageApi(
   chatId: string,
-  payload: { uri: string; name?: string; type?: string; file?: unknown },
+  payload: { uri: string; name?: string; type?: string; file?: unknown; originalSize?: number; compressedSize?: number },
 ) {
   const fd = new FormData();
   if (payload.file) {
@@ -833,7 +833,19 @@ export async function sendChatImageApi(
       type: payload.type || "image/jpeg",
     } as any);
   }
-  return apiRequest<Record<string, unknown>>({
+  if (payload.originalSize && payload.originalSize > 0) {
+    fd.append("originalSize", String(payload.originalSize));
+  }
+  if (payload.compressedSize && payload.compressedSize > 0) {
+    fd.append("compressedSize", String(payload.compressedSize));
+  }
+  return apiRequest<{
+    id: string;
+    imageUrl: string;
+    originalSize?: number;
+    compressedSize?: number;
+    message: Record<string, unknown>;
+  }>({
     path: `/api/chats/${chatId}/image`,
     method: "POST",
     auth: true,

@@ -241,9 +241,17 @@ export default function EditProfileScreen() {
       if (result.avatarUploaded) {
         await AsyncStorage.setItem(PROFILE_IMAGE_CHANGED_AT_KEY, String(Date.now()));
       }
+      if (result.avatarError) {
+        showToast(result.avatarError, "warning");
+      }
       await AsyncStorage.setItem("mk_profile_extras", JSON.stringify({ gender, university, customUniversity, school, interests, hobbies }));
       if (Platform.OS !== "web") await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      showSuccess("Profile Updated!", "Your profile has been saved successfully.");
+      showSuccess(
+        "Profile Updated!",
+        result.avatarError
+          ? "Profile details saved. Avatar update was blocked for now."
+          : "Your profile has been saved successfully.",
+      );
       setTimeout(() => router.back(), 2200);
     } catch { showToast("Failed to update profile.", "error"); }
     finally { setSaving(false); }

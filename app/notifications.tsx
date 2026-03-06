@@ -41,8 +41,9 @@ export default function NotificationsScreen() {
 
   function markRead(id: string, type: AppNotification["type"], referenceId?: string) {
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
-    if (type === "chat" && referenceId) {
-      router.push(`/chat/${referenceId}`);
+    const cleanReferenceId = String(referenceId || "").trim();
+    if (type === "chat" && cleanReferenceId) {
+      router.push({ pathname: "/chat/[id]", params: { id: cleanReferenceId } });
     } else if (type === "order") {
       router.push(`/transactions`);
     }

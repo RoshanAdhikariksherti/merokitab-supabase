@@ -126,7 +126,21 @@ export default function SignupScreen() {
     }
   }
 
-  async function handleGoogle() { setGLoading(true); try { const ok = await googleLogin(); if (ok) return; } catch (error) { const msg = error instanceof Error ? error.message : "Google sign-up failed"; showToast(msg, "error"); } finally { setGLoading(false); } }
+  async function handleGoogle() {
+    setGLoading(true);
+    try {
+      const ok = await googleLogin();
+      if (ok) {
+        router.replace("/(tabs)");
+        return;
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Google sign-up failed";
+      showToast(msg, "error");
+    } finally {
+      setGLoading(false);
+    }
+  }
 
   if (step === "verify") {
     return (

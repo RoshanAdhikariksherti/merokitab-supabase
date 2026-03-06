@@ -15,7 +15,7 @@ function shouldUseLocalFallbacks() {
  * 2) EXPO_PUBLIC_API_URL (explicit config)
  * 3) Default remote production API (Render)
  * 4) EXPO_PUBLIC_DOMAIN (fallback host or URL)
- * 5) Optional local fallbacks (when explicitly enabled)
+ * 5) Optional local development fallbacks (only when explicitly enabled)
  */
 export function getApiUrl(): string {
   const [firstCandidate] = getApiUrlCandidates();
@@ -42,14 +42,12 @@ export function getApiUrlCandidates(): string[] {
   const configuredApiUrl = normalizeConfiguredUrl(process.env.EXPO_PUBLIC_API_URL);
   const defaultRemoteApiUrl = normalizeConfiguredUrl(DEFAULT_REMOTE_API_URL);
   const configuredDomain = normalizeConfiguredUrl(process.env.EXPO_PUBLIC_DOMAIN);
-
-  // Prefer explicit config first, then hosted API default.
   push(configuredApiUrl);
   push(defaultRemoteApiUrl);
   push(configuredDomain);
 
   // Local development fallbacks are opt-in to avoid accidental
-  // auth/fetch failures when backend is hosted remotely.
+  // requests against wrong hosts in production-like testing.
   if (shouldUseLocalFallbacks()) {
     const expoHostApiUrl = getExpoHostApiUrl();
     if (expoHostApiUrl) {

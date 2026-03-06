@@ -215,6 +215,8 @@ async function ensureCoreSchema() {
       content TEXT NOT NULL DEFAULT '',
       message_type TEXT NOT NULL DEFAULT 'text',
       is_read SMALLINT NOT NULL DEFAULT 0,
+      original_size INTEGER,
+      compressed_size INTEGER,
       reply_to_message_id TEXT,
       reply_preview TEXT NOT NULL DEFAULT '',
       reaction_json TEXT NOT NULL DEFAULT '{}',

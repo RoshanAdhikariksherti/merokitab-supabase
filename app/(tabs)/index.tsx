@@ -193,7 +193,12 @@ export default function HomeScreen() {
 
         {/* Categories Grid (Upgraded) */}
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{t("browseByCategory")}</Text>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{t("browseByCategory")}</Text>
+            <Pressable onPress={() => router.push("/categories")}>
+              <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+            </Pressable>
+          </View>
           <View style={styles.categoryGrid}>
             {CATEGORIES.map(cat => (
               <Pressable key={cat.label} style={styles.categoryCard} onPress={() => handleCategoryPress(cat.label)}>

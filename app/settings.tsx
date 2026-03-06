@@ -24,6 +24,7 @@ const THEME_OPTIONS: { key: ThemeName; label: string; color: string; icon: strin
 ];
 
 const PREMIUM_THEMES: { key: ThemeName; label: string; color: string; icon: string }[] = [
+  { key: "premium-aether-green", label: "Aether Green", color: "#22C55E", icon: "leaf" },
   { key: "premium-gold", label: "Aether Gold", color: "#D4AF37", icon: "sparkles" },
   { key: "premium-blue", label: "Aether Blue", color: "#3B82F6", icon: "rocket" },
   { key: "premium-purple", label: "Aether Violet", color: "#A855F7", icon: "flash" },

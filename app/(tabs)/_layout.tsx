@@ -1,8 +1,8 @@
-import { router, Tabs } from "expo-router";
+import { Tabs } from "expo-router";
 import { BlurView } from "expo-blur";
 import { Platform, StyleSheet, View, Text } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect } from "react";
+import React from "react";
 import * as Haptics from "expo-haptics";
 import {
   useBooksState,

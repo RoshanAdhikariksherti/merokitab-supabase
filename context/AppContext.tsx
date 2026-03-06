@@ -1,8 +1,9 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from "react";
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback, ReactNode } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
 import * as ExpoLocation from "expo-location";
 import * as WebBrowser from "expo-web-browser";
+import { router } from "expo-router";
 import * as AuthSession from "expo-auth-session";
 
 import * as Google from "expo-auth-session/providers/google";
@@ -77,6 +78,8 @@ const GOOGLE_FALLBACK_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID?.trim
 const GOOGLE_PUBLIC_SECRET =
   process.env.EXPO_PUBLIC_GOOGLE_CLIENT_SECRET?.trim() ||
   process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_SECRET?.trim();
+const GOOGLE_PKCE_STORAGE_KEY = "mk_google_pkce_verifier";
+const GOOGLE_AUTH_PENDING_KEY = "mk_google_auth_pending";
 
 if (GOOGLE_PUBLIC_SECRET) {
   console.warn(
@@ -158,6 +161,8 @@ export interface ChatMessage {
   timestamp: string;
   type?: "text" | "image";
   imageUrl?: string;
+  originalSize?: number;
+  compressedSize?: number;
   isRead?: boolean;
   isDeleted?: boolean;
   editedAt?: string;
@@ -347,6 +352,7 @@ interface SessionStateValue {
   t: (key: string) => string;
   isLoggedIn: boolean;
   isLoading: boolean;
+  isGoogleAuthInProgress: boolean;
   hasSeenOnboarding: boolean;
   setTheme: (t: ThemeName) => Promise<void>;
   setLanguage: (l: AppLanguage) => Promise<void>;
@@ -354,8 +360,15 @@ interface SessionStateValue {
   login: (email: string, password: string) => Promise<boolean>;
   signup: (name: string, email: string, password: string) => Promise<boolean>;
   googleLogin: () => Promise<boolean>;
+  completeGoogleOAuthCallback: (payload: {
+    code?: string;
+    idToken?: string;
+    accessToken?: string;
+    error?: string;
+    errorDescription?: string;
+  }) => Promise<boolean>;
   logout: () => Promise<void>;
-  updateProfile: (p: UserProfile) => Promise<{ avatarUploaded: boolean }>;
+  updateProfile: (p: UserProfile) => Promise<{ avatarUploaded: boolean; avatarError?: string }>;
   verifyPhoneSendCode: (phone: string) => Promise<string>;
   verifyPhoneCheckCode: (code: string, expectedCode: string) => Promise<boolean>;
 }
@@ -399,7 +412,10 @@ interface ChatsStateValue {
   chats: ChatThread[];
   startChat: (bookId: string, sellerId: string, sellerName: string) => Promise<ChatThread>;
   sendMessage: (chatId: string, text: string, options?: { replyToMessageId?: string }) => Promise<void>;
-  sendImageMessage: (chatId: string, payload: { uri: string; name?: string; type?: string; file?: unknown }) => Promise<void>;
+  sendImageMessage: (
+    chatId: string,
+    payload: { uri: string; name?: string; type?: string; file?: unknown; originalSize?: number; compressedSize?: number },
+  ) => Promise<void>;
   editMessage: (chatId: string, messageId: string, content: string) => Promise<void>;
   deleteMessage: (chatId: string, messageId: string) => Promise<void>;
   reactToMessage: (chatId: string, messageId: string, emoji: string) => Promise<void>;
@@ -449,15 +465,92 @@ function asNumber(value: unknown, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function getApiOrigin() {
+  const baseUrl = getApiUrl().replace(/\/+$/, "");
+  try {
+    return new URL(baseUrl).origin;
+  } catch {
+    return baseUrl;
+  }
+}
+
+function isLoopbackHost(hostname: string) {
+  const host = hostname.trim().toLowerCase();
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host === "10.0.2.2"
+  );
+}
+
+function normalizeUploadPath(input: string) {
+  const cleaned = input.replace(/\\/g, "/").trim();
+  if (!cleaned) return "";
+
+  if (/^null$/i.test(cleaned) || /^undefined$/i.test(cleaned)) return "";
+
+  // Accept filesystem-like or malformed paths and extract upload segment.
+  const uploadMatch = cleaned.match(/\/uploads\/[^?#]*/i);
+  if (uploadMatch?.[0]) {
+    return uploadMatch[0]
+      .replace(/^\/api\/uploads\//i, "/uploads/")
+      .replace(/\/{2,}/g, "/");
+  }
+
+  if (/^uploads\//i.test(cleaned)) {
+    return `/${cleaned}`.replace(/^\/api\/uploads\//i, "/uploads/").replace(/\/{2,}/g, "/");
+  }
+
+  return cleaned.startsWith("/") ? cleaned.replace(/\/{2,}/g, "/") : `/${cleaned.replace(/\/{2,}/g, "/")}`;
+}
+
+function encodeUrlSafely(url: string) {
+  try {
+    return encodeURI(url);
+  } catch {
+    return url;
+  }
+}
+
 function toAbsoluteImagePath(value: unknown) {
   const path = asString(value).trim();
   if (!path) return "";
-  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+  if (/^null$/i.test(path) || /^undefined$/i.test(path)) return "";
   if (path.startsWith("file:") || path.startsWith("content:") || path.startsWith("data:")) return path;
 
-  const baseUrl = getApiUrl().replace(/\/+$/, "");
-  const normalizedPath = (path.startsWith("/") ? path : `/${path}`).replace(/^\/api\/uploads\//i, "/uploads/");
-  return `${baseUrl}${normalizedPath}`;
+  const apiOrigin = getApiOrigin();
+  const apiProtocol = (() => {
+    try {
+      return new URL(apiOrigin).protocol;
+    } catch {
+      return "https:";
+    }
+  })();
+
+  if (path.startsWith("http://") || path.startsWith("https://")) {
+    try {
+      const parsed = new URL(path.replace(/\\/g, "/"));
+      const pathFromAbsolute = normalizeUploadPath(parsed.pathname);
+
+      if (isLoopbackHost(parsed.hostname)) {
+        return encodeUrlSafely(`${apiOrigin}${pathFromAbsolute}${parsed.search || ""}`);
+      }
+
+      // Prevent cleartext HTTP media failures when API host is HTTPS.
+      if (parsed.protocol === "http:" && apiProtocol === "https:") {
+        return encodeUrlSafely(`https://${parsed.host}${pathFromAbsolute}${parsed.search || ""}`);
+      }
+
+      return encodeUrlSafely(`${parsed.origin}${pathFromAbsolute}${parsed.search || ""}`);
+    } catch {
+      return path;
+    }
+  }
+
+  const normalizedPath = normalizeUploadPath(path);
+  return encodeUrlSafely(`${apiOrigin}${normalizedPath}`);
 }
 
 function normalizeCondition(value: unknown): BookCondition {
@@ -659,7 +752,7 @@ function isAuthError(error: unknown): boolean {
 
 function isTransientNetworkError(error: unknown): boolean {
   const text = error instanceof Error ? error.message : String(error || "");
-  return /failed to fetch api endpoint|network request failed|failed to fetch|timed out|timeout|load failed/i.test(text);
+  return /failed to fetch api endpoint|network request failed|failed to fetch|timed out|timeout|load failed|cannot reach server/i.test(text);
 }
 
 function composePreciseLocation(place: ExpoLocation.LocationGeocodedAddress | null | undefined): string {
@@ -716,6 +809,8 @@ async function mapServerChatMessage(raw: Record<string, unknown>, myUserId?: str
       .map((row) => ({ emoji: asString(row.emoji), count: asNumber(row.count) }))
       .filter((row) => row.emoji && row.count > 0)
     : [];
+  const originalSize = asNumber(raw.original_size, asNumber(raw.originalSize));
+  const compressedSize = asNumber(raw.compressed_size, asNumber(raw.compressedSize));
   return {
     id: asString(raw.id, `msg-${Date.now()}`),
     senderId: myUserId && senderId === myUserId ? "me" : "seller",
@@ -723,6 +818,8 @@ async function mapServerChatMessage(raw: Record<string, unknown>, myUserId?: str
     timestamp: asString(raw.created_at, new Date().toISOString()),
     type: isImage ? "image" : "text",
     imageUrl: isImage ? imageUrl : undefined,
+    originalSize: originalSize > 0 ? originalSize : undefined,
+    compressedSize: compressedSize > 0 ? compressedSize : undefined,
     isRead:
       asString(raw.is_read) === "1" ||
       asString(raw.is_read).toLowerCase() === "true" ||
@@ -855,9 +952,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [chats, setChats] = useState<ChatThread[]>([]);
   const [typingByChat, setTypingByChat] = useState<Record<string, string>>({});
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [theme, setThemeState] = useState<ThemeName>("light-green");
+  const [theme, setThemeState] = useState<ThemeName>("premium-aether-green");
   const [language, setLanguageState] = useState<AppLanguage>("en");
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [isGoogleAuthInProgress, setIsGoogleAuthInProgress] = useState(false);
   const [hasSeenOnboarding, setHasSeenOnboardingState] = useState(false);
   const [hasSeenCart, setHasSeenCart] = useState(false);
   const [browseNewBooksCount, setBrowseNewBooksCount] = useState(0);
@@ -995,72 +1093,126 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Used by both auto-complete effect and manual googleLogin() flow.
   const googleLoginProcessingRef = useRef(false);
 
+  async function finalizeGoogleLoginTokens(params: {
+    idToken?: string;
+    accessToken?: string;
+    source: "auto-response" | "oauthredirect" | "manual-flow";
+  }): Promise<boolean> {
+    const idToken = asString(params.idToken);
+    const accessToken = asString(params.accessToken);
+    if (!idToken && !accessToken) {
+      throw new Error("Google callback did not include valid tokens.");
+    }
+
+    const response = await socialLoginApi(
+      "google",
+      { idToken, accessToken, name: "Google User" },
+    );
+    await setAuthToken(response.token);
+    setHasSeenOnboardingState(true);
+    await AsyncStorage.setItem("mk_onboarding", "true");
+    await AsyncStorage.multiRemove([GOOGLE_PKCE_STORAGE_KEY, GOOGLE_AUTH_PENDING_KEY]);
+    setIsLoggedIn(true);
+    await refreshProfile();
+    router.replace("/(tabs)");
+    void Promise.allSettled([
+      refreshBooks(), refreshCart(), refreshOrders(),
+      refreshChats(), refreshNotifications(),
+    ]).then(() => void syncPreciseLocation());
+    if (shouldLogGoogleAuthDebug) {
+      console.log("[GoogleAuthDebug] login-complete", {
+        source: params.source,
+        hasIdToken: Boolean(idToken),
+        hasAccessToken: Boolean(accessToken),
+      });
+    }
+    return true;
+  }
+
+  async function completeGoogleOAuthCallback(payload: {
+    code?: string;
+    idToken?: string;
+    accessToken?: string;
+    error?: string;
+    errorDescription?: string;
+  }): Promise<boolean> {
+    if (googleLoginProcessingRef.current) return true;
+    if (isLoggedIn) return true;
+
+    googleLoginProcessingRef.current = true;
+    setIsGoogleAuthInProgress(true);
+    try {
+      const oauthError =
+        asString(payload.errorDescription) ||
+        asString(payload.error);
+      if (oauthError) {
+        throw new Error(oauthError);
+      }
+
+      let idToken = asString(payload.idToken);
+      let accessToken = asString(payload.accessToken);
+      const authCode = asString(payload.code);
+
+      if (!idToken && !accessToken && authCode) {
+        const inMemoryVerifier = asString(
+          (googleRequestRef.current as { codeVerifier?: string } | null)?.codeVerifier,
+        );
+        const storedVerifier = asString(await AsyncStorage.getItem(GOOGLE_PKCE_STORAGE_KEY));
+        const codeVerifier = inMemoryVerifier || storedVerifier;
+
+        if (!codeVerifier) {
+          throw new Error("Google callback is missing PKCE verifier. Please retry sign in.");
+        }
+
+        const tokenResponse = await AuthSession.exchangeCodeAsync(
+          {
+            clientId: googleEffectiveClientId || "",
+            code: authCode,
+            redirectUri: googleProviderRedirectUri,
+            extraParams: { code_verifier: codeVerifier },
+          },
+          Google.discovery,
+        );
+        idToken = asString(tokenResponse.idToken);
+        accessToken = asString(tokenResponse.accessToken);
+      }
+
+      return await finalizeGoogleLoginTokens({
+        idToken,
+        accessToken,
+        source: "oauthredirect",
+      });
+    } catch (error) {
+      console.warn("[GoogleAuth] Callback login failed", error);
+      await AsyncStorage.removeItem(GOOGLE_AUTH_PENDING_KEY);
+      return false;
+    } finally {
+      googleLoginProcessingRef.current = false;
+      setTimeout(() => setIsGoogleAuthInProgress(false), 500);
+    }
+  }
+
   // Auto-complete Google login when the app resumes with a valid OAuth response.
   // This handles the case where the browser redirect re-mounts the component.
   useEffect(() => {
     if (!googleResponse || googleResponse.type !== "success") return;
     if (isLoggedIn) return; // Already logged in
-    if (googleLoginProcessingRef.current) return;
 
-    googleLoginProcessingRef.current = true;
-    (async () => {
-      try {
-        const resultAny = googleResponse as any;
-        let idToken = asString(
-          resultAny?.authentication?.idToken ||
-          resultAny?.params?.id_token,
-        );
-        let accessToken = asString(
-          resultAny?.authentication?.accessToken ||
-          resultAny?.params?.access_token,
-        );
-        const authCode = asString(resultAny?.params?.code);
-
-        // Exchange auth code for tokens if needed
-        if (!idToken && !accessToken && authCode) {
-          const codeVerifier = asString((googleRequest as { codeVerifier?: string } | null)?.codeVerifier);
-          if (codeVerifier) {
-            try {
-              const tokenResponse = await AuthSession.exchangeCodeAsync(
-                {
-                  clientId: googleEffectiveClientId || "",
-                  code: authCode,
-                  redirectUri: googleProviderRedirectUri,
-                  extraParams: { code_verifier: codeVerifier },
-                },
-                Google.discovery,
-              );
-              idToken = asString(tokenResponse.idToken);
-              accessToken = asString(tokenResponse.accessToken);
-            } catch (exchangeError) {
-              console.warn("[GoogleAuth] Code exchange failed", exchangeError);
-            }
-          }
-        }
-
-        if (!idToken && !accessToken) {
-          console.warn("[GoogleAuth] No tokens from response");
-          return;
-        }
-
-        const response = await socialLoginApi(
-          "google",
-          { idToken, accessToken, name: "Google User" },
-        );
-        await setAuthToken(response.token);
-        setIsLoggedIn(true);
-        await refreshProfile();
-        void Promise.allSettled([
-          refreshBooks(), refreshCart(), refreshOrders(),
-          refreshChats(), refreshNotifications(),
-        ]).then(() => void syncPreciseLocation());
-      } catch (error) {
-        console.warn("[GoogleAuth] Auto-login failed", error);
-      } finally {
-        googleLoginProcessingRef.current = false;
-      }
-    })();
-  }, [googleResponse]);
+    const resultAny = googleResponse as any;
+    void completeGoogleOAuthCallback({
+      idToken: asString(
+        resultAny?.authentication?.idToken ||
+        resultAny?.params?.id_token,
+      ),
+      accessToken: asString(
+        resultAny?.authentication?.accessToken ||
+        resultAny?.params?.access_token,
+      ),
+      code: asString(resultAny?.params?.code),
+      error: asString(resultAny?.params?.error),
+      errorDescription: asString(resultAny?.params?.error_description),
+    });
+  }, [googleResponse, isLoggedIn]);
 
   const colors = themes[theme];
 
@@ -1246,7 +1398,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         type: "order",
         referenceId: orderNo,
       });
-      void refreshOrders();
+      void refreshOrders().catch(() => { });
       return;
     }
   }
@@ -1305,7 +1457,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ]);
         return;
       }
-      void refreshBooks();
+      void refreshBooks().catch(() => { });
     }, 60000);
 
     return () => clearInterval(timer);
@@ -1606,7 +1758,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!isLikelyJwt) {
           await clearAuthToken();
           setIsLoggedIn(false);
-          void refreshBooks();
+          void refreshBooks().catch(() => setBooks(SEED_BOOKS));
         } else {
           try {
             // Only wait for mandatory profile info to determine initial route
@@ -1629,8 +1781,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
               await clearAuthToken();
               setIsLoggedIn(false);
               void refreshBooks().catch(() => setBooks(SEED_BOOKS));
+            } else if (isTransientNetworkError(error)) {
+              // Server is slow / cold-starting — keep the user logged in
+              // optimistically and retry profile fetch in the background.
+              console.warn("Server unreachable during startup, keeping session optimistic:", error instanceof Error ? error.message : error);
+              setIsLoggedIn(true);
+              void refreshBooks().catch(() => setBooks(SEED_BOOKS));
+              // Retry profile fetch after a delay
+              setTimeout(() => {
+                void refreshProfile().catch(() => { });
+              }, 5000);
             } else {
-              // Strict auth gate: if profile validation fails, force re-login.
+              // Unknown error — clear auth as a safety measure.
               console.warn("Profile validation failed. Forcing login:", error instanceof Error ? error.message : error);
               await clearAuthToken();
               setIsLoggedIn(false);
@@ -1688,8 +1850,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const response = await loginApi(email, password);
     if (!response.token) return false;
     await setAuthToken(response.token);
-    setIsLoggedIn(true);
     await refreshProfile();
+    setIsLoggedIn(true);
     // Load other data in background — don't block login UX
     void Promise.allSettled([
       refreshBooks(),
@@ -1717,6 +1879,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   async function googleLogin(): Promise<boolean> {
     if (googleLoginProcessingRef.current) return false;
     googleLoginProcessingRef.current = true;
+    setIsGoogleAuthInProgress(true);
     try {
       const hasGoogleClientId = Boolean(googleEffectiveClientId);
 
@@ -1726,8 +1889,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const email = await getStableSocialEmail("google");
           const devResponse = await socialLoginApi("google", { email, name: "Google User" });
           await setAuthToken(devResponse.token);
-          setIsLoggedIn(true);
+          setHasSeenOnboardingState(true);
+          await AsyncStorage.setItem("mk_onboarding", "true");
           await refreshProfile();
+          setIsLoggedIn(true);
+          router.replace("/(tabs)");
           await Promise.allSettled([
             refreshBooks(),
             refreshCart(),
@@ -1762,6 +1928,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         throw new Error(
           "Google OAuth is still initialising. Please check your internet connection and try again in a few seconds.",
         );
+      }
+      await AsyncStorage.setItem(GOOGLE_AUTH_PENDING_KEY, String(Date.now()));
+      const initialCodeVerifier = asString((readyRequest as { codeVerifier?: string } | null)?.codeVerifier);
+      if (initialCodeVerifier) {
+        await AsyncStorage.setItem(GOOGLE_PKCE_STORAGE_KEY, initialCodeVerifier);
+      } else {
+        await AsyncStorage.removeItem(GOOGLE_PKCE_STORAGE_KEY);
       }
 
       if (shouldLogGoogleAuthDebug) {
@@ -1850,7 +2023,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       if (authResult.type !== "success") {
         const detail = asString((authResult as Record<string, unknown>)?.type, "cancelled");
-        if (detail === "cancel" || detail === "dismiss") return false;
+        if (detail === "cancel" || detail === "dismiss") {
+          await AsyncStorage.removeItem(GOOGLE_AUTH_PENDING_KEY);
+          return false;
+        }
         const googleResponseAny = googleResponse as unknown as {
           error?: { message?: string };
         } | null;
@@ -1942,23 +2118,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         throw new Error("Google sign-in did not return tokens. Check client IDs and redirect URIs.");
       }
 
-      const response = await socialLoginApi(
-        "google",
-        { idToken, accessToken, name: "Google User" },
-      );
-      await setAuthToken(response.token);
-      setIsLoggedIn(true);
-      await refreshProfile();
-      void Promise.allSettled([
-        refreshBooks(), refreshCart(), refreshOrders(),
-        refreshChats(), refreshNotifications(),
-      ]).then(() => void syncPreciseLocation());
-      return true;
+      return await finalizeGoogleLoginTokens({
+        idToken,
+        accessToken,
+        source: "manual-flow",
+      });
     } catch (error) {
       console.warn("Google login failed", error);
+      await AsyncStorage.removeItem(GOOGLE_AUTH_PENDING_KEY);
       return false;
     } finally {
       googleLoginProcessingRef.current = false;
+      // Small delay ensures navigation and context state stabilize before lifting the guard
+      setTimeout(() => setIsGoogleAuthInProgress(false), 800);
     }
   }
 
@@ -2032,7 +2204,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       distance: undefined,
     };
     setBooks((prev) => [optimisticBook, ...prev.filter((book) => book.id !== createdId)]);
-    void refreshBooks();
+    void refreshBooks().catch(() => { });
     // Increment browse badge — new book listed
     setBrowseNewBooksCount(prev => prev + 1);
   }
@@ -2070,7 +2242,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
     try {
       await updateBookApi(id, payload);
-      void refreshBooks();
+      void refreshBooks().catch(() => { });
     } catch (error) {
       if (previous) {
         setBooks((prev) => prev.map((book) => (book.id === id ? previous : book)));
@@ -2086,7 +2258,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
     try {
       await updateBookApi(id, { status: "sold" });
-      void refreshBooks();
+      void refreshBooks().catch(() => { });
     } catch (error) {
       if (previous) {
         setBooks((prev) => prev.map((book) => (book.id === id ? previous : book)));
@@ -2124,7 +2296,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCart(previousCart);
       throw error;
     }
-    void refreshCart();
+    void refreshCart().catch(() => { });
     const bookTitle = targetBook?.title || "a book";
     addNotificationInternal({ title: "Added to Cart", body: `"${bookTitle}" has been added to your cart.`, type: "order" });
     if (targetBook) {
@@ -2146,7 +2318,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCart(previousCart);
       throw error;
     }
-    void refreshCart();
+    void refreshCart().catch(() => { });
   }
 
   async function clearCart() {
@@ -2158,7 +2330,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCart(previousCart);
       throw error;
     }
-    void refreshCart();
+    void refreshCart().catch(() => { });
   }
 
   async function placeOrder(method: "esewa" | "khalti"): Promise<Order> {
@@ -2184,7 +2356,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }
 
-  async function updateProfile(p: UserProfile): Promise<{ avatarUploaded: boolean }> {
+  async function updateProfile(p: UserProfile): Promise<{ avatarUploaded: boolean; avatarError?: string }> {
     const currentImage = (profile.imageUri || "").trim();
     const nextImage = (p.imageUri || "").trim();
     const hasNewLocalAvatar =
@@ -2192,6 +2364,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       nextImage !== currentImage &&
       !/^https?:\/\//i.test(nextImage);
     let avatarUploaded = false;
+    let avatarError = "";
 
     const payload: Record<string, unknown> = {
       name: p.name,
@@ -2226,7 +2399,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           avatarUploaded = true;
         }
       } catch (error) {
-        console.error("Avatar upload failed", error);
+        avatarError = error instanceof Error ? error.message : "Avatar upload failed";
         mappedProfile.imageUri = profile.imageUri;
       }
     }
@@ -2236,7 +2409,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ...mappedProfile,
       phoneVerified: Boolean((mappedProfile.phone || "").trim()),
     }));
-    return { avatarUploaded };
+    return { avatarUploaded, avatarError: avatarError || undefined };
   }
 
   async function verifyPhoneSendCode(phone: string): Promise<string> {
@@ -2317,13 +2490,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   async function sendImageMessage(
     chatId: string,
-    payload: { uri: string; name?: string; type?: string; file?: unknown },
+    payload: { uri: string; name?: string; type?: string; file?: unknown; originalSize?: number; compressedSize?: number },
   ) {
     const response = await sendChatImageApi(chatId, payload);
+    const originalSize = asNumber(response.originalSize, asNumber(payload.originalSize));
+    const compressedSize = asNumber(response.compressedSize, asNumber(payload.compressedSize));
     const rawMessage = (response.message as Record<string, unknown> | undefined) || {
       id: asString(response.id, `img-${Date.now()}`),
       content: asString(response.imageUrl),
       image_url: asString(response.imageUrl),
+      original_size: originalSize > 0 ? originalSize : undefined,
+      compressed_size: compressedSize > 0 ? compressedSize : undefined,
       message_type: "image",
       sender_id: profile.id || "me",
       is_read: 0,
@@ -2592,6 +2769,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     t,
     isLoggedIn,
     isLoading,
+    isGoogleAuthInProgress,
     hasSeenOnboarding,
     setTheme,
     setLanguage,
@@ -2599,11 +2777,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     login,
     signup,
     googleLogin,
+    completeGoogleOAuthCallback,
     logout,
     updateProfile,
     verifyPhoneSendCode,
     verifyPhoneCheckCode,
-  }), [profile, theme, colors, language, isLoggedIn, isLoading, hasSeenOnboarding]);
+  }), [profile, theme, colors, language, isLoggedIn, isLoading, isGoogleAuthInProgress, hasSeenOnboarding]);
 
   const booksValue = useMemo(() => ({
     books,
@@ -2702,5 +2881,3 @@ export function useChatTyping(chatId?: string) {
   if (!chatId) return "";
   return typingByChat[chatId] || "";
 }
-
-// NOTE: AppContext.tsx has been enhanced. See below patches applied by merokitab fixes.

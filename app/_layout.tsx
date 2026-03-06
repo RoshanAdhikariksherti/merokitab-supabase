@@ -1,14 +1,13 @@
-import { Stack, router, useSegments } from "expo-router";
+import { Stack, router, useGlobalSearchParams, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect, useRef, useState } from "react";
 import { View, StyleSheet, Text, Animated, Platform } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { Ionicons } from "@expo/vector-icons";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppProvider, useSessionState } from "@/context/AppContext";
-import { MUIProvider, useMUI } from "@/components/MaterialUI";
+import { MUIProvider } from "@/components/MaterialUI";
 import { AetherGrid } from "@/components/AetherGrid";
 import { initializeAds } from "@/lib/ads-util";
 import { useFonts } from "@expo-google-fonts/poppins";
@@ -18,7 +17,17 @@ import {
 } from "@expo-google-fonts/noto-sans-devanagari";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
-const PUBLIC_ROUTES = new Set(["login", "signup", "reset-password", "onboarding", "oauthredirect"]);
+const PUBLIC_ROUTES = new Set(["", "login", "signup", "reset-password", "onboarding", "oauthredirect"]);
+const OAUTH_QUERY_KEYS = ["code", "id_token", "access_token", "error", "error_description", "state"] as const;
+
+function hasOAuthQueryParams(params: Record<string, string | string[] | undefined>) {
+  for (const key of OAUTH_QUERY_KEYS) {
+    const value = params[key];
+    if (typeof value === "string" && value.trim()) return true;
+    if (Array.isArray(value) && value.some((entry) => Boolean(entry?.trim()))) return true;
+  }
+  return false;
+}
 let hasShownInAppSplash = false;
 
 SplashScreen.preventAutoHideAsync();
@@ -156,14 +165,20 @@ const splashStyles = StyleSheet.create({
 });
 
 function RootLayoutNav() {
-  const { hasSeenOnboarding, isLoggedIn, isLoading } = useSessionState();
+  const { hasSeenOnboarding, isLoggedIn, isLoading, isGoogleAuthInProgress } = useSessionState();
   const segments = useSegments();
+  const globalParams = useGlobalSearchParams();
 
   const firstSegment = segments[0] || "";
   const isPublicRoute = PUBLIC_ROUTES.has(firstSegment);
+  const hasOAuthParams = hasOAuthQueryParams(globalParams as Record<string, string | string[] | undefined>);
 
   useEffect(() => {
     if (isLoading) return;
+    if (hasOAuthParams) return;
+    // Don't redirect while Google OAuth is being processed; googleLogin()
+    // will navigate directly to /(tabs) once authentication succeeds.
+    if (isGoogleAuthInProgress) return;
     if (!hasSeenOnboarding && firstSegment !== "onboarding") {
       router.replace("/onboarding");
       return;
@@ -179,7 +194,7 @@ function RootLayoutNav() {
     if (isLoggedIn && isPublicRoute && firstSegment !== "onboarding") {
       router.replace("/(tabs)");
     }
-  }, [isLoading, isLoggedIn, isPublicRoute, hasSeenOnboarding, firstSegment]);
+  }, [isLoading, hasOAuthParams, isLoggedIn, isPublicRoute, hasSeenOnboarding, firstSegment, isGoogleAuthInProgress]);
 
   if (isLoading) return null;
 
@@ -198,6 +213,7 @@ function RootLayoutNav() {
       <Stack.Screen name="oauthredirect" />
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="book/[id]" />
+      <Stack.Screen name="categories" />
       <Stack.Screen name="checkout" />
       <Stack.Screen name="settings" />
       <Stack.Screen name="seller/[id]" />
@@ -230,7 +246,8 @@ export default function RootLayout() {
     NotoSansDevanagari_700Bold,
   });
 
-  const [showSplash, setShowSplash] = useState(() => Platform.OS !== "web" && !hasShownInAppSplash);
+  const shouldUseInAppSplash = Platform.OS !== "web" && !__DEV__;
+  const [showSplash, setShowSplash] = useState(() => shouldUseInAppSplash && !hasShownInAppSplash);
 
   useEffect(() => {
     void initializeAds();

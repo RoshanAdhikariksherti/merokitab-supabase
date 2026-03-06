@@ -58,9 +58,17 @@ export default function ProfileScreen() {
     if (result.avatarUploaded) {
       await AsyncStorage.setItem(PROFILE_IMAGE_CHANGED_AT_KEY, String(Date.now()));
     }
+    if (result.avatarError) {
+      showToast(result.avatarError, "warning");
+    }
     if (Platform.OS !== "web") await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setEditing(false);
-    showSuccess("Profile Saved!", "Your profile has been updated successfully.");
+    showSuccess(
+      "Profile Saved!",
+      result.avatarError
+        ? "Profile details updated. Avatar could not be changed right now."
+        : "Your profile has been updated successfully.",
+    );
   }
 
   async function pickProfileImage() {
