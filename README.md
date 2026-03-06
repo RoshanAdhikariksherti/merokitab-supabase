@@ -106,11 +106,9 @@ Optional observability:
 - `SENTRY_TRACES_SAMPLE_RATE`
 - `LOG_LEVEL`
 
-## API and Ops Documentation
+## Ops Documentation
 
-- [API Reference](./API_REFERENCE.md)
 - [Production Deployment Guide](./PRODUCTION_DEPLOYMENT.md)
-- [Quick Reference](./QUICK_REFERENCE.md)
 
 ## Health and Monitoring Endpoints
 

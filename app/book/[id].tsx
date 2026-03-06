@@ -11,6 +11,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { useBooksState, useCartState, useChatsState, useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { formatBookPriceLabel } from "@/lib/book-price";
+import { optimizeImageForUpload, optimizePdfForUpload } from "@/lib/media-optimizer";
 import {
   isPremiumFeatureActive,
   PREMIUM_FEATURE_DURATIONS_MS,
@@ -21,6 +22,7 @@ const CONDITION_COLOR: Record<string, string> = {
   "Like New": "#2E7D32", "Good": "#1565C0", "Fair": "#E65100", "Used": "#6B6B6B",
 };
 const EDITABLE_CONDITIONS = ["Like New", "Good", "Fair", "Used"] as const;
+const MAX_PDF_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 export default function BookDetailScreen() {
   const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
@@ -228,8 +230,19 @@ export default function BookDetailScreen() {
         quality: 0.75,
       });
       if (result.canceled || !result.assets?.length) return;
-      setEditDraft((prev) => ({ ...prev, imageUri: result.assets[0].uri }));
-      showToast("Book image selected. Save changes to upload it.", "info");
+      const asset = result.assets[0];
+      const optimizedImage = await optimizeImageForUpload({
+        uri: asset.uri,
+        originalSize: asset.fileSize,
+        maxWidth: 800,
+        compress: 0.7,
+        name: asset.fileName || `book-update-${Date.now()}.jpg`,
+      });
+      setEditDraft((prev) => ({ ...prev, imageUri: optimizedImage.uri }));
+      showToast(
+        `Book image optimized: ${(optimizedImage.originalSize / 1024).toFixed(0)}KB -> ${(optimizedImage.compressedSize / 1024).toFixed(0)}KB`,
+        "info",
+      );
     } finally {
       setPickingEditImage(false);
     }
@@ -248,8 +261,20 @@ export default function BookDetailScreen() {
         copyToCacheDirectory: true,
       });
       if (result.canceled || !result.assets?.length) return;
-      setEditDraft((prev) => ({ ...prev, pdfUri: result.assets[0].uri }));
-      showToast("PDF selected. Save changes to upload it.", "info");
+      const asset = result.assets[0];
+      const optimizedPdf = await optimizePdfForUpload({
+        uri: asset.uri,
+        name: asset.name || `book-update-${Date.now()}.pdf`,
+      });
+      if (optimizedPdf.compressedSize > MAX_PDF_UPLOAD_BYTES) {
+        showWarning("PDF Too Large", "PDF must be 5MB or smaller after optimization.");
+        return;
+      }
+      setEditDraft((prev) => ({ ...prev, pdfUri: optimizedPdf.uri }));
+      showToast(
+        `PDF optimized: ${(optimizedPdf.originalSize / 1024 / 1024).toFixed(2)}MB -> ${(optimizedPdf.compressedSize / 1024 / 1024).toFixed(2)}MB`,
+        "info",
+      );
     } finally {
       setPickingEditPdf(false);
     }

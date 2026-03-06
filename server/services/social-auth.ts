@@ -20,6 +20,7 @@ export interface VerifiedSocialProfile {
 }
 
 const GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo";
+const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo";
 
 function normalizeEmail(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -97,36 +98,66 @@ interface GoogleTokenInfo {
   picture?: string;
 }
 
-async function verifyGoogle(input: SocialAuthInput): Promise<VerifiedSocialProfile> {
-  if (!input.idToken) {
-    if (canUseDevSocialFallback()) return buildDevProfile(input);
-    throw new Error("Google idToken is required");
-  }
+interface GoogleUserInfo {
+  sub?: string;
+  email?: string;
+  email_verified?: boolean | string;
+  name?: string;
+  picture?: string;
+}
 
-  const tokenInfo = await fetchJson<GoogleTokenInfo>(
-    `${GOOGLE_TOKENINFO_URL}?id_token=${encodeURIComponent(input.idToken)}`,
-  );
+function isVerifiedGoogleEmail(value: unknown) {
+  return value === true || value === "true";
+}
 
-  const email = normalizeEmail(tokenInfo.email);
+function buildVerifiedGoogleProfile(
+  profile: Pick<GoogleTokenInfo, "sub" | "email" | "email_verified" | "name" | "picture">,
+  input: SocialAuthInput,
+): VerifiedSocialProfile {
+  const email = normalizeEmail(profile.email);
   if (!email) throw new Error("Google account email is missing");
-  if (tokenInfo.email_verified !== "true") throw new Error("Google email is not verified");
+  if (!isVerifiedGoogleEmail(profile.email_verified)) throw new Error("Google email is not verified");
 
-  const audiences = parseGoogleAudiences();
-  if (audiences.length > 0 && tokenInfo.aud && !audiences.includes(tokenInfo.aud)) {
-    throw new Error("Google token audience mismatch");
-  }
-
-  const providerUserId = tokenInfo.sub?.trim();
+  const providerUserId = profile.sub?.trim();
   if (!providerUserId) throw new Error("Google user id is missing");
 
   return {
     provider: "google",
     providerUserId,
     email,
-    name: normalizeName(tokenInfo.name, input.name?.trim() || "Google User"),
-    avatarUrl: typeof tokenInfo.picture === "string" ? tokenInfo.picture : undefined,
+    name: normalizeName(profile.name, input.name?.trim() || "Google User"),
+    avatarUrl: typeof profile.picture === "string" ? profile.picture : undefined,
     verified: true,
   };
+}
+
+async function verifyGoogle(input: SocialAuthInput): Promise<VerifiedSocialProfile> {
+  if (!input.idToken) {
+    if (!input.accessToken) {
+      if (canUseDevSocialFallback()) return buildDevProfile(input);
+      throw new Error("Google accessToken is required");
+    }
+
+    const userInfo = await fetchJson<GoogleUserInfo>(
+      GOOGLE_USERINFO_URL,
+      {
+        headers: {
+          Authorization: `Bearer ${input.accessToken}`,
+        },
+      },
+    );
+    return buildVerifiedGoogleProfile(userInfo, input);
+  }
+
+  const tokenInfo = await fetchJson<GoogleTokenInfo>(
+    `${GOOGLE_TOKENINFO_URL}?id_token=${encodeURIComponent(input.idToken)}`,
+  );
+
+  const audiences = parseGoogleAudiences();
+  if (audiences.length > 0 && tokenInfo.aud && !audiences.includes(tokenInfo.aud)) {
+    throw new Error("Google token audience mismatch");
+  }
+  return buildVerifiedGoogleProfile(tokenInfo, input);
 }
 
 export async function verifySocialIdentity(input: SocialAuthInput): Promise<VerifiedSocialProfile> {

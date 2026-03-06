@@ -13,6 +13,10 @@ import {
 } from "@/context/AppContext";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+function hasObjectState(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 function Badge({ count, color }: { count: number; color: string }) {
   if (count === 0) return null;
   return (
@@ -52,6 +56,18 @@ export default function TabLayout() {
 
   return (
     <Tabs
+      UNSTABLE_router={(originalRouter) => ({
+        getRehydratedState(partialState, options) {
+          if (!hasObjectState(partialState)) {
+            return originalRouter.getInitialState(options);
+          }
+          try {
+            return originalRouter.getRehydratedState(partialState, options);
+          } catch {
+            return originalRouter.getInitialState(options);
+          }
+        },
+      })}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary,

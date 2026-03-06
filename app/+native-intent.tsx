@@ -2,7 +2,6 @@ const OAUTH_QUERY_KEYS = new Set([
   "code",
   "id_token",
   "access_token",
-  "state",
   "error",
   "error_description",
 ]);

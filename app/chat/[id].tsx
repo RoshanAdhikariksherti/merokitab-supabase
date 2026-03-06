@@ -8,8 +8,6 @@ import { useLocalSearchParams, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
-import * as ImageManipulator from "expo-image-manipulator";
-import * as FileSystem from "expo-file-system";
 import * as Clipboard from "expo-clipboard";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
@@ -18,6 +16,7 @@ import {
   useChatTyping, useChatsState, useSessionState, type ChatMessage,
 } from "@/context/AppContext";
 import type { ThemeColors, ThemeName } from "@/constants/colors";
+import { optimizeImageForUpload } from "@/lib/media-optimizer";
 
 const IMAGE_MEDIA_TYPE = ["images"] as ImagePicker.MediaType[];
 const ALLOWED_IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
@@ -29,17 +28,6 @@ function formatFileSize(bytes?: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-async function getFileSizeBytes(uri: string) {
-  try {
-    const info = await FileSystem.getInfoAsync(uri);
-    if (!info.exists) return 0;
-    const value = (info as { size?: number }).size;
-    return typeof value === "number" ? value : 0;
-  } catch {
-    return 0;
-  }
 }
 
 function isImageAssetAllowed(asset: ImagePicker.ImagePickerAsset) {
@@ -282,27 +270,23 @@ export default function ChatDetailScreen() {
 
     setUploadingImage(true);
     try {
-      const originalSize = asset.fileSize || await getFileSizeBytes(asset.uri);
-      const shouldResize = Number.isFinite(asset.width) && asset.width > 1600;
-      const compressed = await ImageManipulator.manipulateAsync(
-        asset.uri,
-        shouldResize ? [{ resize: { width: 1600 } }] : [],
-        { compress: 0.68, format: ImageManipulator.SaveFormat.JPEG },
-      );
-      const compressedUri = compressed.uri || asset.uri;
-      const compressedSize = await getFileSizeBytes(compressedUri);
-      const fallbackName = asset.fileName || `chat-${Date.now()}`;
-      const normalizedName = `${fallbackName.replace(/\.[a-z0-9]+$/i, "")}.jpg`;
+      const optimizedImage = await optimizeImageForUpload({
+        uri: asset.uri,
+        originalSize: asset.fileSize,
+        maxWidth: Number.isFinite(asset.width) && asset.width > 1600 ? 1600 : undefined,
+        compress: 0.68,
+        name: asset.fileName || `chat-${Date.now()}.jpg`,
+      });
 
       await sendImageMessage(chat.id, {
-        uri: compressedUri,
-        name: normalizedName,
+        uri: optimizedImage.uri,
+        name: optimizedImage.name,
         type: "image/jpeg",
-        originalSize: originalSize || undefined,
-        compressedSize: compressedSize || undefined,
+        originalSize: optimizedImage.originalSize || undefined,
+        compressedSize: optimizedImage.compressedSize || undefined,
       });
       showToast(
-        `Original: ${formatFileSize(originalSize)} -> Compressed: ${formatFileSize(compressedSize)}`,
+        `Original: ${formatFileSize(optimizedImage.originalSize)} -> Compressed: ${formatFileSize(optimizedImage.compressedSize)}`,
         "success",
         4200,
         "Image optimized",

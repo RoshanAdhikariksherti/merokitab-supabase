@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, TextInput, FlatList, Platform, Image,
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -11,6 +11,7 @@ import {
   useNotificationsState,
   useSessionState,
 } from "@/context/AppContext";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BookCard } from "@/components/BookCard";
 import { AdBanner } from "@/components/AdBanner";
 import type { BookCategory, Book } from "@/context/AppContext";
@@ -40,7 +41,58 @@ export default function HomeScreen() {
   const { unreadNotifCount } = useNotificationsState();
   const [searchText, setSearchText] = useState("");
   const [aiSuggestions, setAiSuggestions] = useState<Book[]>([]);
+  const [userInterests, setUserInterests] = useState<string[]>([]);
+  const [userUniversity, setUserUniversity] = useState<string>("");
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [showProfilePrompt, setShowProfilePrompt] = useState(false);
   const topInset = Platform.OS === "web" ? 67 : insets.top;
+
+  useEffect(() => {
+    AsyncStorage.getItem("mk_profile_extras").then(d => {
+      let isExtrasComplete = false;
+      if (d) {
+        const p = JSON.parse(d);
+        setUserInterests(p.interests || []);
+        setUserUniversity(p.university || p.customUniversity || "");
+        if (p.interests?.length > 0 && (p.university || p.customUniversity)) {
+          isExtrasComplete = true;
+        }
+      }
+      
+      const isCoreComplete = Boolean(profile.phone && profile.location && profile.name);
+      if (!isCoreComplete || !isExtrasComplete) {
+        AsyncStorage.getItem("mk_last_profile_prompt_dismissed").then(dismissed => {
+          // You only skip showing it if they literally just dismissed it this second,
+          // but we can just use state for that if we want it to stay hidden during the session.
+          // For persisting across app restarts but NOT waiting 12 hours:
+          if (dismissed !== "true") {
+             setShowProfilePrompt(true);
+          }
+        });
+      }
+    });
+
+    AsyncStorage.getItem("mk_recent_searches").then(d => {
+      if (d) {
+        setRecentSearches(JSON.parse(d));
+      }
+    });
+  }, [profile]);
+
+  function handleDismissProfilePrompt() {
+    setShowProfilePrompt(false);
+    // If you want it to hide FOREVER once dismissed (until they log out), uncomment next line:
+    // AsyncStorage.setItem("mk_last_profile_prompt_dismissed", "true");
+    
+    // BUT since you asked to explicitly "show this message until user not fully update their profile",
+    // when they dismiss it, we only hide it for this session by just setting state false.
+    // Next time they open the app, it will show again if still incomplete.
+  }
+
+  function handleGoToProfile() {
+    handleDismissProfilePrompt();
+    router.push("/edit-profile");
+  }
 
   const availableBooks = useMemo(() => books.filter((book) => !book.isSold), [books]);
   const newArrivals = useMemo(
@@ -64,6 +116,62 @@ export default function HomeScreen() {
         .slice(0, 8),
     [availableBooks, profile.id, profile.userId, profile.phone],
   );
+  
+  const recommendedBooks = useMemo(() => {
+    if (userInterests.length === 0 && recentSearches.length === 0 && !userUniversity) return [];
+
+    const scored = availableBooks.map(book => {
+      let score = 0;
+      
+      // Don't recommend own books
+      if (book.sellerPhone === profile.id || book.sellerPhone === profile.userId || book.sellerPhone === profile.phone) {
+        return { book, score: -1 };
+      }
+
+      const bookCategory = String(book.category || "").toLowerCase();
+      const bookCategories = Array.isArray(book.categories) ? book.categories.map(c => c.toLowerCase()) : [];
+      const bookTitle = String(book.title || "").toLowerCase();
+      const bookAuthor = String(book.author || "").toLowerCase();
+
+      // Interests (+10)
+      for (const interest of userInterests) {
+        const iLower = interest.toLowerCase();
+        if (bookCategory.includes(iLower) || bookCategories.includes(iLower)) {
+          score += 10;
+        }
+      }
+
+      // Search History (+5)
+      for (const query of recentSearches) {
+        const qLower = query.toLowerCase();
+        if (bookTitle.includes(qLower) || bookCategory.includes(qLower) || bookCategories.includes(qLower) || bookAuthor.includes(qLower)) {
+          score += 5;
+        }
+      }
+
+      // University (+3 for educational items)
+      if (userUniversity) {
+        if (bookCategory.includes("education") || bookCategories.includes("education") || bookCategory.includes("science")) {
+          score += 3;
+        }
+      }
+
+      // Slightly favor newer (+1) or nearer (+2) items
+      if (book.distance && book.distance <= 10) score += 2;
+      const daysOld = (Date.now() - new Date(book.createdAt).getTime()) / (1000 * 60 * 60 * 24);
+      if (daysOld < 7) score += 1;
+
+      return { book, score };
+    });
+
+    return scored
+      .filter(item => item.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map(item => item.book)
+      .slice(0, 8); // Top 8 recommended
+
+  }, [availableBooks, userInterests, recentSearches, userUniversity, profile.id, profile.userId, profile.phone]);
+
   const softcopies = useMemo(() => availableBooks.filter((book) => book.isSoftcopy).slice(0, 6), [availableBooks]);
 
   const topSellers = useMemo(() => {
@@ -91,7 +199,20 @@ export default function HomeScreen() {
   }, [availableBooks]);
 
   function handleSearch() {
-    if (searchText.trim()) router.push({ pathname: "/browse", params: { q: searchText.trim() } });
+    if (searchText.trim()) {
+      // Save recent search
+      try {
+        AsyncStorage.getItem("mk_recent_searches").then(storedStr => {
+          let recent = storedStr ? JSON.parse(storedStr) : [];
+          recent = [searchText.trim(), ...recent.filter((q: string) => q.toLowerCase() !== searchText.trim().toLowerCase())].slice(0, 5);
+          AsyncStorage.setItem("mk_recent_searches", JSON.stringify(recent)).then(() => {
+            setRecentSearches(recent); // Update local state for recommendations
+          });
+        });
+      } catch {}
+
+      router.push({ pathname: "/browse", params: { q: searchText.trim() } });
+    }
   }
 
   function handleNearMe() {
@@ -191,6 +312,36 @@ export default function HomeScreen() {
           )}
         </LinearGradient>
 
+        {showProfilePrompt && (
+          <View style={{ paddingHorizontal: 16, marginTop: 20 }}>
+            <Pressable
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                backgroundColor: ((colors as any).warning || "#F59E0B") + "1A",
+                borderWidth: 1.5,
+                borderColor: (colors as any).warning || "#F59E0B",
+                borderRadius: 14,
+                padding: 14,
+              }}
+              onPress={handleGoToProfile}
+            >
+              <Ionicons name="alert-circle" size={24} color={(colors as any).warning || "#F59E0B"} />
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={{ fontSize: 13, fontFamily: "Poppins_700Bold", color: colors.textPrimary }}>
+                  Complete your profile update
+                </Text>
+                <Text style={{ fontSize: 11, fontFamily: "Poppins_400Regular", color: colors.textSecondary, marginTop: 2 }}>
+                  Add interests, university, and location to get better book recommendations.
+                </Text>
+              </View>
+              <Pressable onPress={handleDismissProfilePrompt} style={{ padding: 4, marginLeft: 5 }}>
+                <Ionicons name="close" size={20} color={colors.textTertiary} />
+              </Pressable>
+            </Pressable>
+          </View>
+        )}
+
         {/* Categories Grid (Upgraded) */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -211,6 +362,25 @@ export default function HomeScreen() {
           </View>
         </View>
 
+        {/* Recommended For You */}
+        {recommendedBooks.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>✨ {t("Recommended For You")}</Text>
+              <Pressable onPress={() => router.push("/browse")}>
+                <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+              </Pressable>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
+              {recommendedBooks.map((item, idx) => (
+                <View key={item.id || `rec-${idx}-${item.title || "book"}`} style={styles.horizontalRailItem}>
+                  <BookCard book={item} colors={colors} />
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
         {/* Near You Section */}
         {nearYou.length > 0 && (
           <View style={styles.section}>
@@ -220,19 +390,13 @@ export default function HomeScreen() {
                 <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
               </Pressable>
             </View>
-            <FlatList
-              horizontal
-              data={nearYou}
-              keyExtractor={(item, idx) => item.id || `near-${idx}-${item.title || "book"}`}
-              renderItem={({ item }) => <View style={{ marginLeft: 16 }}><BookCard book={item} colors={colors} /></View>}
-              showsHorizontalScrollIndicator={false}
-              snapToInterval={172}
-              decelerationRate="fast"
-              initialNumToRender={5}
-              maxToRenderPerBatch={5}
-              windowSize={5}
-              removeClippedSubviews={Platform.OS === "android"}
-            />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
+              {nearYou.map((item, idx) => (
+                <View key={item.id || `near-${idx}-${item.title || "book"}`} style={styles.horizontalRailItem}>
+                  <BookCard book={item} colors={colors} />
+                </View>
+              ))}
+            </ScrollView>
           </View>
         )}
 
@@ -245,17 +409,13 @@ export default function HomeScreen() {
             </Pressable>
           </View>
           {softcopies.length > 0 ? (
-            <FlatList
-              horizontal
-              data={softcopies}
-              keyExtractor={(item, idx) => item.id || `soft-${idx}-${item.title || "book"}`}
-              renderItem={({ item }) => <View style={{ marginLeft: 16 }}><BookCard book={item} colors={colors} /></View>}
-              showsHorizontalScrollIndicator={false}
-              initialNumToRender={5}
-              maxToRenderPerBatch={5}
-              windowSize={5}
-              removeClippedSubviews={Platform.OS === "android"}
-            />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
+              {softcopies.map((item, idx) => (
+                <View key={item.id || `soft-${idx}-${item.title || "book"}`} style={styles.horizontalRailItem}>
+                  <BookCard book={item} colors={colors} />
+                </View>
+              ))}
+            </ScrollView>
           ) : (
             <View style={{ paddingHorizontal: 16 }}>
               <Pressable
@@ -429,6 +589,8 @@ const styles = StyleSheet.create({
   offerBadgeText: { color: "#fff", fontSize: 9, fontFamily: "Poppins_700Bold" },
   offerItemTitle: { fontSize: 12, fontFamily: "Poppins_700Bold", marginBottom: 3 },
   offerItemSub: { fontSize: 11, fontFamily: "Poppins_400Regular", lineHeight: 15 },
+  horizontalRail: { paddingHorizontal: 16 },
+  horizontalRailItem: { marginRight: 16 },
   bannerSection: { paddingHorizontal: 16, marginTop: 30 },
   banner: { borderRadius: 24, padding: 24, flexDirection: "row", alignItems: "center", overflow: "hidden" },
   bannerTag: { fontSize: 10, fontFamily: "Poppins_700Bold", color: "rgba(255,255,255,0.7)", letterSpacing: 1.5, marginBottom: 6 },

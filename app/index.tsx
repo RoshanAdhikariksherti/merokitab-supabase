@@ -12,7 +12,6 @@ export default function Index() {
     access_token?: string | string[];
     error?: string | string[];
     error_description?: string | string[];
-    state?: string | string[];
   }>();
 
   const code = firstParam(params.code);
@@ -20,15 +19,13 @@ export default function Index() {
   const accessToken = firstParam(params.access_token);
   const error = firstParam(params.error);
   const errorDescription = firstParam(params.error_description);
-  const state = firstParam(params.state);
 
   const hasOauthParams = Boolean(
     code ||
     idToken ||
     accessToken ||
     error ||
-    errorDescription ||
-    state,
+    errorDescription,
   );
 
   if (hasOauthParams) {
@@ -42,7 +39,6 @@ export default function Index() {
             access_token: accessToken,
             error,
             error_description: errorDescription,
-            state,
           },
         }}
       />

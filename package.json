@@ -9,12 +9,10 @@
     "server:dev": "cross-env DOTENV_CONFIG_PATH=.env.development NODE_ENV=development tsx server/index.ts",
     "expo:start:static:build": "npx expo start --no-dev --minify --localhost",
     "expo:static:build": "node scripts/build.js",
- 
     "server:build": "esbuild server/index.ts --platform=node --packages=external --bundle --format=esm --outdir=server_dist",
     "server:prod": "cross-env DOTENV_CONFIG_PATH=.env.production NODE_ENV=production node server_dist/index.js",
     "start": "npm run server:prod",
     "server:prod:local": "cross-env DOTENV_CONFIG_PATH=.env.production.local NODE_ENV=production node server_dist/index.js",
-
     "test": "tsx --test tests/**/*.test.ts",
     "ci:check": "npm run lint && npx tsc --noEmit && npm run test && npm run server:build",
     "lint": "npx expo lint",
@@ -56,7 +54,7 @@
     "express-rate-limit": "^7.1.5",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.3",
-    "multer": "^2.0.2",
+    "multer": "^2.1.1",
     "nodemailer": "^8.0.1",
     "pdf-lib": "^1.17.1",
     "pg": "^8.16.3",
@@ -70,7 +68,6 @@
     "react-native-safe-area-context": "~5.6.0",
     "react-native-screens": "~4.16.0",
     "react-native-web": "^0.21.0",
-    "react-native-worklets": "^0.5.1",
     "sharp": "^0.34.5",
     "socket.io": "^4.8.3",
     "socket.io-client": "^4.8.3",
@@ -80,7 +77,6 @@
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
-    "@expo/ngrok": "^4.1.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.6",
@@ -101,6 +97,7 @@
     "typescript": "~5.9.2"
   },
   "overrides": {
+    "tar": "7.5.10",
     "pdf-lib": {
       "tslib": "^2.8.1"
     }

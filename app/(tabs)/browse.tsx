@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams } from "expo-router";
 import * as Haptics from "expo-haptics";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useBooksState, useSessionState } from "@/context/AppContext";
 import { BookCard } from "@/components/BookCard";
 import type { BookCategory, BookCondition } from "@/context/AppContext";
@@ -159,6 +160,15 @@ export default function BrowseScreen() {
     if (!search.trim()) return;
     setIsAiSearching(true);
     if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+    // Save recent search
+    try {
+      const storedStr = await AsyncStorage.getItem("mk_recent_searches");
+      let recent = storedStr ? JSON.parse(storedStr) : [];
+      recent = [search.trim(), ...recent.filter((q: string) => q.toLowerCase() !== search.trim().toLowerCase())].slice(0, 5);
+      await AsyncStorage.setItem("mk_recent_searches", JSON.stringify(recent));
+    } catch {}
+
     const result = await aiSearch(search);
     if (typeof result === "string") {
       setSearch(result);

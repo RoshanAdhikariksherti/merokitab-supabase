@@ -12,6 +12,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useBooksState, useCartState, useChatsState, useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { BookCard } from "@/components/BookCard";
+import { optimizeImageForUpload } from "@/lib/media-optimizer";
 import {
   isPremiumFeatureActive,
   unlockPremiumFeature,
@@ -97,7 +98,20 @@ export default function ProfileScreen() {
       quality: 0.7,
     });
     if (!result.canceled) {
-      setDraft(d => ({ ...d, imageUri: result.assets[0].uri }));
+      const asset = result.assets[0];
+      const optimizedImage = await optimizeImageForUpload({
+        uri: asset.uri,
+        originalSize: asset.fileSize,
+        maxWidth: 400,
+        maxHeight: 400,
+        compress: 0.6,
+        name: asset.fileName || `avatar-${Date.now()}.jpg`,
+      });
+      setDraft(d => ({ ...d, imageUri: optimizedImage.uri }));
+      showToast(
+        `Profile image optimized: ${(optimizedImage.originalSize / 1024).toFixed(0)}KB -> ${(optimizedImage.compressedSize / 1024).toFixed(0)}KB`,
+        "success",
+      );
     }
   }
 

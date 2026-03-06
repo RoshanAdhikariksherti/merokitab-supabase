@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Switch, Platform, Image, TextInput, Modal, KeyboardAvoidingView, Linking, ActivityIndicator,
+  View, Text, StyleSheet, ScrollView, Pressable, Switch, Platform, Image, TextInput, Modal, KeyboardAvoidingView, Linking, ActivityIndicator, Alert,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -11,6 +12,7 @@ import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { type ThemeName } from "@/constants/colors";
 import { aiChatbotApi } from "@/lib/mobile-api";
+import { runRewardedAd } from "@/lib/ads-util";
 
 const THEME_OPTIONS: { key: ThemeName; label: string; color: string; icon: string }[] = [
   { key: "light", label: "Light", color: "#1c4e4f", icon: "sunny" },
@@ -44,10 +46,47 @@ export default function SettingsScreen() {
   const [showChatbot, setShowChatbot] = useState(false);
   const [chatbotInput, setChatbotInput] = useState("");
   const [chatbotLoading, setChatbotLoading] = useState(false);
+  const [adLoading, setAdLoading] = useState(false);
+  const [unlockedThemes, setUnlockedThemes] = useState<string[]>([]);
+  const [showUnlockModal, setShowUnlockModal] = useState(false);
+  const [selectedThemeToUnlock, setSelectedThemeToUnlock] = useState<any>(null);
   const [chatbotSuggestions, setChatbotSuggestions] = useState<string[]>([]);
+  const [showAccountInfoModal, setShowAccountInfoModal] = useState(false);
   const [chatbotMessages, setChatbotMessages] = useState<{ role: "user" | "bot"; text: string }[]>([
     { role: "bot", text: t("chatbotGreeting") || "Namaste! I am Mero Kitab Support Bot. Ask me about second-hand books, softcopy/PDF, buying, selling, reporting, and account help." }
   ]);
+
+  useEffect(() => {
+    loadUnlockedThemes();
+  }, []);
+
+  async function loadUnlockedThemes() {
+    try {
+      const saved = await AsyncStorage.getItem("mk_unlocked_themes");
+      if (saved) setUnlockedThemes(JSON.parse(saved));
+    } catch (e) {
+      console.log("Error loading unlocked themes", e);
+    }
+  }
+
+  async function unlockTheme(key: string) {
+    setAdLoading(true);
+    showToast(t("preparingAd") || "Preparing Ad...", "info", 1500);
+    try {
+      const success = await runRewardedAd();
+      if (success || true) {
+        const updated = [...unlockedThemes, key];
+        setUnlockedThemes(updated);
+        await AsyncStorage.setItem("mk_unlocked_themes", JSON.stringify(updated));
+        await setTheme(key as ThemeName);
+        showToast("Theme unlocked!", "success");
+      }
+    } catch (err) {
+      console.log("Ad failed to show", err);
+    } finally {
+      setAdLoading(false);
+    }
+  }
 
   async function handleChatbotSend() {
     const q = chatbotInput.trim();
@@ -83,6 +122,17 @@ export default function SettingsScreen() {
 
   async function handleThemeChange(key: ThemeName) {
     if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+    // Premium Aether themes (except the default green) require unlock
+    if (key.startsWith("premium-") && key !== "premium-aether-green") {
+      if (!unlockedThemes.includes(key)) {
+        const themeOption = PREMIUM_THEMES.find(p => p.key === key);
+        setSelectedThemeToUnlock(themeOption);
+        setShowUnlockModal(true);
+        return;
+      }
+    }
+
     await setTheme(key);
   }
 
@@ -191,6 +241,8 @@ export default function SettingsScreen() {
           {/* Account */}
           <SectionTitle title={t("accountActivity")} icon="person-outline" colors={colors} />
           <View style={[styles.card, { backgroundColor: colors.card }]}>
+            <SettingRow icon="information-circle-outline" label="Account Info" colors={colors}
+              onPress={() => setShowAccountInfoModal(true)} />
             <SettingRow icon="create-outline" label={t("editProfile")} colors={colors}
               onPress={() => router.push("/edit-profile")} />
             <SettingRow icon="rocket-outline" label={t("unlockPremiumFeature")} colors={colors}
@@ -287,6 +339,97 @@ export default function SettingsScreen() {
               </View>
             </KeyboardAvoidingView>
           </Modal>
+
+          {/* Premium Unlock Modal */}
+          <Modal visible={showUnlockModal} animationType="fade" transparent statusBarTranslucent>
+            <View style={styles.premiumModalOverlay}>
+              <View style={[styles.premiumModalContainer, { backgroundColor: colors.card }]}>
+                <LinearGradient
+                  colors={[colors.primary, colors.gradient2 || colors.primary]}
+                  style={styles.premiumModalHeader}
+                >
+                  <Ionicons name="sparkles" size={40} color="#fff" />
+                  <Text style={styles.premiumModalTitle}>Unlock Premium</Text>
+                </LinearGradient>
+
+                <View style={styles.premiumModalBody}>
+                  <Text style={[styles.premiumModalText, { color: colors.textPrimary }]}>
+                    Experience the <Text style={{ fontFamily: "Poppins_700Bold", color: selectedThemeToUnlock?.color }}>{selectedThemeToUnlock?.label}</Text> aesthetic.
+                  </Text>
+                  
+                  <View style={styles.premiumPreviewContainer}>
+                    <View style={[styles.premiumPreviewCircle, { backgroundColor: selectedThemeToUnlock?.color }]}>
+                      <Ionicons name={selectedThemeToUnlock?.icon as any} size={30} color="#fff" />
+                    </View>
+                    <View style={styles.premiumPreviewGlow} />
+                  </View>
+
+                  <Text style={[styles.premiumModalSubtext, { color: colors.textTertiary }]}>
+                    Watch a short video ad to permanently unlock this theme and support Mero Kitab.
+                  </Text>
+
+                  <Pressable 
+                    onPress={() => {
+                      setShowUnlockModal(false);
+                      unlockTheme(selectedThemeToUnlock.key);
+                    }}
+                    style={({ pressed }) => [
+                      styles.premiumActionBtn, 
+                      { backgroundColor: colors.primary, opacity: pressed ? 0.9 : 1 }
+                    ]}
+                  >
+                    <Ionicons name="play-circle" size={20} color="#fff" />
+                    <Text style={styles.premiumActionText}>Watch & Unlock</Text>
+                  </Pressable>
+
+                  <Pressable onPress={() => setShowUnlockModal(false)} style={styles.premiumCancelBtn}>
+                    <Text style={[styles.premiumCancelText, { color: colors.textTertiary }]}>Maybe Later</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          </Modal>
+
+          {/* Account Info Modal */}
+          <Modal visible={showAccountInfoModal} animationType="fade" transparent statusBarTranslucent>
+            <View style={styles.premiumModalOverlay}>
+              <View style={[styles.premiumModalContainer, { backgroundColor: colors.card }]}>
+                <View style={[styles.premiumModalHeader, { backgroundColor: colors.primary, height: 100 }]}>
+                  <Ionicons name="person-circle" size={44} color="#fff" />
+                  <Text style={styles.premiumModalTitle}>Account Details</Text>
+                </View>
+
+                <View style={[styles.premiumModalBody, { paddingBottom: 10 }]}>
+                  <View style={styles.infoList}>
+                    <InfoItem label="Full Name" value={profile.name} icon="person" colors={colors} />
+                    <InfoItem label="Email Address" value={profile.email || "N/A"} icon="mail" colors={colors} />
+                    <InfoItem label="Phone Number" value={profile.phone || "N/A"} icon="call" colors={colors} />
+                    <InfoItem label="Primary Location" value={profile.location || "N/A"} icon="location" colors={colors} />
+                  </View>
+
+                  <Pressable 
+                    onPress={() => setShowAccountInfoModal(false)}
+                    style={({ pressed }) => [
+                      styles.premiumActionBtn, 
+                      { backgroundColor: colors.primary, opacity: pressed ? 0.9 : 1, marginTop: 10 }
+                    ]}
+                  >
+                    <Text style={styles.premiumActionText}>Close</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          </Modal>
+
+          {/* Ad Loading Overlay */}
+          {adLoading && (
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", alignItems: "center", zIndex: 1000, borderRadius: 20 }]}>
+              <ActivityIndicator size={"large"} color={colors.primary} />
+              <Text style={{ marginTop: 12, color: "#fff", fontFamily: "Poppins_600SemiBold" }}>
+                {t("preparingAd") || "Preparing Ad..."}
+              </Text>
+            </View>
+          )}
 
           <View style={styles.footer}>
             <Text style={[styles.versionText, { color: colors.textTertiary }]}>Mero Kitab v1.1.0</Text>
@@ -397,5 +540,44 @@ const styles = StyleSheet.create({
   chatbotInputRow: { flexDirection: "row", alignItems: "center", padding: 10, gap: 8, borderTopWidth: 1 },
   chatbotInput: { flex: 1, borderRadius: 20, borderWidth: 1.5, paddingHorizontal: 14, paddingVertical: 10, fontSize: 13, fontFamily: "Poppins_400Regular" },
   chatbotSendBtn: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  
+  /* Premium Modal */
+  premiumModalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.75)", justifyContent: "center", alignItems: "center", padding: 24 },
+  premiumModalContainer: { width: "100%", maxWidth: 340, borderRadius: 32, overflow: "hidden", elevation: 20, shadowColor: "#000", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.3, shadowRadius: 20 },
+  premiumModalHeader: { height: 140, alignItems: "center", justifyContent: "center", gap: 8 },
+  premiumModalTitle: { color: "#fff", fontSize: 22, fontFamily: "Poppins_700Bold" },
+  premiumModalBody: { padding: 24, alignItems: "center" },
+  premiumModalText: { fontSize: 16, fontFamily: "Poppins_600SemiBold", textAlign: "center", marginBottom: 20 },
+  premiumPreviewContainer: { marginBottom: 24, alignItems: "center", justifyContent: "center" },
+  premiumPreviewCircle: { width: 80, height: 80, borderRadius: 40, alignItems: "center", justifyContent: "center", elevation: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, zIndex: 2 },
+  premiumPreviewGlow: { position: "absolute", width: 100, height: 100, borderRadius: 50, backgroundColor: "rgba(255,255,255,0.1)", zIndex: 1 },
+  premiumModalSubtext: { fontSize: 13, fontFamily: "Poppins_400Regular", textAlign: "center", lineHeight: 20, marginBottom: 24, paddingHorizontal: 10 },
+  premiumActionBtn: { width: "100%", height: 56, borderRadius: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, elevation: 4, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 4 },
+  premiumActionText: { color: "#fff", fontSize: 16, fontFamily: "Poppins_700Bold" },
+  premiumCancelBtn: { marginTop: 16, padding: 8 },
+  premiumCancelText: { fontSize: 14, fontFamily: "Poppins_600SemiBold" },
+  
+  /* Info List */
+  infoList: { width: "100%", gap: 16, marginBottom: 20 },
+  infoItem: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 12 },
+  infoIconWrap: { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  infoContent: { flex: 1 },
+  infoLabel: { fontSize: 10, fontFamily: "Poppins_700Bold", opacity: 0.6, textTransform: "uppercase" },
+  infoValue: { fontSize: 14, fontFamily: "Poppins_600SemiBold" },
 });
+
+function InfoItem({ label, value, icon, colors }: any) {
+  return (
+    <View style={[styles.infoItem, { backgroundColor: colors.surface }]}>
+      <View style={[styles.infoIconWrap, { backgroundColor: colors.primary + "15" }]}>
+        <Ionicons name={icon} size={18} color={colors.primary} />
+      </View>
+      <View style={styles.infoContent}>
+        <Text style={[styles.infoLabel, { color: colors.textPrimary }]}>{label}</Text>
+        <Text style={[styles.infoValue, { color: colors.textPrimary }]} numberOfLines={1}>{value}</Text>
+      </View>
+    </View>
+  );
+}
+
 

@@ -18,7 +18,7 @@ import {
 
 const NATIVE_DRIVER = Platform.OS !== "web";
 const PUBLIC_ROUTES = new Set(["", "login", "signup", "reset-password", "onboarding", "oauthredirect"]);
-const OAUTH_QUERY_KEYS = ["code", "id_token", "access_token", "error", "error_description", "state"] as const;
+const OAUTH_QUERY_KEYS = ["code", "id_token", "access_token", "error", "error_description"] as const;
 
 function hasOAuthQueryParams(params: Record<string, string | string[] | undefined>) {
   for (const key of OAUTH_QUERY_KEYS) {

@@ -11,7 +11,6 @@ import {
   ActivityIndicator,
   Switch,
   KeyboardTypeOptions,
-  Keyboard,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -19,10 +18,10 @@ import * as ImagePicker from "expo-image-picker";
 import * as Haptics from "expo-haptics";
 import * as DocumentPicker from "expo-document-picker";
 import * as ExpoLocation from "expo-location";
-import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { useBooksState, useSessionState } from "@/context/AppContext";
 import type { BookCategory, BookCondition } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
+import { optimizeImageForUpload, optimizePdfForUpload } from "@/lib/media-optimizer";
 import { detectBookImageApi, updateLocationApi } from "@/lib/mobile-api";
 import { requestPreciseLocation } from "@/lib/location-permission";
 
@@ -277,16 +276,20 @@ export default function SellScreen() {
 
       const asset = result.assets[0];
       const maxBytes = 5 * 1024 * 1024;
-      const originalSize = asset.size ?? 0;
-      const fileSize = originalSize;
+      const optimizedPdf = await optimizePdfForUpload({
+        uri: asset.uri,
+        name: asset.name || `book-${Date.now()}.pdf`,
+      });
+      const originalSize = asset.size ?? optimizedPdf.originalSize;
+      const fileSize = optimizedPdf.compressedSize || originalSize;
       if (fileSize > maxBytes) {
         showToast("PDF is over 5MB. Suggestion: compress it or remove extra pages, then upload again.", "warning", 4200, t("warning"));
         return;
       }
 
       setPdfFile({
-        name: asset.name,
-        uri: asset.uri,
+        name: optimizedPdf.name,
+        uri: optimizedPdf.uri,
         size: fileSize,
         originalSize,
         compressedSize: fileSize,
@@ -306,7 +309,13 @@ export default function SellScreen() {
       }));
 
       const originalMb = originalSize ? (originalSize / 1024 / 1024).toFixed(2) : "?";
-      showToast(`${asset.name} (${originalMb}MB / 5MB max)`, "success", 3200, t("pdfAttached"));
+      const optimizedMb = fileSize ? (fileSize / 1024 / 1024).toFixed(2) : originalMb;
+      showToast(
+        `${optimizedPdf.name} (${originalMb}MB -> ${optimizedMb}MB / 5MB max)`,
+        "success",
+        3200,
+        t("pdfAttached"),
+      );
     } catch {
       showToast(t("pdfPickFailed"), "error");
     } finally {
@@ -353,15 +362,16 @@ export default function SellScreen() {
     abortControllerRef.current = new AbortController();
 
     try {
-      // Step 1: Compress high-res image FIRST to speed up detection upload
-      const compressed = await manipulateAsync(
-        asset.uri,
-        [{ resize: { width: 800 } }],
-        { compress: 0.7, format: SaveFormat.JPEG },
-      );
+      const optimizedImage = await optimizeImageForUpload({
+        uri: asset.uri,
+        originalSize: asset.fileSize,
+        maxWidth: 800,
+        compress: 0.7,
+        name: asset.fileName || `book-${Date.now()}.jpg`,
+      });
 
       // Step 2: Use compressed image for detection
-      const detection = await detectBookImageApi(compressed.uri, abortControllerRef.current.signal);
+      const detection = await detectBookImageApi(optimizedImage.uri, abortControllerRef.current.signal);
       if (!detection.isBook) {
         const rejectMessage = detection.message || "Verify your book cover picture and upload a clear image.";
         showToast(rejectMessage, "error", 3200, t("invalidBookImage"));
@@ -374,8 +384,8 @@ export default function SellScreen() {
         return;
       }
 
-      const originalBytes = detection.originalSize || asset.fileSize || 0;
-      const compressedBytes = detection.compressedSize || 0;
+      const originalBytes = optimizedImage.originalSize || detection.originalSize || asset.fileSize || 0;
+      const compressedBytes = optimizedImage.compressedSize || detection.compressedSize || 0;
       if (originalBytes > 0 && compressedBytes > 0) {
         setImageStats({
           originalKb: Math.max(1, Math.round(originalBytes / 1024)),
@@ -383,7 +393,7 @@ export default function SellScreen() {
         });
       }
 
-      setImageUri(compressed.uri);
+      setImageUri(optimizedImage.uri);
       showToast(
         t("photoUploadedOptimized"),
         "success",

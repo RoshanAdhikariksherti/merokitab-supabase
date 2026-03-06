@@ -1,21 +1,20 @@
 import React, { useState, useEffect } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform,
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image,
   Modal, FlatList, ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import * as ImagePicker from "expo-image-picker";
-import * as ImageManipulator from "expo-image-manipulator";
 import * as Haptics from "expo-haptics";
 import * as ExpoLocation from "expo-location";
 import Constants from "expo-constants";
-import { Image } from "react-native";
 import { router } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
+import { optimizeImageForUpload } from "@/lib/media-optimizer";
 import { updateLocationApi } from "@/lib/mobile-api";
 import { requestPreciseLocation } from "@/lib/location-permission";
 
@@ -91,7 +90,7 @@ export default function EditProfileScreen() {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [name, setName] = useState(profile.name || "");
-  const [email, setEmail] = useState(profile.email || "");
+  const [email] = useState(profile.email || "");
   const [phone, setPhone] = useState(profile.phone || "");
   const [address, setAddress] = useState(profile.location || "");
   const [bio, setBio] = useState((profile as any).bio || "");
@@ -120,9 +119,11 @@ export default function EditProfileScreen() {
     });
   }, []);
 
+  const profileImageUri = (profile as any).imageUri || "";
+
   useEffect(() => {
-    if ((profile as any).imageUri && !imageUri) setImageUri((profile as any).imageUri);
-  }, [(profile as any).imageUri]);
+    if (profileImageUri && !imageUri) setImageUri(profileImageUri);
+  }, [profileImageUri, imageUri]);
 
   useEffect(() => {
     const modelName =
@@ -212,11 +213,22 @@ export default function EditProfileScreen() {
     setUploading(true);
     try {
       const orig = res.assets[0];
-      const c = await ImageManipulator.manipulateAsync(orig.uri, [{ resize: { width: 400, height: 400 } }], { compress: 0.6, format: ImageManipulator.SaveFormat.JPEG });
-      setImageUri(c.uri);
-      const blob = await (await fetch(c.uri)).blob();
-      const origKB = orig.fileSize ? Math.round(orig.fileSize / 1024) : "?";
-      showToast(`📸 Photo updated! ${origKB}KB → ${Math.round(blob.size / 1024)}KB`, "success");
+      const optimizedImage = await optimizeImageForUpload({
+        uri: orig.uri,
+        originalSize: orig.fileSize,
+        maxWidth: 400,
+        maxHeight: 400,
+        compress: 0.6,
+        name: orig.fileName || `avatar-${Date.now()}.jpg`,
+      });
+      setImageUri(optimizedImage.uri);
+      const originalKb = optimizedImage.originalSize
+        ? Math.round(optimizedImage.originalSize / 1024)
+        : "?";
+      showToast(
+        `Photo updated! ${originalKb}KB -> ${Math.round(optimizedImage.compressedSize / 1024)}KB`,
+        "success",
+      );
     } catch { showToast("Photo updated!", "success"); }
     finally { setUploading(false); }
   }
