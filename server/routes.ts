@@ -13,6 +13,7 @@ import path from "path";
 import fs from "fs";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
+import { PDFDocument } from "pdf-lib";
 import {
   buildEsewaPaymentForm,
   initiateKhaltiPayment,
@@ -54,8 +55,8 @@ var WS_CHAT_RATE_LIMIT_PER_10S = (() => {
   if (Number.isFinite(configured)) return Math.max(50, configured);
   return 400;
 })();
-var ALLOWED_IMAGE_MIME_TYPES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp"]);
-var ALLOWED_BOOK_MIME_TYPES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+var ALLOWED_IMAGE_MIME_TYPES = /* @__PURE__ */ new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+var ALLOWED_BOOK_MIME_TYPES = /* @__PURE__ */ new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"]);
 var imageUpload = multer({
   storage,
   limits: { fileSize: MAX_IMAGE_UPLOAD_BYTES, files: 1 },
@@ -543,6 +544,32 @@ function detectImageFormat(buffer) {
 }
 function detectPdfFormat(buffer) {
   return buffer.length >= 5 && buffer.subarray(0, 5).toString("utf8") === "%PDF-";
+}
+async function compressPdfBuffer(buffer) {
+  if (!detectPdfFormat(buffer)) {
+    throw new Error("Invalid PDF file signature");
+  }
+  const originalSize = buffer.length;
+  try {
+    const document = await PDFDocument.load(buffer, { ignoreEncryption: false });
+    const optimizedBytes = await document.save({
+      useObjectStreams: true,
+      addDefaultPage: false,
+      updateFieldAppearances: false,
+    });
+    const optimizedBuffer = Buffer.from(optimizedBytes);
+    if (!detectPdfFormat(optimizedBuffer)) {
+      throw new Error("Optimized PDF signature mismatch");
+    }
+    return {
+      buffer: optimizedBuffer,
+      originalSize,
+      compressedSize: optimizedBuffer.length,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "PDF optimization failed";
+    throw new Error(`Invalid or unsupported PDF file: ${message}`);
+  }
 }
 function guessBookTitleFromFilename(originalName) {
   if (!originalName) return "";
@@ -1606,11 +1633,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           if (!pdfFile.mimetype.toLowerCase().includes("pdf") || !detectPdfFormat(pdfFile.buffer)) {
             return res.status(400).json({ error: "Invalid PDF file" });
           }
+          const compressedPdf = await compressPdfBuffer(pdfFile.buffer);
           const pdfFilename = `book-${uuidv4()}-${Date.now()}.pdf`;
           pdfUrl = await saveUploadBuffer({
             subdir: "books",
             filename: pdfFilename,
-            buffer: pdfFile.buffer,
+            buffer: compressedPdf.buffer,
             contentType: "application/pdf"
           });
         }
@@ -1792,11 +1820,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           if (!pdfFile.mimetype.toLowerCase().includes("pdf") || !detectPdfFormat(pdfFile.buffer)) {
             return res.status(400).json({ error: "Invalid PDF file" });
           }
+          const compressedPdf = await compressPdfBuffer(pdfFile.buffer);
           const pdfFilename = `book-${uuidv4()}-${Date.now()}.pdf`;
           pdfUrl = await saveUploadBuffer({
             subdir: "books",
             filename: pdfFilename,
-            buffer: pdfFile.buffer,
+            buffer: compressedPdf.buffer,
             contentType: "application/pdf"
           });
         }

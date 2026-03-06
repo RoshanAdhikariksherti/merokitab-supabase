@@ -47,7 +47,12 @@ export async function clearAuthToken() {
 
 /** Request timeout per URL candidate — keep low for fast failure feedback. */
 const PER_CANDIDATE_TIMEOUT_MS = 8_000;
-const RENDER_COLD_START_TIMEOUT_MS = 30_000;
+const RENDER_COLD_START_TIMEOUT_MS = (() => {
+  const configured = Number(process.env.EXPO_PUBLIC_RENDER_COLD_START_TIMEOUT_MS);
+  if (Number.isFinite(configured) && configured >= 30_000) return configured;
+  // Render cold starts can exceed 30s on free/shared plans.
+  return 60_000;
+})();
 
 function buildUrl(path: string, params?: Record<string, string | number | boolean | undefined>) {
   const baseUrl = getApiUrl().replace(/\/+$/, "");
