@@ -450,6 +450,25 @@ export default function HomeScreen() {
 
         <AdBanner size="banner" />
 
+        {/* Near Me Section (Inserted here) */}
+        {nearYou.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 {t("nearYou")}</Text>
+              <Pressable onPress={() => router.push({ pathname: "/browse", params: { sort: "near" } })}>
+                <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+              </Pressable>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
+              {nearYou.map((item, idx) => (
+                <View key={item.id || `near-mid-${idx}-${item.title || "book"}`} style={styles.horizontalRailItem}>
+                  <BookCard book={item} colors={colors} />
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Offers for You</Text>
@@ -542,18 +561,22 @@ export default function HomeScreen() {
             </Pressable>
           </View>
 
-        {/* New Arrivals List */}
+        {/* New Arrivals List - Converted to Vertical Grid */}
           <FlatList
-            horizontal
             data={newArrivalsScrollable}
             keyExtractor={newArrivalKeyExtractor}
-            renderItem={renderNewArrivalItem}
-            contentContainerStyle={styles.horizontalRail}
-            showsHorizontalScrollIndicator={false}
+            renderItem={({ item }) => (
+              <View style={styles.gridItem}>
+                <BookCard book={item} colors={colors} fullWidth />
+              </View>
+            )}
+            numColumns={2}
+            columnWrapperStyle={styles.columnWrapper}
+            contentContainerStyle={styles.verticalGridContainer}
+            scrollEnabled={false} // Since it's inside a ScrollView
+            showsVerticalScrollIndicator={false}
             removeClippedSubviews={Platform.OS === "android"}
-            initialNumToRender={4}
-            maxToRenderPerBatch={4}
-            windowSize={5}
+            initialNumToRender={6}
           />
         </View>
       </ScrollView>
@@ -627,4 +650,7 @@ const styles = StyleSheet.create({
   bannerSub: { fontSize: 13, fontFamily: "Poppins_400Regular", color: "rgba(255,255,255,0.9)", marginTop: 4, marginBottom: 20 },
   bannerBtn: { backgroundColor: "#fff", paddingHorizontal: 22, paddingVertical: 12, borderRadius: 14, alignSelf: "flex-start" },
   bannerBtnText: { fontSize: 14, fontFamily: "Poppins_700Bold" },
+  gridItem: { flex: 1, padding: 8, maxWidth: "50%" },
+  columnWrapper: { justifyContent: "space-between", paddingHorizontal: 8 },
+  verticalGridContainer: { paddingBottom: 20 },
 });
