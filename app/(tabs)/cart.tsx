@@ -16,6 +16,7 @@ import {
 } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { formatBookPriceLabel, isFreeSoftcopyPrice } from "@/lib/book-price";
+import { AdBanner } from "@/components/AdBanner";
 
 function AnimatedCartItem({ book, bookId, quantity, onRemove, onPress, colors, index }: any) {
   const slideX = useRef(new Animated.Value(60)).current;
@@ -210,6 +211,8 @@ export default function CartScreen() {
           <Ionicons name="alert-circle" size={16} color="#D97706" />
           <Text style={styles.warningText}>{t("verifyBeforePurchase")}</Text>
         </View>
+
+        <AdBanner size="banner" style={{ marginBottom: 16 }} />
 
         <View style={[styles.summaryCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
           <View style={styles.summaryHeader}>

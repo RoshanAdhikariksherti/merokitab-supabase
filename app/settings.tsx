@@ -74,15 +74,23 @@ export default function SettingsScreen() {
     showToast(t("preparingAd") || "Preparing Ad...", "info", 1500);
     try {
       const success = await runRewardedAd();
-      if (success || true) {
+      if (success) {
         const updated = [...unlockedThemes, key];
         setUnlockedThemes(updated);
         await AsyncStorage.setItem("mk_unlocked_themes", JSON.stringify(updated));
         await setTheme(key as ThemeName);
-        showToast("Theme unlocked!", "success");
+        showToast("Theme unlocked and applied!", "success");
+      } else {
+        showAlert({
+          title: "Ad Failed",
+          message: "We couldn't load the reward video. Please check your connection or try again in a few moments.",
+          type: "warning",
+          confirmText: "OK"
+        });
       }
     } catch (err) {
-      console.log("Ad failed to show", err);
+      console.error("Theme unlock error:", err);
+      showToast("Theme unlock failed. Please try again later.", "error");
     } finally {
       setAdLoading(false);
     }

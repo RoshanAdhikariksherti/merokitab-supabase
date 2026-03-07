@@ -22,41 +22,76 @@ export async function runRewardedAd(): Promise<boolean> {
 
     return new Promise<boolean>((resolve) => {
         let rewarded = false;
-        const ad = RewardedAd.createForAdRequest(adUnitId, {
-            requestNonPersonalizedAdsOnly: true,
-        });
+        let isResolved = false;
 
-        const unsubLoaded = ad.addAdEventListener(AdEventType.LOADED, async () => {
-            try {
-                await ad.show();
-            } catch {
+        const timeout = setTimeout(() => {
+            if (!isResolved) {
+                console.warn("Rewarded ad load timed out after 15s");
                 cleanup();
+                isResolved = true;
                 resolve(false);
             }
-        });
+        }, 15000);
 
-        const unsubReward = ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
-            rewarded = true;
-        });
+        try {
+            const ad = RewardedAd.createForAdRequest(adUnitId, {
+                requestNonPersonalizedAdsOnly: true,
+            });
 
-        const unsubClosed = ad.addAdEventListener(AdEventType.CLOSED, () => {
-            cleanup();
-            resolve(rewarded);
-        });
+            function cleanup() {
+                clearTimeout(timeout);
+                try {
+                    unsubLoaded();
+                    unsubReward();
+                    unsubClosed();
+                    unsubError();
+                } catch { }
+            }
 
-        const unsubError = ad.addAdEventListener(AdEventType.ERROR, () => {
-            cleanup();
-            resolve(false);
-        });
+            const unsubLoaded = ad.addAdEventListener(RewardedAdEventType.LOADED, async () => {
+                if (isResolved) return;
+                try {
+                    await ad.show();
+                } catch (e) {
+                    console.error("Failed to show rewarded ad:", e);
+                    cleanup();
+                    if (!isResolved) {
+                        isResolved = true;
+                        resolve(false);
+                    }
+                }
+            });
 
-        function cleanup() {
-            unsubLoaded();
-            unsubReward();
-            unsubClosed();
-            unsubError();
+            const unsubReward = ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
+                rewarded = true;
+            });
+
+            const unsubClosed = ad.addAdEventListener(AdEventType.CLOSED, () => {
+                cleanup();
+                if (!isResolved) {
+                    isResolved = true;
+                    resolve(rewarded);
+                }
+            });
+
+            const unsubError = ad.addAdEventListener(AdEventType.ERROR, (error: any) => {
+                console.warn("RewardedAd error event:", error);
+                cleanup();
+                if (!isResolved) {
+                    isResolved = true;
+                    resolve(false);
+                }
+            });
+
+            ad.load();
+        } catch (error) {
+            console.error("RewardedAd initialization error:", error);
+            clearTimeout(timeout);
+            if (!isResolved) {
+                isResolved = true;
+                resolve(false);
+            }
         }
-
-        ad.load();
     });
 }
 

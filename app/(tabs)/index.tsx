@@ -533,15 +533,16 @@ export default function HomeScreen() {
           </LinearGradient>
         </View>
 
-        {/* New Arrivals List */}
-        <View style={styles.section}>
+        <AdBanner size="banner" style={styles.newArrivalsAd} />
+        <View style={[styles.section, { marginTop: 16 }]}>
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>🆕 {t("newArrivals")}</Text>
             <Pressable onPress={() => router.push("/browse")}>
               <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
             </Pressable>
           </View>
-          <AdBanner size="banner" style={styles.newArrivalsAd} />
+
+        {/* New Arrivals List */}
           <FlatList
             horizontal
             data={newArrivalsScrollable}
@@ -618,7 +619,7 @@ const styles = StyleSheet.create({
   offerItemSub: { fontSize: 11, fontFamily: "Poppins_400Regular", lineHeight: 15 },
   horizontalRail: { paddingHorizontal: 16 },
   horizontalRailItem: { marginRight: 16 },
-  newArrivalsAd: { marginBottom: 6 },
+  newArrivalsAd: { marginTop: 28, marginBottom: 10 },
   bannerSection: { paddingHorizontal: 16, marginTop: 30 },
   banner: { borderRadius: 24, padding: 24, flexDirection: "row", alignItems: "center", overflow: "hidden" },
   bannerTag: { fontSize: 10, fontFamily: "Poppins_700Bold", color: "rgba(255,255,255,0.7)", letterSpacing: 1.5, marginBottom: 6 },
