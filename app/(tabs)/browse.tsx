@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
   View, Text, StyleSheet, ScrollView, TextInput, Pressable, FlatList, Platform, useWindowDimensions, ActivityIndicator,
 } from "react-native";
@@ -9,6 +9,7 @@ import * as Haptics from "expo-haptics";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useBooksState, useSessionState } from "@/context/AppContext";
 import { BookCard } from "@/components/BookCard";
+import { AdBanner } from "@/components/AdBanner";
 import type { BookCategory, BookCondition } from "@/context/AppContext";
 
 const CATEGORIES: BookCategory[] = ["Fiction", "Science", "Education", "Technology", "Literature", "Children", "History", "Self-Help", "Softcopy"];
@@ -82,9 +83,10 @@ export default function BrowseScreen() {
   const gap = 12;
   const padding = 16;
   const cardWidth = (width - (padding * 2) - (gap * (numColumns - 1))) / numColumns;
+  const availableBooks = useMemo(() => books.filter((b) => !b.isSold), [books]);
 
   const filtered = useMemo(() => {
-    let result = books.filter(b => !b.isSold);
+    let result = availableBooks;
     const qLower = deferredSearch.trim().toLowerCase();
 
     const inferredCategory =
@@ -154,7 +156,48 @@ export default function BrowseScreen() {
     }
     
     return result;
-  }, [books, deferredSearch, selectedCategory, selectedCondition, isSoftcopy, sortBy, profile.id, profile.userId, profile.phone]);
+  }, [availableBooks, deferredSearch, selectedCategory, selectedCondition, isSoftcopy, sortBy, profile.id, profile.userId, profile.phone]);
+
+  const clearAllFilters = useCallback(() => {
+    setSearch("");
+    setSelectedCategory(null);
+    setSelectedCondition(null);
+    setIsSoftcopy(false);
+    setShowFilters(false);
+  }, []);
+
+  const renderBookItem = useCallback(
+    ({ item }: { item: (typeof filtered)[number] }) => (
+      <View style={{ width: cardWidth, marginBottom: gap }}>
+        <BookCard book={item} fullWidth colors={colors} />
+      </View>
+    ),
+    [cardWidth, gap, colors],
+  );
+
+  const renderEmptyState = useCallback(
+    () => (
+      <View style={styles.empty}>
+        <Ionicons name="book-outline" size={60} color={colors.border} />
+        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>{t("noBooksFound")}</Text>
+        <Pressable style={[styles.clearBtn, { borderColor: colors.primary }]} onPress={clearAllFilters}>
+          <Text style={{ color: colors.primary, fontFamily: "Poppins_700Bold" }}>{t("clearFilters")}</Text>
+        </Pressable>
+      </View>
+    ),
+    [clearAllFilters, colors.border, colors.primary, colors.textSecondary, t],
+  );
+
+  const keyExtractor = useCallback((item: (typeof filtered)[number]) => item.id, []);
+
+  const listHeader = useMemo(
+    () => (
+      <View style={styles.listHeader}>
+        <AdBanner size="banner" />
+      </View>
+    ),
+    [],
+  );
 
   async function handleAiSearch() {
     if (!search.trim()) return;
@@ -290,26 +333,21 @@ export default function BrowseScreen() {
 
       <FlatList
         data={filtered}
-        keyExtractor={item => item.id}
+        keyExtractor={keyExtractor}
         numColumns={numColumns}
         key={numColumns}
         contentContainerStyle={[styles.list, { paddingBottom: 110 }]}
         columnWrapperStyle={styles.columnWrapper}
         showsVerticalScrollIndicator={false}
-        renderItem={({ item }) => (
-          <View style={{ width: cardWidth, marginBottom: gap }}>
-            <BookCard book={item} fullWidth colors={colors} />
-          </View>
-        )}
-        ListEmptyComponent={() => (
-          <View style={styles.empty}>
-            <Ionicons name="book-outline" size={60} color={colors.border} />
-            <Text style={[styles.emptyText, { color: colors.textSecondary }]}>{t("noBooksFound")}</Text>
-            <Pressable style={[styles.clearBtn, { borderColor: colors.primary }]} onPress={() => {setSearch(""); setSelectedCategory(null); setSelectedCondition(null); setIsSoftcopy(false);}}>
-              <Text style={{ color: colors.primary, fontFamily: "Poppins_700Bold" }}>{t("clearFilters")}</Text>
-            </Pressable>
-          </View>
-        )}
+        renderItem={renderBookItem}
+        ListEmptyComponent={renderEmptyState}
+        ListHeaderComponent={listHeader}
+        removeClippedSubviews={Platform.OS === "android"}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        updateCellsBatchingPeriod={60}
+        windowSize={9}
+        keyboardShouldPersistTaps="handled"
       />
     </View>
   );
@@ -336,6 +374,7 @@ const styles = StyleSheet.create({
   optChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, borderWidth: 1 },
   optText: { fontSize: 12, fontFamily: "Poppins_600SemiBold" },
   list: { padding: 16 },
+  listHeader: { marginBottom: 8 },
   columnWrapper: { justifyContent: "flex-start", gap: 12 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 100, paddingHorizontal: 40 },
   emptyText: { textAlign: "center", fontSize: 15, fontFamily: "Poppins_400Regular", marginTop: 15, marginBottom: 20 },

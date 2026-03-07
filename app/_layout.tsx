@@ -1,8 +1,8 @@
 import { Stack, router, useGlobalSearchParams, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { reloadAppAsync } from "expo";
-import React, { useEffect, useRef, useState } from "react";
-import { View, StyleSheet, Text, Animated, Platform, Pressable } from "react-native";
+import React, { useEffect, useState } from "react";
+import { View, StyleSheet, Text, Pressable } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { Feather, Ionicons } from "@expo/vector-icons";
@@ -17,7 +17,6 @@ import {
   NotoSansDevanagari_700Bold,
 } from "@expo-google-fonts/noto-sans-devanagari";
 
-const NATIVE_DRIVER = Platform.OS !== "web";
 const PUBLIC_ROUTES = new Set(["", "login", "signup", "reset-password", "onboarding", "oauthredirect"]);
 const OAUTH_QUERY_KEYS = ["code", "id_token", "access_token", "error", "error_description"] as const;
 
@@ -29,8 +28,6 @@ function hasOAuthQueryParams(params: Record<string, string | string[] | undefine
   }
   return false;
 }
-let hasShownInAppSplash = false;
-
 SplashScreen.preventAutoHideAsync();
 
 function FontBootFailure({ error }: { error: Error }) {
@@ -67,138 +64,6 @@ function FontBootFailure({ error }: { error: Error }) {
     </View>
   );
 }
-
-function InAppSplash({ onFinish }: { onFinish: () => void }) {
-  const logoScale = useRef(new Animated.Value(0.9)).current;
-  const contentOpacity = useRef(new Animated.Value(0)).current;
-  const fadeOut = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    const sequence = Animated.sequence([
-      Animated.parallel([
-        Animated.spring(logoScale, {
-          toValue: 1,
-          tension: 90,
-          friction: 9,
-          useNativeDriver: NATIVE_DRIVER,
-        }),
-        Animated.timing(contentOpacity, {
-          toValue: 1,
-          duration: 240,
-          useNativeDriver: NATIVE_DRIVER,
-        }),
-      ]),
-      Animated.delay(350),
-      Animated.sequence([
-        Animated.timing(contentOpacity, {
-          toValue: 0.86,
-          duration: 150,
-          useNativeDriver: NATIVE_DRIVER,
-        }),
-        Animated.timing(contentOpacity, {
-          toValue: 1,
-          duration: 150,
-          useNativeDriver: NATIVE_DRIVER,
-        }),
-      ]),
-      Animated.timing(fadeOut, {
-        toValue: 0,
-        duration: 220,
-        useNativeDriver: NATIVE_DRIVER,
-      }),
-    ]);
-
-    sequence.start(({ finished }) => {
-      if (finished) onFinish();
-    });
-
-    return () => {
-      sequence.stop();
-    };
-  }, [contentOpacity, fadeOut, logoScale, onFinish]);
-
-  return (
-    <Animated.View style={[splashStyles.container, { opacity: fadeOut }]}>
-      <View style={splashStyles.bgLayer1} />
-      <Animated.View style={[splashStyles.center, { opacity: contentOpacity }]}>
-        <Animated.View style={[splashStyles.logoContainer, { transform: [{ scale: logoScale }] }]}>
-          <Ionicons name="book" size={52} color="#10B981" />
-        </Animated.View>
-        <Text style={splashStyles.title}>Mero Kitab</Text>
-        <Text style={splashStyles.subtitle}>Buy & Sell Books</Text>
-      </Animated.View>
-      <Animated.View style={[splashStyles.bottom, { opacity: contentOpacity }]}>
-        <Text style={splashStyles.madeIn}>Made with love in Nepal</Text>
-        <Text style={splashStyles.version}>v1.1.0</Text>
-      </Animated.View>
-    </Animated.View>
-  );
-}
-
-const splashStyles = StyleSheet.create({
-  container: {
-    ...StyleSheet.absoluteFillObject,
-    zIndex: 9999,
-    backgroundColor: "#041D17",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  bgLayer1: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "#041D17",
-  },
-  center: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  logoContainer: {
-    width: 100,
-    height: 100,
-    borderRadius: 24,
-    backgroundColor: "#083B30",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 24,
-    borderWidth: 2,
-    borderColor: "rgba(16, 185, 129, 0.3)",
-    elevation: 10,
-    shadowColor: "#10B981",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-  },
-  title: {
-    fontSize: 30,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    letterSpacing: 0.8,
-    textAlign: "center",
-    marginBottom: 6,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: "#10B981",
-    letterSpacing: 1,
-    textAlign: "center",
-    fontWeight: "600",
-    textTransform: "uppercase",
-    marginBottom: 6,
-  },
-  bottom: {
-    position: "absolute",
-    bottom: 50,
-    alignItems: "center",
-  },
-  madeIn: {
-    fontSize: 13,
-    color: "rgba(255,255,255,0.5)",
-    marginBottom: 4,
-  },
-  version: {
-    fontSize: 11,
-    color: "rgba(255,255,255,0.3)",
-  },
-});
 
 function RootLayoutNav() {
   const { hasSeenOnboarding, isLoggedIn, isLoading, isGoogleAuthInProgress } = useSessionState();
@@ -284,9 +149,6 @@ export default function RootLayout() {
     NotoSansDevanagari_700Bold,
   });
 
-  const shouldUseInAppSplash = Platform.OS !== "web" && !__DEV__;
-  const [showSplash, setShowSplash] = useState(() => shouldUseInAppSplash && !hasShownInAppSplash);
-
   useEffect(() => {
     void initializeAds();
   }, []);
@@ -307,14 +169,6 @@ export default function RootLayout() {
                 <RootLayoutNav />
               </MUIProvider>
             </KeyboardProvider>
-            {showSplash && (
-              <InAppSplash
-                onFinish={() => {
-                  hasShownInAppSplash = true;
-                  setShowSplash(false);
-                }}
-              />
-            )}
           </GestureHandlerRootView>
         ) : (
           <View style={styles.bootPlaceholder} />

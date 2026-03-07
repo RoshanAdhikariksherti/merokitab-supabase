@@ -498,26 +498,34 @@ async function compressAndSaveImage(buffer, subdir, filename) {
   const jpegQuality = highResolution ? 62 : 68;
   const jpegBuffer = await prepared.clone().jpeg({ quality: jpegQuality, mozjpeg: true, progressive: true }).toBuffer();
   const webpBuffer = await prepared.clone().webp({ quality: Math.max(58, jpegQuality - 3), effort: 6, smartSubsample: true }).toBuffer();
-  const useWebp = webpBuffer.length < jpegBuffer.length * 0.98;
-  const chosenBuffer = useWebp ? webpBuffer : jpegBuffer;
-  const chosenExt = useWebp ? "webp" : "jpg";
+  const candidates = [
+    { buffer, ext: format2.ext, contentType: format2.mime },
+    { buffer: jpegBuffer, ext: "jpg", contentType: "image/jpeg" },
+    { buffer: webpBuffer, ext: "webp", contentType: "image/webp" },
+  ];
+  let chosen = candidates[0];
+  for (const candidate of candidates.slice(1)) {
+    if (candidate.buffer.length < chosen.buffer.length) {
+      chosen = candidate;
+    }
+  }
   const baseFilename = filename.replace(/\.[a-z0-9]+$/i, "");
-  const finalFilename = `${baseFilename}.${chosenExt}`;
+  const finalFilename = `${baseFilename}.${chosen.ext}`;
   const storagePath = `${subdir}/${finalFilename}`;
   const cloudUrl = await uploadBuffer({
     blobPath: storagePath,
-    buffer: chosenBuffer,
-    contentType: chosenExt === "webp" ? "image/webp" : "image/jpeg"
+    buffer: chosen.buffer,
+    contentType: chosen.contentType
   });
   if (!cloudUrl) {
     const outputPath = path.join(UPLOAD_DIR, subdir, finalFilename);
-    await fs.promises.writeFile(outputPath, chosenBuffer);
+    await fs.promises.writeFile(outputPath, chosen.buffer);
   }
   return {
     path: cloudUrl || `/uploads/${subdir}/${finalFilename}`,
     originalSize,
-    compressedSize: chosenBuffer.length,
-    format: chosenExt
+    compressedSize: chosen.buffer.length,
+    format: chosen.ext
   };
 }
 async function saveUploadBuffer(options) {
@@ -561,10 +569,12 @@ async function compressPdfBuffer(buffer) {
     if (!detectPdfFormat(optimizedBuffer)) {
       throw new Error("Optimized PDF signature mismatch");
     }
+    const useOptimized = originalSize <= 0 || optimizedBuffer.length <= originalSize;
+    const chosenBuffer = useOptimized ? optimizedBuffer : buffer;
     return {
-      buffer: optimizedBuffer,
+      buffer: chosenBuffer,
       originalSize,
-      compressedSize: optimizedBuffer.length,
+      compressedSize: chosenBuffer.length,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "PDF optimization failed";
@@ -2685,9 +2695,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const filename = `chat-${req.params.id}-${Date.now()}-${uuidv4()}.${formatInfo.ext}`;
     const saved = await compressAndSaveImage(req.file.buffer, "chats", filename);
     const clientOriginalSize = Math.max(0, Math.floor(toNumber(req.body?.originalSize, 0)));
-    const clientCompressedSize = Math.max(0, Math.floor(toNumber(req.body?.compressedSize, 0)));
-    const originalSize = clientOriginalSize > 0 ? clientOriginalSize : saved.originalSize;
-    const compressedSize = clientCompressedSize > 0 ? clientCompressedSize : saved.compressedSize;
+    const originalSize = clientOriginalSize > 0 ? Math.max(clientOriginalSize, saved.originalSize) : saved.originalSize;
+    const compressedSize = saved.compressedSize;
     const msgId = uuidv4();
     await db.prepare(
       "INSERT INTO messages (id, chat_id, sender_id, content, message_type, original_size, compressed_size, reply_to_message_id, reply_preview) VALUES (?, ?, ?, ?, 'image', ?, ?, '', '')"

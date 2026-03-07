@@ -7,7 +7,6 @@ import {
     Pressable,
     Modal,
     ActivityIndicator,
-    Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
@@ -15,9 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useSessionState } from "@/context/AppContext";
 import { AdBanner } from "@/components/AdBanner";
-import { WebAdSense } from "@/components/WebAdSense";
 import { useMUI } from "@/components/MaterialUI";
-import { ADSENSE_SLOT_FEATURES, hasAdSenseConfig } from "@/lib/ad-config";
 import {
     getPremiumUnlocks,
     PREMIUM_FEATURE_DURATIONS_MS,
@@ -178,22 +175,6 @@ export default function FeaturesScreen() {
         if (adLoadingFeature) return;
         setAdLoadingFeature(feature);
         try {
-            if (Platform.OS === "web") {
-                if (!hasAdSenseConfig(ADSENSE_SLOT_FEATURES)) {
-                    showAlert({
-                        title: "AdSense Not Configured",
-                        message: "Set EXPO_PUBLIC_ADSENSE_CLIENT and EXPO_PUBLIC_ADSENSE_SLOT_FEATURES to use web ads.",
-                        type: "warning",
-                        confirmText: "OK",
-                    });
-                    return;
-                }
-                setAdLoadingText("Displaying AdSense placement...");
-                await new Promise((resolve) => setTimeout(resolve, 1800));
-                await applyFeatureActivation(feature);
-                return;
-            }
-
             setAdLoadingText("Loading rewarded ad...");
             const earned = await runRewardedAd();
             if (!earned) {
@@ -269,17 +250,6 @@ export default function FeaturesScreen() {
                         {t("featureDescription")}
                     </Text>
                     <AdBanner size="medium" />
-                    {Platform.OS === "web" && ADSENSE_SLOT_FEATURES ? (
-                        <View style={[styles.webAdWrap, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                            <WebAdSense
-                                slot={ADSENSE_SLOT_FEATURES}
-                                containerStyle={{ width: "100%" }}
-                                adStyle={{ minHeight: 250 }}
-                                format="auto"
-                                responsive
-                            />
-                        </View>
-                    ) : null}
 
                     <View style={styles.grid}>
                         {FEATURE_MODULES.map((feature) => {
@@ -370,7 +340,6 @@ const styles = StyleSheet.create({
     content: { padding: 14 },
     sectionTitle: { fontSize: 16, fontFamily: "Poppins_700Bold" },
     sectionSub: { fontSize: 12, fontFamily: "Poppins_400Regular", marginTop: 2, marginBottom: 12 },
-    webAdWrap: { borderWidth: 1, borderRadius: 12, marginHorizontal: 16, marginBottom: 12, paddingVertical: 8, paddingHorizontal: 8 },
     grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 10 },
     card: {
         width: "48.5%",

@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image,
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image, FlatList,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -173,6 +173,7 @@ export default function HomeScreen() {
   }, [availableBooks, userInterests, recentSearches, userUniversity, profile.id, profile.userId, profile.phone]);
 
   const softcopies = useMemo(() => availableBooks.filter((book) => book.isSoftcopy).slice(0, 6), [availableBooks]);
+  const newArrivalsScrollable = useMemo(() => newArrivals.slice(0, 10), [newArrivals]);
 
   const topSellers = useMemo(() => {
     const map: Record<string, { name: string; location: string; count: number; phone: string; sellerKey: string; avatar?: string }> = {};
@@ -249,9 +250,27 @@ export default function HomeScreen() {
     };
   }, [searchText, aiSearch]);
 
+  const newArrivalKeyExtractor = useCallback(
+    (book: Book, idx: number) => book.id || `new-${idx}-${book.title || "book"}`,
+    [],
+  );
+
+  const renderNewArrivalItem = useCallback(
+    ({ item }: { item: Book }) => (
+      <View style={styles.horizontalRailItem}>
+        <BookCard book={item} colors={colors} />
+      </View>
+    ),
+    [colors],
+  );
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: 110 }}
+        showsVerticalScrollIndicator={false}
+        removeClippedSubviews={Platform.OS === "android"}
+      >
         {/* Premium Header */}
         <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={[styles.header, { paddingTop: topInset + 12 }]}>
           <View style={styles.headerTop}>
@@ -522,11 +541,19 @@ export default function HomeScreen() {
               <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
             </Pressable>
           </View>
-          <View style={{ paddingHorizontal: 16 }}>
-            {newArrivals.slice(0, 6).map((book, idx) => (
-              <BookCard key={book.id || `new-${idx}-${book.title || "book"}`} book={book} horizontal colors={colors} />
-            ))}
-          </View>
+          <AdBanner size="banner" style={styles.newArrivalsAd} />
+          <FlatList
+            horizontal
+            data={newArrivalsScrollable}
+            keyExtractor={newArrivalKeyExtractor}
+            renderItem={renderNewArrivalItem}
+            contentContainerStyle={styles.horizontalRail}
+            showsHorizontalScrollIndicator={false}
+            removeClippedSubviews={Platform.OS === "android"}
+            initialNumToRender={4}
+            maxToRenderPerBatch={4}
+            windowSize={5}
+          />
         </View>
       </ScrollView>
     </View>
@@ -591,6 +618,7 @@ const styles = StyleSheet.create({
   offerItemSub: { fontSize: 11, fontFamily: "Poppins_400Regular", lineHeight: 15 },
   horizontalRail: { paddingHorizontal: 16 },
   horizontalRailItem: { marginRight: 16 },
+  newArrivalsAd: { marginBottom: 6 },
   bannerSection: { paddingHorizontal: 16, marginTop: 30 },
   banner: { borderRadius: 24, padding: 24, flexDirection: "row", alignItems: "center", overflow: "hidden" },
   bannerTag: { fontSize: 10, fontFamily: "Poppins_700Bold", color: "rgba(255,255,255,0.7)", letterSpacing: 1.5, marginBottom: 6 },

@@ -1,9 +1,9 @@
 import React, { useMemo, useState, useRef, useEffect } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Platform, Modal, Animated, ActivityIndicator,
+  View, Text, StyleSheet, ScrollView, Pressable, Modal, Animated, ActivityIndicator,
 } from "react-native";
 
-const NATIVE_DRIVER = Platform.OS !== "web";
+const NATIVE_DRIVER = true;
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -19,7 +19,7 @@ export default function TransactionHistoryScreen() {
   const { orders } = useCartState();
   const { colors, profile } = useSessionState();
   const { showToast } = useMUI();
-  const topInset = Platform.OS === "web" ? 67 : insets.top;
+  const topInset = insets.top;
   const [statementVisible, setStatementVisible] = useState(false);
   const [statementAction, setStatementAction] = useState<"print" | "download" | null>(null);
   const statementScale = useRef(new Animated.Value(0.9)).current;
@@ -136,19 +136,7 @@ export default function TransactionHistoryScreen() {
     setStatementAction("print");
     try {
       const html = buildStatementHtml();
-      if (Platform.OS === "web") {
-        const printWindow = window.open("", "_blank", "noopener,noreferrer");
-        if (!printWindow) {
-          showToast("Browser blocked print popup. Please allow popups.", "warning");
-          return;
-        }
-        printWindow.document.write(html);
-        printWindow.document.close();
-        printWindow.focus();
-        setTimeout(() => printWindow.print(), 300);
-      } else {
-        await Print.printAsync({ html });
-      }
+      await Print.printAsync({ html });
       showToast("Print dialog opened.", "success", 2200, "Ready to Print");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to open print dialog.";
@@ -163,31 +151,17 @@ export default function TransactionHistoryScreen() {
     try {
       const html = buildStatementHtml();
       const filename = `transaction-statement-${new Date().toISOString().slice(0, 10)}`;
-
-      if (Platform.OS === "web") {
-        const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-        const href = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
-        anchor.href = href;
-        anchor.download = `${filename}.html`;
-        document.body.appendChild(anchor);
-        anchor.click();
-        document.body.removeChild(anchor);
-        URL.revokeObjectURL(href);
-        showToast("Statement downloaded.", "success", 2200, "Download Complete");
+      const file = await Print.printToFileAsync({ html });
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(file.uri, {
+          mimeType: "application/pdf",
+          UTI: "com.adobe.pdf",
+          dialogTitle: `Save or share ${filename}.pdf`,
+        });
+        showToast("PDF generated. Choose Save to download.", "success", 2500, "PDF Ready");
       } else {
-        const file = await Print.printToFileAsync({ html });
-        const canShare = await Sharing.isAvailableAsync();
-        if (canShare) {
-          await Sharing.shareAsync(file.uri, {
-            mimeType: "application/pdf",
-            UTI: "com.adobe.pdf",
-            dialogTitle: "Save or share transaction statement",
-          });
-          showToast("PDF generated. Choose Save to download.", "success", 2500, "PDF Ready");
-        } else {
-          showToast(`PDF saved at: ${file.uri}`, "success", 3800, "PDF Ready");
-        }
+        showToast(`PDF saved at: ${file.uri}`, "success", 3800, "PDF Ready");
       }
       closeStatement();
     } catch (error) {

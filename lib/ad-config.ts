@@ -20,10 +20,6 @@ const ADMOB_REWARDED_IOS = process.env.EXPO_PUBLIC_ADMOB_REWARDED_IOS?.trim();
 const ADMOB_INTERSTITIAL_ANDROID = process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ANDROID?.trim();
 const ADMOB_INTERSTITIAL_IOS = process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_IOS?.trim();
 
-export const ADSENSE_CLIENT = process.env.EXPO_PUBLIC_ADSENSE_CLIENT?.trim() || "";
-export const ADSENSE_SLOT_BANNER = process.env.EXPO_PUBLIC_ADSENSE_SLOT_BANNER?.trim() || "";
-export const ADSENSE_SLOT_FEATURES = process.env.EXPO_PUBLIC_ADSENSE_SLOT_FEATURES?.trim() || "";
-
 export function getAdMobBannerUnitId() {
   if (Platform.OS === "android") return ADMOB_BANNER_ANDROID || TEST_ADMOB.banner;
   if (Platform.OS === "ios") return ADMOB_BANNER_IOS || TEST_ADMOB.banner;
@@ -41,8 +37,3 @@ export function getAdMobInterstitialUnitId() {
   if (Platform.OS === "ios") return ADMOB_INTERSTITIAL_IOS || TEST_ADMOB.interstitial;
   return "";
 }
-
-export function hasAdSenseConfig(slot?: string) {
-  return Boolean(ADSENSE_CLIENT && (slot || ADSENSE_SLOT_BANNER || ADSENSE_SLOT_FEATURES));
-}
-

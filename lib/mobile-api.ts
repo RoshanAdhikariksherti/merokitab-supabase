@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getApiUrlCandidates, markApiBaseUrlHealthy, getApiUrl } from "@/lib/query-client";
+import { optimizeImageForUpload, optimizePdfForUpload } from "@/lib/media-optimizer";
 
 export const AUTH_TOKEN_KEY = "mk_token";
 let secureStoreWarningShown = false;
@@ -390,10 +391,18 @@ export async function updateProfileApi(payload: Record<string, unknown>) {
 }
 
 export async function uploadAvatarApi(imageUri: string) {
-  const fd = new FormData();
-  fd.append("avatar", {
+  const preparedImage = await prepareCompressedImageUpload({
     uri: imageUri,
     name: `avatar-${Date.now()}.jpg`,
+    maxWidth: 400,
+    maxHeight: 400,
+    compress: 0.6,
+  });
+
+  const fd = new FormData();
+  fd.append("avatar", {
+    uri: preparedImage.uri,
+    name: preparedImage.name,
     type: "image/jpeg",
   } as unknown as Blob);
 
@@ -465,17 +474,27 @@ export async function createBookApi(payload: {
   fd.append("pickup_location", payload.pickup_location || "");
 
   if (payload.imageUri) {
-    fd.append("image", {
+    const preparedImage = await prepareCompressedImageUpload({
       uri: payload.imageUri,
       name: `book-${Date.now()}.jpg`,
+      maxWidth: 800,
+      compress: 0.7,
+    });
+    fd.append("image", {
+      uri: preparedImage.uri,
+      name: preparedImage.name,
       type: "image/jpeg",
     } as unknown as Blob);
   }
 
   if (payload.pdfUri) {
-    fd.append("pdf", {
+    const preparedPdf = await prepareCompressedPdfUpload({
       uri: payload.pdfUri,
       name: `book-${Date.now()}.pdf`,
+    });
+    fd.append("pdf", {
+      uri: preparedPdf.uri,
+      name: preparedPdf.name,
       type: "application/pdf",
     } as unknown as Blob);
   }
@@ -490,10 +509,17 @@ export async function createBookApi(payload: {
 }
 
 export async function detectBookImageApi(imageUri: string, signal?: AbortSignal) {
-  const fd = new FormData();
-  fd.append("image", {
+  const preparedImage = await prepareCompressedImageUpload({
     uri: imageUri,
     name: `detect-${Date.now()}.jpg`,
+    maxWidth: 800,
+    compress: 0.7,
+  });
+
+  const fd = new FormData();
+  fd.append("image", {
+    uri: preparedImage.uri,
+    name: preparedImage.name,
     type: "image/jpeg",
   } as unknown as Blob);
 
@@ -530,6 +556,81 @@ function isLocalAssetUri(uri: string) {
   return /^(file|content|ph|assets-library):/i.test(uri.trim());
 }
 
+function normalizePositiveSize(...values: Array<number | undefined>) {
+  for (const value of values) {
+    if (!Number.isFinite(value)) continue;
+    const numeric = Number(value);
+    if (numeric > 0) return Math.floor(numeric);
+  }
+  return undefined;
+}
+
+type PrepareImageUploadOptions = {
+  uri: string;
+  name: string;
+  originalSize?: number;
+  maxWidth?: number;
+  maxHeight?: number;
+  compress?: number;
+};
+
+async function prepareCompressedImageUpload(options: PrepareImageUploadOptions) {
+  const uri = options.uri.trim();
+  if (!uri) {
+    throw new Error("Image URI is required.");
+  }
+  if (!isLocalAssetUri(uri)) {
+    return {
+      uri,
+      name: options.name,
+      originalSize: normalizePositiveSize(options.originalSize),
+      compressedSize: undefined as number | undefined,
+    };
+  }
+
+  const optimizedImage = await optimizeImageForUpload({
+    uri,
+    originalSize: options.originalSize,
+    maxWidth: options.maxWidth,
+    maxHeight: options.maxHeight,
+    compress: options.compress,
+    name: options.name,
+  });
+
+  return {
+    uri: optimizedImage.uri,
+    name: optimizedImage.name || options.name,
+    originalSize: normalizePositiveSize(optimizedImage.originalSize, options.originalSize),
+    compressedSize: normalizePositiveSize(optimizedImage.compressedSize),
+  };
+}
+
+type PreparePdfUploadOptions = {
+  uri: string;
+  name: string;
+};
+
+async function prepareCompressedPdfUpload(options: PreparePdfUploadOptions) {
+  const uri = options.uri.trim();
+  if (!uri) {
+    throw new Error("PDF URI is required.");
+  }
+  if (!isLocalAssetUri(uri)) {
+    return { uri, name: options.name };
+  }
+
+  const optimizedPdf = await optimizePdfForUpload({
+    uri,
+    name: options.name,
+    strict: true,
+  });
+
+  return {
+    uri: optimizedPdf.uri,
+    name: optimizedPdf.name || options.name,
+  };
+}
+
 export async function updateBookApi(bookId: string, payload: UpdateBookPayload) {
   const imageUri = (payload.imageUri || "").trim();
   const pdfUri = (payload.pdfUri || "").trim();
@@ -547,17 +648,27 @@ export async function updateBookApi(bookId: string, payload: UpdateBookPayload) 
     if (payload.status !== undefined) fd.append("status", payload.status);
 
     if (imageUri && isLocalAssetUri(imageUri)) {
-      fd.append("image", {
+      const preparedImage = await prepareCompressedImageUpload({
         uri: imageUri,
         name: `book-update-${Date.now()}.jpg`,
+        maxWidth: 800,
+        compress: 0.7,
+      });
+      fd.append("image", {
+        uri: preparedImage.uri,
+        name: preparedImage.name,
         type: "image/jpeg",
       } as unknown as Blob);
     }
 
     if (pdfUri && isLocalAssetUri(pdfUri)) {
-      fd.append("pdf", {
+      const preparedPdf = await prepareCompressedPdfUpload({
         uri: pdfUri,
         name: `book-update-${Date.now()}.pdf`,
+      });
+      fd.append("pdf", {
+        uri: preparedPdf.uri,
+        name: preparedPdf.name,
         type: "application/pdf",
       } as unknown as Blob);
     }
@@ -828,22 +939,45 @@ export async function sendChatImageApi(
   chatId: string,
   payload: { uri: string; name?: string; type?: string; file?: unknown; originalSize?: number; compressedSize?: number },
 ) {
+  const cleanUri = (payload.uri || "").trim();
+  const hasLocalUri = cleanUri.length > 0 && isLocalAssetUri(cleanUri);
+  const preparedImage = hasLocalUri
+    ? await prepareCompressedImageUpload({
+      uri: cleanUri,
+      name: payload.name || `chat-${Date.now()}.jpg`,
+      originalSize: payload.originalSize,
+      maxWidth: 1600,
+      compress: 0.68,
+    })
+    : null;
+
   const fd = new FormData();
-  if (payload.file) {
+  if (preparedImage) {
+    fd.append("image", {
+      uri: preparedImage.uri,
+      name: preparedImage.name || payload.name || `chat-${Date.now()}.jpg`,
+      type: payload.type || "image/jpeg",
+    } as any);
+  } else if (payload.file) {
     fd.append("image", payload.file as any);
   } else {
     fd.append("image", {
-      uri: payload.uri,
+      uri: cleanUri,
       name: payload.name || `chat-${Date.now()}.jpg`,
       type: payload.type || "image/jpeg",
     } as any);
   }
-  if (payload.originalSize && payload.originalSize > 0) {
-    fd.append("originalSize", String(payload.originalSize));
+
+  const originalSize = normalizePositiveSize(payload.originalSize, preparedImage?.originalSize);
+  const compressedSize = normalizePositiveSize(preparedImage?.compressedSize, payload.compressedSize);
+
+  if (originalSize) {
+    fd.append("originalSize", String(originalSize));
   }
-  if (payload.compressedSize && payload.compressedSize > 0) {
-    fd.append("compressedSize", String(payload.compressedSize));
+  if (compressedSize) {
+    fd.append("compressedSize", String(compressedSize));
   }
+
   return apiRequest<{
     id: string;
     imageUrl: string;

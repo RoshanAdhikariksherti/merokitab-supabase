@@ -1,5 +1,4 @@
 import { Platform } from "react-native";
-import * as FileSystem from "expo-file-system";
 import * as LegacyFileSystem from "expo-file-system/legacy";
 import * as ImageManipulator from "expo-image-manipulator";
 import { PDFDocument } from "pdf-lib";
@@ -16,6 +15,7 @@ type OptimizeImageOptions = {
 type OptimizePdfOptions = {
   uri: string;
   name?: string;
+  strict?: boolean;
 };
 
 export type OptimizedUpload = {
@@ -32,22 +32,42 @@ function sanitizeBaseName(name: string, fallback: string) {
   return normalized || fallback;
 }
 
+function normalizePositiveSize(value?: number) {
+  if (!Number.isFinite(value)) return 0;
+  const numeric = Number(value);
+  return numeric > 0 ? Math.floor(numeric) : 0;
+}
+
 export async function getFileSizeBytes(uri: string) {
+  const cleanUri = uri.trim();
+  if (!cleanUri) return 0;
+
   try {
-    const info = await FileSystem.getInfoAsync(uri);
+    const info = await LegacyFileSystem.getInfoAsync(cleanUri);
     if (!info.exists) return 0;
     const size = (info as { size?: number }).size;
-    return typeof size === "number" ? size : 0;
+    const normalized = normalizePositiveSize(size);
+    if (normalized > 0) return normalized;
+  } catch {
+  }
+
+  try {
+    const response = await fetch(cleanUri);
+    if (!response.ok) return 0;
+    const blob = await response.blob();
+    return normalizePositiveSize(blob.size);
   } catch {
     return 0;
   }
 }
 
 export async function optimizeImageForUpload(options: OptimizeImageOptions): Promise<OptimizedUpload> {
-  const originalSize = options.originalSize || await getFileSizeBytes(options.uri);
+  const sourceUri = options.uri.trim();
+  const originalSize = normalizePositiveSize(options.originalSize) || await getFileSizeBytes(sourceUri);
   const fallbackBase = `image-${Date.now()}`;
   const name = `${sanitizeBaseName(options.name || "", fallbackBase)}.jpg`;
   const actions: ImageManipulator.Action[] = [];
+  const targetCompress = Math.max(0.35, Math.min(0.95, options.compress ?? 0.7));
 
   if (options.maxWidth || options.maxHeight) {
     actions.push({
@@ -58,21 +78,50 @@ export async function optimizeImageForUpload(options: OptimizeImageOptions): Pro
     });
   }
 
-  const optimized = await ImageManipulator.manipulateAsync(
-    options.uri,
+  const primary = await ImageManipulator.manipulateAsync(
+    sourceUri,
     actions,
     {
-      compress: options.compress ?? 0.7,
+      compress: targetCompress,
       format: ImageManipulator.SaveFormat.JPEG,
     },
   );
+  let bestUri = primary.uri || sourceUri;
+  let bestSize = await getFileSizeBytes(bestUri);
 
-  const compressedSize = await getFileSizeBytes(optimized.uri);
+  // If first pass did not reduce size, try one stronger pass before fallback.
+  if (originalSize > 0 && (bestSize <= 0 || bestSize >= originalSize)) {
+    const strongerCompress = Math.max(0.35, targetCompress - 0.15);
+    if (strongerCompress < targetCompress) {
+      const stronger = await ImageManipulator.manipulateAsync(
+        sourceUri,
+        actions,
+        {
+          compress: strongerCompress,
+          format: ImageManipulator.SaveFormat.JPEG,
+        },
+      );
+      const strongerUri = stronger.uri || sourceUri;
+      const strongerSize = await getFileSizeBytes(strongerUri);
+      if (strongerSize > 0 && (bestSize <= 0 || strongerSize < bestSize)) {
+        bestUri = strongerUri;
+        bestSize = strongerSize;
+      }
+    }
+  }
+
+  if (originalSize > 0 && bestSize > originalSize) {
+    bestUri = sourceUri;
+    bestSize = originalSize;
+  }
+
+  const finalOriginalSize = originalSize > 0 ? originalSize : bestSize;
+  const finalCompressedSize = bestSize > 0 ? bestSize : finalOriginalSize;
 
   return {
-    uri: optimized.uri || options.uri,
-    originalSize,
-    compressedSize: compressedSize || originalSize,
+    uri: bestUri || sourceUri,
+    originalSize: finalOriginalSize,
+    compressedSize: finalCompressedSize,
     name,
   };
 }
@@ -83,6 +132,9 @@ export async function optimizePdfForUpload(options: OptimizePdfOptions): Promise
   const originalSize = await getFileSizeBytes(options.uri);
 
   if (Platform.OS === "web" || !LegacyFileSystem.cacheDirectory) {
+    if (options.strict) {
+      throw new Error("PDF optimization is unavailable on this platform.");
+    }
     return {
       uri: options.uri,
       originalSize,
@@ -109,15 +161,23 @@ export async function optimizePdfForUpload(options: OptimizePdfOptions): Promise
     });
 
     const optimizedSize = await getFileSizeBytes(optimizedUri);
-    if (optimizedSize > 0 && (originalSize === 0 || optimizedSize < originalSize)) {
+    if (optimizedSize > 0) {
+      const useOptimized = originalSize <= 0 || optimizedSize <= originalSize;
       return {
-        uri: optimizedUri,
-        originalSize,
-        compressedSize: optimizedSize,
+        uri: useOptimized ? optimizedUri : options.uri,
+        originalSize: originalSize || optimizedSize,
+        compressedSize: useOptimized ? optimizedSize : originalSize || optimizedSize,
         name,
       };
     }
-  } catch {
+    if (options.strict) {
+      throw new Error("Unable to generate optimized PDF.");
+    }
+  } catch (error) {
+    if (options.strict) {
+      const message = error instanceof Error ? error.message : "PDF optimization failed";
+      throw new Error(message);
+    }
   }
 
   return {

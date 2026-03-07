@@ -1,5 +1,5 @@
 import React from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useSessionState } from "@/context/AppContext";
 import { getAdMobBannerUnitId } from "@/lib/ad-config";
 
