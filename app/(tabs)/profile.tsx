@@ -13,6 +13,7 @@ import { useBooksState, useCartState, useChatsState, useSessionState } from "@/c
 import { useMUI } from "@/components/MaterialUI";
 import { BookCard } from "@/components/BookCard";
 import { optimizeImageForUpload } from "@/lib/media-optimizer";
+import { runRewardedAd } from "@/lib/ads-util";
 import {
   isPremiumFeatureActive,
   unlockPremiumFeature,
@@ -126,18 +127,22 @@ export default function ProfileScreen() {
       return;
     }
 
-    showAlert({
-      title: "Watch Ad to Unlock Editing",
-      message: "Watch one video ad to unlock Edit Listing for 24 hours.",
-      type: "info",
-      confirmText: "Watch Ad",
-      cancelText: "Cancel",
-      onConfirm: async () => {
-        await unlockPremiumFeature("edit_media_unlock", EDIT_UNLOCK_DURATION_MS);
-        showToast("Editing unlocked for 24 hours.", "success");
-        router.push({ pathname: "/book/[id]", params: { id, edit: "1" } });
-      },
-    });
+    const result = await runRewardedAd();
+    if (result === true) {
+      await unlockPremiumFeature("edit_media_unlock", EDIT_UNLOCK_DURATION_MS);
+      showToast("Editing unlocked for 24 hours.", "success");
+      router.push({ pathname: "/book/[id]", params: { id, edit: "1" } });
+      return;
+    }
+    if (result === "SDK_MISSING") {
+      showToast("Rewarded ads are unavailable in this build.", "warning");
+      return;
+    }
+    if (result === "TIMEOUT") {
+      showToast("Ad loading timed out. Please try again.", "warning");
+      return;
+    }
+    showToast("Ad reward was not completed.", "warning");
   }
 
   function handleOpenOrder(order: any) {

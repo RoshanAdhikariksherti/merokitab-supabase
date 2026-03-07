@@ -102,20 +102,29 @@ export default function HomeScreen() {
         .slice(0, 10),
     [availableBooks],
   );
-  const nearYou = useMemo(
-    () =>
-      [...availableBooks]
-        .filter(
-          (b) =>
-            (b.distance || 999) <= 20 &&
-            b.sellerPhone !== profile.id &&
-            b.sellerPhone !== profile.userId &&
-            b.sellerPhone !== profile.phone,
-        )
-        .sort((a, b) => (a.distance || 999) - (b.distance || 999))
-        .slice(0, 8),
-    [availableBooks, profile.id, profile.userId, profile.phone],
-  );
+  const nearYou = useMemo(() => {
+    const selfIds = new Set(
+      [profile.id, profile.userId, profile.phone]
+        .map((v) => String(v || "").trim())
+        .filter(Boolean),
+    );
+
+    return [...availableBooks]
+      .filter((b) => {
+        const sellerId = String(b.sellerPhone || "").trim();
+        return !selfIds.has(sellerId);
+      })
+      .sort((a, b) => {
+        const da = Number(a.distance);
+        const db = Number(b.distance);
+        const hasA = Number.isFinite(da) && da >= 0;
+        const hasB = Number.isFinite(db) && db >= 0;
+        if (hasA && hasB) return da - db;
+        if (hasA) return -1;
+        if (hasB) return 1;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
+  }, [availableBooks, profile.id, profile.userId, profile.phone]);
   
   const recommendedBooks = useMemo(() => {
     if (userInterests.length === 0 && recentSearches.length === 0 && !userUniversity) return [];
@@ -174,14 +183,25 @@ export default function HomeScreen() {
 
   const softcopies = useMemo(() => availableBooks.filter((book) => book.isSoftcopy).slice(0, 6), [availableBooks]);
   const newArrivalsScrollable = useMemo(() => newArrivals.slice(0, 6), [newArrivals]);
-  const nearYouScrollable = useMemo(() => nearYou.slice(0, 6), [nearYou]);
+  const nearYouScrollable = useMemo(() => nearYou, [nearYou]);
 
-  const topSellers = useMemo(() => {
-    const map: Record<string, { name: string; location: string; count: number; phone: string; sellerKey: string; avatar?: string }> = {};
+  const nearMeSellers = useMemo(() => {
+    const selfIds = new Set(
+      [profile.id, profile.userId, profile.phone]
+        .map((v) => String(v || "").trim())
+        .filter(Boolean),
+    );
+
+    const map: Record<string, { name: string; location: string; count: number; phone: string; sellerKey: string; avatar?: string; minDistance: number }> = {};
     availableBooks.forEach((b, idx) => {
       const sellerPhone = String(b.sellerPhone || "").trim();
+      if (selfIds.has(sellerPhone)) return;
+
       const sellerName = String(b.sellerName || "Seller").trim();
       const mapKey = sellerPhone || `${sellerName.toLowerCase()}-${idx}`;
+      const distance = Number(b.distance);
+      const normalizedDistance = Number.isFinite(distance) && distance >= 0 ? distance : 999;
+
       if (!map[mapKey]) {
         map[mapKey] = {
           name: sellerName || "Seller",
@@ -190,15 +210,24 @@ export default function HomeScreen() {
           phone: sellerPhone,
           sellerKey: mapKey,
           avatar: String(b.sellerAvatar || "").trim() || undefined,
+          minDistance: normalizedDistance,
         };
       }
+
       map[mapKey].count++;
+      if (normalizedDistance < map[mapKey].minDistance) map[mapKey].minDistance = normalizedDistance;
       if (!map[mapKey].avatar && b.sellerAvatar) {
         map[mapKey].avatar = String(b.sellerAvatar);
       }
     });
-    return Object.values(map).sort((a, b) => b.count - a.count).slice(0, 6);
-  }, [availableBooks]);
+
+    return Object.values(map)
+      .sort((a, b) => {
+        if (a.minDistance !== b.minDistance) return a.minDistance - b.minDistance;
+        return b.count - a.count;
+      })
+      .slice(0, 6);
+  }, [availableBooks, profile.id, profile.userId, profile.phone]);
 
   function handleSearch() {
     if (searchText.trim()) {
@@ -382,25 +411,6 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* Near You Section */}
-        {nearYou.length > 0 && (
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 {t("nearYou")}</Text>
-              <Pressable onPress={() => router.push({ pathname: "/browse", params: { sort: "near" } })}>
-                <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
-              </Pressable>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
-              {nearYou.map((item, idx) => (
-                <View key={item.id || `near-${idx}-${item.title || "book"}`} style={styles.horizontalRailItem}>
-                  <BookCard book={item} colors={colors} />
-                </View>
-              ))}
-            </ScrollView>
-          </View>
-        )}
-
         {/* Recommended For You */}
         {recommendedBooks.length > 0 && (
           <View style={styles.section}>
@@ -475,17 +485,17 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* Top Sellers */}
-        {topSellers.length > 0 && (
+        {/* Near Me Sellers */}
+        {nearMeSellers.length > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>🏆 {t("topSellers")}</Text>
-              <Pressable onPress={() => router.push("/browse")}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 Near Me Sellers</Text>
+              <Pressable onPress={() => router.push({ pathname: "/browse", params: { sort: "near" } })}>
                 <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
               </Pressable>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16 }}>
-              {topSellers.map((seller, idx) => (
+              {nearMeSellers.map((seller, idx) => (
                 <Pressable
                   key={seller.sellerKey || `seller-${idx}`}
                   style={[styles.sellerCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}

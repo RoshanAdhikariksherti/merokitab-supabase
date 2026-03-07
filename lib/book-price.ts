@@ -5,6 +5,6 @@ export function isFreeSoftcopyPrice(price: number, isSoftcopy?: boolean): boolea
 }
 
 export function formatBookPriceLabel(price: number, isSoftcopy?: boolean): string {
-  if (isFreeSoftcopyPrice(price, isSoftcopy)) return "Free";
+  if (isFreeSoftcopyPrice(price, isSoftcopy)) return "Unlock for Free";
   return `Rs. ${price}`;
 }

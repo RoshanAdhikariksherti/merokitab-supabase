@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Switch, Platform, Image, TextInput, Modal, KeyboardAvoidingView, Linking, ActivityIndicator, Alert,
+  View, Text, StyleSheet, ScrollView, Pressable, Switch, Platform, Image, TextInput, Modal, KeyboardAvoidingView, Linking, ActivityIndicator,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -48,8 +48,6 @@ export default function SettingsScreen() {
   const [chatbotLoading, setChatbotLoading] = useState(false);
   const [adLoading, setAdLoading] = useState(false);
   const [unlockedThemes, setUnlockedThemes] = useState<string[]>([]);
-  const [showUnlockModal, setShowUnlockModal] = useState(false);
-  const [selectedThemeToUnlock, setSelectedThemeToUnlock] = useState<any>(null);
   const [chatbotSuggestions, setChatbotSuggestions] = useState<string[]>([]);
   const [showAccountInfoModal, setShowAccountInfoModal] = useState(false);
   const [chatbotMessages, setChatbotMessages] = useState<{ role: "user" | "bot"; text: string }[]>([
@@ -148,9 +146,7 @@ export default function SettingsScreen() {
     // All premium Aether themes require rewarded-ad unlock.
     if (key.startsWith("premium-")) {
       if (!unlockedThemes.includes(key)) {
-        const themeOption = PREMIUM_THEMES.find(p => p.key === key);
-        setSelectedThemeToUnlock(themeOption);
-        setShowUnlockModal(true);
+        await unlockTheme(key);
         return;
       }
     }
@@ -267,14 +263,14 @@ export default function SettingsScreen() {
               onPress={() => setShowAccountInfoModal(true)} />
             <SettingRow icon="create-outline" label={t("editProfile")} colors={colors}
               onPress={() => router.push("/edit-profile")} />
-            <SettingRow icon="rocket-outline" label={t("unlockPremiumFeature")} colors={colors}
+            <SettingRow icon="disc-outline" label={t("unlockPremiumFeature")} colors={colors}
               onPress={() => router.push("/features" as any)} />
             <SettingRow icon="receipt-outline" label={t("transactionHistory")} colors={colors}
               onPress={() => router.push("/transactions")} />
             <SettingRow icon="document-text-outline" label={t("printStatement")} colors={colors}
               onPress={() => router.push("/transactions")} />
             <SettingRow icon="wallet-outline" label={t("wallet")} colors={colors}
-              onPress={() => showAlert({ title: t("wallet"), message: "Wallet feature coming soon!", type: "info", confirmText: "OK" })} />
+              onPress={() => router.push("/wallet")} />
             <SettingRow icon="shield-checkmark-outline" label={t("privacyPolicy")} colors={colors}
               onPress={() => showAlert({ title: t("privacyPolicy"), message: "We respect your privacy. Your data is secure.", type: "info", confirmText: "OK" })} last />
           </View>
@@ -362,56 +358,6 @@ export default function SettingsScreen() {
             </KeyboardAvoidingView>
           </Modal>
 
-          {/* Premium Unlock Modal */}
-          <Modal visible={showUnlockModal} animationType="fade" transparent statusBarTranslucent>
-            <View style={styles.premiumModalOverlay}>
-              <View style={[styles.premiumModalContainer, { backgroundColor: colors.card }]}>
-                <LinearGradient
-                  colors={[colors.primary, colors.gradient2 || colors.primary]}
-                  style={styles.premiumModalHeader}
-                >
-                  <Ionicons name="sparkles" size={40} color="#fff" />
-                  <Text style={styles.premiumModalTitle}>Unlock Premium</Text>
-                </LinearGradient>
-
-                <View style={styles.premiumModalBody}>
-                  <Text style={[styles.premiumModalText, { color: colors.textPrimary }]}>
-                    Experience the <Text style={{ fontFamily: "Poppins_700Bold", color: selectedThemeToUnlock?.color }}>{selectedThemeToUnlock?.label}</Text> aesthetic.
-                  </Text>
-                  
-                  <View style={styles.premiumPreviewContainer}>
-                    <View style={[styles.premiumPreviewCircle, { backgroundColor: selectedThemeToUnlock?.color }]}>
-                      <Ionicons name={selectedThemeToUnlock?.icon as any} size={30} color="#fff" />
-                    </View>
-                    <View style={styles.premiumPreviewGlow} />
-                  </View>
-
-                  <Text style={[styles.premiumModalSubtext, { color: colors.textTertiary }]}>
-                    Watch a short video ad to permanently unlock this theme and support Mero Kitab.
-                  </Text>
-
-                  <Pressable 
-                    onPress={() => {
-                      setShowUnlockModal(false);
-                      unlockTheme(selectedThemeToUnlock.key);
-                    }}
-                    style={({ pressed }) => [
-                      styles.premiumActionBtn, 
-                      { backgroundColor: colors.primary, opacity: pressed ? 0.9 : 1 }
-                    ]}
-                  >
-                    <Ionicons name="play-circle" size={20} color="#fff" />
-                    <Text style={styles.premiumActionText}>Watch & Unlock</Text>
-                  </Pressable>
-
-                  <Pressable onPress={() => setShowUnlockModal(false)} style={styles.premiumCancelBtn}>
-                    <Text style={[styles.premiumCancelText, { color: colors.textTertiary }]}>Maybe Later</Text>
-                  </Pressable>
-                </View>
-              </View>
-            </View>
-          </Modal>
-
           {/* Account Info Modal */}
           <Modal visible={showAccountInfoModal} animationType="fade" transparent statusBarTranslucent>
             <View style={styles.premiumModalOverlay}>
@@ -491,6 +437,7 @@ function SectionTitle({ title, icon, colors }: any) {
 }
 
 function SettingRow({ icon, label, colors, right, onPress, color, last }: any) {
+  const iconColor = color || colors.primary;
   return (
     <Pressable
       style={[styles.row, !last && { borderBottomWidth: 1, borderBottomColor: colors.border }]}
@@ -498,8 +445,8 @@ function SettingRow({ icon, label, colors, right, onPress, color, last }: any) {
       android_ripple={{ color: colors.border }}
     >
       <View style={styles.rowLeft}>
-        <View style={[styles.rowIconWrap, { backgroundColor: (color || colors.primary) + "15" }]}>
-          <Ionicons name={icon} size={16} color={color || colors.primary} />
+        <View style={[styles.rowIconWrap, { backgroundColor: iconColor + "15" }]}>
+          <Ionicons name={icon as any} size={16} color={iconColor} />
         </View>
         <Text style={[styles.rowLabel, { color: color || colors.textPrimary }]}>{label}</Text>
       </View>

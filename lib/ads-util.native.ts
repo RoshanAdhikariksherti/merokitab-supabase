@@ -18,12 +18,10 @@ export async function runRewardedAd(): Promise<boolean | "SDK_MISSING" | "TIMEOU
         }
     })();
 
-    // FALLBACK: If SDK is missing (e.g. Expo Go), simulate an ad to allow testing
+    // If SDK is missing (e.g. Expo Go), do not unlock any feature.
     if (!adsModule) {
-        console.log("AdMob SDK missing. Using simulated ad fallback for testing...");
-        return new Promise((resolve) => {
-            setTimeout(() => resolve(true), 2000); // Simulate 2s ad load/show
-        });
+        console.log("AdMob SDK missing. Rewarded ad cannot be shown.");
+        return "SDK_MISSING";
     }
 
     const { RewardedAd, RewardedAdEventType, AdEventType } = adsModule;

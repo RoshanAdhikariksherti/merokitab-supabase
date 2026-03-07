@@ -12,6 +12,8 @@ import { useBooksState, useCartState, useChatsState, useSessionState } from "@/c
 import { useMUI } from "@/components/MaterialUI";
 import { formatBookPriceLabel } from "@/lib/book-price";
 import { optimizeImageForUpload, optimizePdfForUpload } from "@/lib/media-optimizer";
+import { runRewardedAd } from "@/lib/ads-util";
+import { getApiUrl } from "@/lib/query-client";
 import {
   isPremiumFeatureActive,
   PREMIUM_FEATURE_DURATIONS_MS,
@@ -31,12 +33,13 @@ export default function BookDetailScreen() {
   const { cart, addToCart } = useCartState();
   const { startChat, sendMessage, chats } = useChatsState();
   const { colors, t, profile } = useSessionState();
-  const { showAlert, showWarning, showSuccess, showToast } = useMUI();
+  const { showWarning, showSuccess, showToast } = useMUI();
   const [adding, setAdding] = useState(false);
   const [showChat, setShowChat] = useState(false);
   const [showPdfPreview, setShowPdfPreview] = useState(false);
   const [showFullDescription, setShowFullDescription] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [freePdfUnlocked, setFreePdfUnlocked] = useState(false);
   const [autoEditHandled, setAutoEditHandled] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [pickingEditImage, setPickingEditImage] = useState(false);
@@ -72,6 +75,21 @@ export default function BookDetailScreen() {
       setAutoEditHandled(true);
     }
   }, [edit, preIsOwnListing, autoEditHandled, book?.id]);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      if (!book || !book.isSoftcopy || Number(book.price) > 1) {
+        if (active) setFreePdfUnlocked(false);
+        return;
+      }
+      const unlocked = await isPremiumFeatureActive("free_pdf_unlock");
+      if (active) setFreePdfUnlocked(unlocked);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [book?.id, book?.isSoftcopy, book?.price]);
 
   if (!book) {
     return (
@@ -168,19 +186,8 @@ export default function BookDetailScreen() {
     if (!isOwnListing) return;
     const hasUnlock = await isPremiumFeatureActive("edit_media_unlock");
     if (!hasUnlock) {
-      showAlert({
-        title: "Watch Ad to Unlock Editing",
-        message: "Watch one video ad to unlock Edit Listing for 24 hours.",
-        type: "info",
-        confirmText: "Watch Ad",
-        cancelText: "Cancel",
-        onConfirm: async () => {
-          await unlockPremiumFeature("edit_media_unlock", PREMIUM_FEATURE_DURATIONS_MS.edit_media_unlock);
-          showToast("Editing unlocked for 24 hours.", "success");
-          openEditModal();
-        },
-      });
-      return;
+      const unlocked = await unlockEditMediaViaAd();
+      if (!unlocked) return;
     }
     openEditModal();
   }
@@ -188,25 +195,30 @@ export default function BookDetailScreen() {
   async function ensureMediaUpdateUnlocked(mediaType: "image" | "pdf"): Promise<boolean> {
     const hasUnlock = await isPremiumFeatureActive("edit_media_unlock");
     if (hasUnlock) return true;
+    return unlockEditMediaViaAd(mediaType);
+  }
 
-    showAlert({
-      title: "Watch Ad to Unlock",
-      message: mediaType === "pdf"
-        ? "Watch one video ad to unlock PDF update for this listing."
-        : "Watch one video ad to unlock image update for this listing.",
-      type: "info",
-      confirmText: "Watch Ad",
-      cancelText: "Cancel",
-      onConfirm: async () => {
-        await unlockPremiumFeature("edit_media_unlock", PREMIUM_FEATURE_DURATIONS_MS.edit_media_unlock);
-        showToast("Media update unlocked for 24 hours.", "success");
-        if (mediaType === "pdf") {
-          await handlePickEditPdf(true);
-        } else {
-          await handlePickEditImage(true);
-        }
-      },
-    });
+  async function unlockEditMediaViaAd(mediaType?: "image" | "pdf"): Promise<boolean> {
+    const result = await runRewardedAd();
+    if (result === true) {
+      await unlockPremiumFeature("edit_media_unlock", PREMIUM_FEATURE_DURATIONS_MS.edit_media_unlock);
+      showToast(
+        mediaType
+          ? `${mediaType.toUpperCase()} update unlocked for 24 hours.`
+          : "Editing unlocked for 24 hours.",
+        "success",
+      );
+      return true;
+    }
+    if (result === "SDK_MISSING") {
+      showWarning("AdMob Unavailable", "Rewarded ads are unavailable in this build. Please use a development build.");
+      return false;
+    }
+    if (result === "TIMEOUT") {
+      showWarning("Ad Timeout", "Ad loading took too long. Please try again.");
+      return false;
+    }
+    showWarning("Ad Failed", "Could not load reward video right now. Please try again.");
     return false;
   }
 
@@ -328,25 +340,78 @@ export default function BookDetailScreen() {
     }
   }
 
+  function resolvePdfUrl(rawUri: string) {
+    const value = String(rawUri || "").trim();
+    if (!value) return "";
+    if (/^(https?:)?\/\//i.test(value)) {
+      return value.startsWith("//") ? `https:${value}` : value;
+    }
+    if (/^(file|content|blob|data):/i.test(value)) {
+      return value;
+    }
+
+    const normalized = value
+      .replace(/^\/?api\/uploads\//i, "/uploads/")
+      .replace(/^uploads\//i, "/uploads/");
+    const path = normalized.startsWith("/") ? normalized : `/${normalized}`;
+    return `${getApiUrl().replace(/\/+$/, "")}${path}`;
+  }
+
+  async function handleUnlockFreePdf() {
+    if (!isFreeSoftcopy) return;
+    if (freePdfUnlocked) {
+      await openPdfFile();
+      return;
+    }
+    const result = await runRewardedAd();
+    if (result === true) {
+      await unlockPremiumFeature("free_pdf_unlock", PREMIUM_FEATURE_DURATIONS_MS.free_pdf_unlock);
+      setFreePdfUnlocked(true);
+      showToast("Free PDF unlocked for 24 hours.", "success");
+      await openPdfFile();
+      return;
+    }
+    if (result === "SDK_MISSING") {
+      showWarning("AdMob Unavailable", "Rewarded ads are unavailable in this build. Please use a development build.");
+      return;
+    }
+    if (result === "TIMEOUT") {
+      showWarning("Ad Timeout", "Ad loading took too long. Please try again.");
+      return;
+    }
+    showWarning("Ad Failed", "Could not load reward video right now. Please try again.");
+  }
+
   async function openPdfFile() {
-    const pdfUrl = (currentBook.pdfUri || "").trim();
+    if (isFreeSoftcopy && !freePdfUnlocked) {
+      showWarning("Unlock Required", "Watch a short video ad to unlock this free PDF.");
+      return;
+    }
+
+    const pdfUrl = resolvePdfUrl(currentBook.pdfUri || "");
     if (!pdfUrl) {
       showWarning("PDF Unavailable", "No PDF file attached for this listing.");
       return;
     }
+
+    const isRemoteHttp = /^https?:\/\//i.test(pdfUrl);
     try {
       await Linking.openURL(pdfUrl);
       return;
     } catch {
-      // Fallback to Google Drive viewer if direct open fails on device.
+      // Fallback to web viewer for remote PDFs if direct open fails on device.
     }
 
-    try {
-      const driveViewerUrl = `https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(pdfUrl)}`;
-      await Linking.openURL(driveViewerUrl);
-    } catch {
-      showWarning("Preview Unavailable", "Could not open this PDF on your device.");
+    if (isRemoteHttp) {
+      try {
+        const driveViewerUrl = `https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(pdfUrl)}`;
+        await Linking.openURL(driveViewerUrl);
+        return;
+      } catch {
+        // fall through
+      }
     }
+    showWarning("Preview Unavailable", "Could not open this PDF on your device.");
   }
 
   if (showChat) {
@@ -471,22 +536,28 @@ export default function BookDetailScreen() {
                 <Ionicons name="document-attach" size={22} color="#7C3AED" />
                 <Text style={[styles.pdfTitle, { color: colors.textPrimary }]}>PDF Softcopy</Text>
                 <View style={[styles.pdfLockBadge, { backgroundColor: "#EDE9FE" }]}>
-                  <Ionicons name={isFreeSoftcopy ? "checkmark-circle" : "lock-closed"} size={11} color="#7C3AED" />
-                  <Text style={styles.pdfLockText}>{isFreeSoftcopy ? "Full access" : "Full file locked"}</Text>
+                  <Ionicons name={isFreeSoftcopy && freePdfUnlocked ? "checkmark-circle" : "lock-closed"} size={11} color="#7C3AED" />
+                  <Text style={styles.pdfLockText}>
+                    {isFreeSoftcopy
+                      ? (freePdfUnlocked ? "Unlocked" : "Locked")
+                      : "Full file locked"}
+                  </Text>
                 </View>
               </View>
               <Text style={[styles.pdfDesc, { color: colors.textSecondary }]}>
                 {isFreeSoftcopy
-                  ? "This softcopy is free. You can open and read the full PDF now."
+                  ? (freePdfUnlocked
+                    ? "This free softcopy is unlocked. You can open and read the full PDF now."
+                    : "This softcopy is free. Watch a short video ad to unlock the full PDF.")
                   : "Preview first 30% of this PDF. Full access unlocked after payment."}
               </Text>
               {isFreeSoftcopy ? (
                 <Pressable
-                  style={[styles.pdfPreviewBtn, { backgroundColor: "#16A34A" }]}
-                  onPress={openPdfFile}
+                  style={[styles.pdfPreviewBtn, { backgroundColor: freePdfUnlocked ? "#16A34A" : "#7C3AED" }]}
+                  onPress={freePdfUnlocked ? openPdfFile : handleUnlockFreePdf}
                 >
-                  <Ionicons name="document-text-outline" size={16} color="#fff" />
-                  <Text style={styles.pdfPreviewBtnText}>Read Full PDF</Text>
+                  <Ionicons name={freePdfUnlocked ? "document-text-outline" : "play-circle-outline"} size={16} color="#fff" />
+                  <Text style={styles.pdfPreviewBtnText}>{freePdfUnlocked ? "Read Full PDF" : "Unlock for Free"}</Text>
                 </Pressable>
               ) : (
                 <Pressable
@@ -602,7 +673,9 @@ export default function BookDetailScreen() {
             <Text style={[styles.warningText, { color: colors.warning }]}>
               {currentBook.isSoftcopy
                 ? isFreeSoftcopy
-                  ? "This is a free softcopy. You can read the full PDF."
+                  ? (freePdfUnlocked
+                    ? "This is a free softcopy. It is unlocked and ready to read."
+                    : "This is a free softcopy. Watch a short video ad to unlock and read the full PDF.")
                   : "This is a paid digital PDF softcopy. Only 30% preview is available before payment."
                 : "Verify book condition before purchasing. Meet at a safe location for exchange."}
             </Text>

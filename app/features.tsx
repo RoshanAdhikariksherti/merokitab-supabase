@@ -14,14 +14,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useSessionState } from "@/context/AppContext";
 import { AdBanner } from "@/components/AdBanner";
-import { useMUI } from "@/components/MaterialUI";
 import {
     getPremiumUnlocks,
-    PREMIUM_FEATURE_DURATIONS_MS,
     type PremiumFeatureKey,
     unlockPremiumFeature,
 } from "@/lib/premium-features";
 import { runRewardedAd } from "@/lib/ads-util";
+import { awardEarningPoints } from "@/lib/wallet-points";
 
 type FeatureModule = {
     id: string;
@@ -126,6 +125,9 @@ const FEATURE_MODULES: FeatureModule[] = [
     },
 ];
 
+const FEATURE_PAGE_UNLOCK_DURATION_MS = 30 * 60 * 1000;
+const FEATURE_AD_EARNING_POINTS = 100;
+
 function formatRemaining(untilMs: number) {
     const left = Math.max(0, untilMs - Date.now());
     const totalMinutes = Math.floor(left / (1000 * 60));
@@ -139,7 +141,6 @@ function formatRemaining(untilMs: number) {
 export default function FeaturesScreen() {
     const insets = useSafeAreaInsets();
     const { colors, t } = useSessionState();
-    const { showAlert, showToast } = useMUI();
     const [unlocks, setUnlocks] = useState<Partial<Record<PremiumFeatureKey, number>>>({});
     const [adLoadingFeature, setAdLoadingFeature] = useState<FeatureModule | null>(null);
     const [adLoadingText, setAdLoadingText] = useState("Loading rewarded ad...");
@@ -149,7 +150,11 @@ export default function FeaturesScreen() {
     }, []);
 
     const activeCount = useMemo(() => {
-        return FEATURE_MODULES.filter((item) => item.unlockKey && isActive(item.unlockKey)).length;
+        const now = Date.now();
+        return FEATURE_MODULES.filter((item) => {
+            if (!item.unlockKey) return false;
+            return Number(unlocks[item.unlockKey] || 0) > now;
+        }).length;
     }, [unlocks]);
 
     async function refreshUnlocks() {
@@ -166,10 +171,14 @@ export default function FeaturesScreen() {
         if (feature.unlockKey) {
             await unlockPremiumFeature(
                 feature.unlockKey,
-                PREMIUM_FEATURE_DURATIONS_MS[feature.unlockKey],
+                FEATURE_PAGE_UNLOCK_DURATION_MS,
             );
+            await awardEarningPoints({
+                points: FEATURE_AD_EARNING_POINTS,
+                source: "Feature Ad Reward",
+                note: feature.title,
+            });
             await refreshUnlocks();
-            showToast(`${feature.title} is now active for 24 hours.`, "success");
             return;
         }
     }
@@ -179,14 +188,14 @@ export default function FeaturesScreen() {
         setAdLoadingFeature(feature);
         try {
             setAdLoadingText("Loading rewarded ad...");
-            const earned = await runRewardedAd();
-            if (!earned) {
-                showAlert({
-                    title: "Ad Reward Not Completed",
-                    message: "Please watch the full rewarded ad to activate this feature for 24 hours.",
-                    type: "warning",
-                    confirmText: "OK",
-                });
+            const result = await runRewardedAd();
+            if (result === "SDK_MISSING") {
+                return;
+            }
+            if (result === "TIMEOUT") {
+                return;
+            }
+            if (result !== true) {
                 return;
             }
 
@@ -198,20 +207,9 @@ export default function FeaturesScreen() {
 
     function handleFeaturePress(feature: FeatureModule) {
         if (feature.unlockKey && isActive(feature.unlockKey)) {
-            showToast(`${feature.title} is already active.`, "info");
             return;
         }
-
-        showAlert({
-            title: feature.title,
-            message: "Watch a rewarded ad to activate this feature for 24 hours.",
-            type: "info",
-            confirmText: "Watch Ad",
-            cancelText: "Cancel",
-            onConfirm: () => {
-                void handleWatchAdFlow(feature);
-            },
-        });
+        void handleWatchAdFlow(feature);
     }
 
     return (
