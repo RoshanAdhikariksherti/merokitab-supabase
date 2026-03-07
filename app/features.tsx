@@ -67,6 +67,7 @@ const FEATURE_MODULES: FeatureModule[] = [
         color: "#0F766E",
         channel: "Google Ads",
         revenueHint: "CPM + CPC revenue",
+        unlockKey: "google_ads_unlock",
     },
     {
         id: "custom-ads",
@@ -88,6 +89,7 @@ const FEATURE_MODULES: FeatureModule[] = [
         color: "#0E7490",
         channel: "Affiliate",
         revenueHint: "Affiliate conversion payout",
+        unlockKey: "affiliate_unlock",
     },
     {
         id: "referral",
@@ -98,6 +100,7 @@ const FEATURE_MODULES: FeatureModule[] = [
         color: "#ffb716",
         channel: "Referral",
         revenueHint: "Referral bonus credits",
+        unlockKey: "referral_unlock",
     },
     {
         id: "sponsored-listing",
@@ -108,6 +111,7 @@ const FEATURE_MODULES: FeatureModule[] = [
         color: "#fe423f",
         channel: "Sponsored",
         revenueHint: "Listing promotion fees",
+        unlockKey: "sponsored_listing_unlock",
     },
     {
         id: "commission-support",
@@ -165,10 +169,9 @@ export default function FeaturesScreen() {
                 PREMIUM_FEATURE_DURATIONS_MS[feature.unlockKey],
             );
             await refreshUnlocks();
-            showToast(`${feature.title} is now active.`, "success");
+            showToast(`${feature.title} is now active for 24 hours.`, "success");
             return;
         }
-        showToast(`${feature.title} ad module is enabled.`, "success");
     }
 
     async function handleWatchAdFlow(feature: FeatureModule) {
@@ -180,7 +183,7 @@ export default function FeaturesScreen() {
             if (!earned) {
                 showAlert({
                     title: "Ad Reward Not Completed",
-                    message: "Please watch the full rewarded ad to activate this feature.",
+                    message: "Please watch the full rewarded ad to activate this feature for 24 hours.",
                     type: "warning",
                     confirmText: "OK",
                 });
@@ -195,15 +198,13 @@ export default function FeaturesScreen() {
 
     function handleFeaturePress(feature: FeatureModule) {
         if (feature.unlockKey && isActive(feature.unlockKey)) {
-            showToast(`${feature.title} already active.`, "info");
+            showToast(`${feature.title} is already active.`, "info");
             return;
         }
 
         showAlert({
             title: feature.title,
-            message: feature.unlockKey
-                ? "Watch a rewarded ad to activate this feature."
-                : "Watch an ad to activate this monetization module.",
+            message: "Watch a rewarded ad to activate this feature for 24 hours.",
             type: "info",
             confirmText: "Watch Ad",
             cancelText: "Cancel",
@@ -288,16 +289,14 @@ export default function FeaturesScreen() {
                                     <Text style={[styles.stateText, { color: active ? colors.success : colors.warning }]}>
                                         {active
                                             ? `${t("active")} - ${formatRemaining(remaining)}`
-                                            : feature.unlockKey
-                                                ? t("watchAdToActivate")
-                                                : t("demoAdSupported")}
+                                            : t("watchAdToActivate")}
                                     </Text>
 
                                     <Pressable
                                         style={[styles.actionBtn, { backgroundColor: active ? colors.success : feature.color }]}
                                         onPress={() => handleFeaturePress(feature)}
                                     >
-                                        <Text style={styles.actionBtnText}>{active ? t("manage") : t("watchAd")}</Text>
+                                        <Text style={styles.actionBtnText}>{active ? t("active") : t("watchAd")}</Text>
                                     </Pressable>
                                 </View>
                             );

@@ -4,13 +4,21 @@ export type PremiumFeatureKey =
   | "edit_media_unlock"
   | "nearby_reach_boost"
   | "wider_reach_boost"
-  | "commission_relief";
+  | "commission_relief"
+  | "google_ads_unlock"
+  | "affiliate_unlock"
+  | "referral_unlock"
+  | "sponsored_listing_unlock";
 
 export const PREMIUM_FEATURE_DURATIONS_MS: Record<PremiumFeatureKey, number> = {
   edit_media_unlock: 24 * 60 * 60 * 1000,
-  nearby_reach_boost: 3 * 24 * 60 * 60 * 1000,
-  wider_reach_boost: 3 * 24 * 60 * 60 * 1000,
-  commission_relief: 7 * 24 * 60 * 60 * 1000,
+  nearby_reach_boost: 24 * 60 * 60 * 1000,
+  wider_reach_boost: 24 * 60 * 60 * 1000,
+  commission_relief: 24 * 60 * 60 * 1000,
+  google_ads_unlock: 24 * 60 * 60 * 1000,
+  affiliate_unlock: 24 * 60 * 60 * 1000,
+  referral_unlock: 24 * 60 * 60 * 1000,
+  sponsored_listing_unlock: 24 * 60 * 60 * 1000,
 };
 
 const PREMIUM_UNLOCKS_KEY = "mk_premium_feature_unlocks_v1";

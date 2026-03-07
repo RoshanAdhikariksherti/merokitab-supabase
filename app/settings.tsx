@@ -73,17 +73,31 @@ export default function SettingsScreen() {
     setAdLoading(true);
     showToast(t("preparingAd") || "Preparing Ad...", "info", 1500);
     try {
-      const success = await runRewardedAd();
-      if (success) {
+      const result = await runRewardedAd();
+      if (result === true) {
         const updated = [...unlockedThemes, key];
         setUnlockedThemes(updated);
         await AsyncStorage.setItem("mk_unlocked_themes", JSON.stringify(updated));
         await setTheme(key as ThemeName);
         showToast("Theme unlocked and applied!", "success");
+      } else if (result === "SDK_MISSING") {
+        showAlert({
+          title: "AdMob Unavailable",
+          message: "The AdMob SDK is not available in this build (e.g. Expo Go). Please use a development build with native modules to unlock themes via ads.",
+          type: "error",
+          confirmText: "OK"
+        });
+      } else if (result === "TIMEOUT") {
+        showAlert({
+          title: "Ad Loading Timeout",
+          message: "The ad took too long to load. Please check your internet connection and try again.",
+          type: "warning",
+          confirmText: "Try Again"
+        });
       } else {
         showAlert({
           title: "Ad Failed",
-          message: "We couldn't load the reward video. Please check your connection or try again in a few moments.",
+          message: "We couldn't load the reward video. This can happen due to network issues or if no ads are currently available.",
           type: "warning",
           confirmText: "OK"
         });
