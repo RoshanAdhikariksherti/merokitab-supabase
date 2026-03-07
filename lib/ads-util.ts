@@ -1,7 +1,7 @@
 /**
  * Web/Default implementation of rewarded ads.
  */
-export async function runRewardedAd(): Promise<boolean> {
+export async function runRewardedAd(): Promise<boolean | "SDK_MISSING" | "TIMEOUT"> {
     return false;
 }
 

@@ -173,7 +173,8 @@ export default function HomeScreen() {
   }, [availableBooks, userInterests, recentSearches, userUniversity, profile.id, profile.userId, profile.phone]);
 
   const softcopies = useMemo(() => availableBooks.filter((book) => book.isSoftcopy).slice(0, 6), [availableBooks]);
-  const newArrivalsScrollable = useMemo(() => newArrivals.slice(0, 10), [newArrivals]);
+  const newArrivalsScrollable = useMemo(() => newArrivals.slice(0, 6), [newArrivals]);
+  const nearYouScrollable = useMemo(() => nearYou.slice(0, 6), [nearYou]);
 
   const topSellers = useMemo(() => {
     const map: Record<string, { name: string; location: string; count: number; phone: string; sellerKey: string; avatar?: string }> = {};
@@ -381,6 +382,25 @@ export default function HomeScreen() {
           </View>
         </View>
 
+        {/* Near You Section */}
+        {nearYou.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 {t("nearYou")}</Text>
+              <Pressable onPress={() => router.push({ pathname: "/browse", params: { sort: "near" } })}>
+                <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+              </Pressable>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
+              {nearYou.map((item, idx) => (
+                <View key={item.id || `near-${idx}-${item.title || "book"}`} style={styles.horizontalRailItem}>
+                  <BookCard book={item} colors={colors} />
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
         {/* Recommended For You */}
         {recommendedBooks.length > 0 && (
           <View style={styles.section}>
@@ -393,25 +413,6 @@ export default function HomeScreen() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
               {recommendedBooks.map((item, idx) => (
                 <View key={item.id || `rec-${idx}-${item.title || "book"}`} style={styles.horizontalRailItem}>
-                  <BookCard book={item} colors={colors} />
-                </View>
-              ))}
-            </ScrollView>
-          </View>
-        )}
-
-        {/* Near You Section */}
-        {nearYou.length > 0 && (
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 {t("nearYou")}</Text>
-              <Pressable onPress={() => router.push("/browse")}>
-                <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
-              </Pressable>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
-              {nearYou.map((item, idx) => (
-                <View key={item.id || `near-${idx}-${item.title || "book"}`} style={styles.horizontalRailItem}>
                   <BookCard book={item} colors={colors} />
                 </View>
               ))}
@@ -450,24 +451,6 @@ export default function HomeScreen() {
 
         <AdBanner size="banner" />
 
-        {/* Near Me Section (Inserted here) */}
-        {nearYou.length > 0 && (
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 {t("nearYou")}</Text>
-              <Pressable onPress={() => router.push({ pathname: "/browse", params: { sort: "near" } })}>
-                <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
-              </Pressable>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
-              {nearYou.map((item, idx) => (
-                <View key={item.id || `near-mid-${idx}-${item.title || "book"}`} style={styles.horizontalRailItem}>
-                  <BookCard book={item} colors={colors} />
-                </View>
-              ))}
-            </ScrollView>
-          </View>
-        )}
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -579,6 +562,35 @@ export default function HomeScreen() {
             initialNumToRender={6}
           />
         </View>
+
+        {/* Near You List - Same as New Arrivals */}
+        {nearYouScrollable.length > 0 && (
+          <View style={[styles.section, { marginTop: 16 }]}>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 {t("nearYou")}</Text>
+              <Pressable onPress={() => router.push({ pathname: "/browse", params: { sort: "near" } })}>
+                <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+              </Pressable>
+            </View>
+
+            <FlatList
+              data={nearYouScrollable}
+              keyExtractor={(book, idx) => book.id || `near-grid-${idx}-${book.title || "book"}`}
+              renderItem={({ item }) => (
+                <View style={styles.gridItem}>
+                  <BookCard book={item} colors={colors} fullWidth />
+                </View>
+              )}
+              numColumns={2}
+              columnWrapperStyle={styles.columnWrapper}
+              contentContainerStyle={styles.verticalGridContainer}
+              scrollEnabled={false}
+              showsVerticalScrollIndicator={false}
+              removeClippedSubviews={Platform.OS === "android"}
+              initialNumToRender={6}
+            />
+          </View>
+        )}
       </ScrollView>
     </View>
   );
@@ -654,3 +666,4 @@ const styles = StyleSheet.create({
   columnWrapper: { justifyContent: "space-between", paddingHorizontal: 8 },
   verticalGridContainer: { paddingBottom: 20 },
 });
+

@@ -586,14 +586,14 @@ export const themes: Record<ThemeName, ThemeColors> = {
   "premium-aether-green": premiumAetherGreen,
 };
 
-export const Colors = premiumAetherGreen;
+export const Colors = light;
 
 export default {
   light: {
-    text: premiumAetherGreen.textPrimary,
-    background: premiumAetherGreen.background,
-    tint: premiumAetherGreen.primary,
-    tabIconDefault: premiumAetherGreen.tabBarInactive,
-    tabIconSelected: premiumAetherGreen.tabBarActive,
+    text: light.textPrimary,
+    background: light.background,
+    tint: light.primary,
+    tabIconDefault: light.tabBarInactive,
+    tabIconSelected: light.tabBarActive,
   },
 };

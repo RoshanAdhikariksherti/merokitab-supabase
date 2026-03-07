@@ -952,7 +952,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [chats, setChats] = useState<ChatThread[]>([]);
   const [typingByChat, setTypingByChat] = useState<Record<string, string>>({});
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [theme, setThemeState] = useState<ThemeName>("premium-aether-green");
+  const [theme, setThemeState] = useState<ThemeName>("light");
   const [language, setLanguageState] = useState<AppLanguage>("en");
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isGoogleAuthInProgress, setIsGoogleAuthInProgress] = useState(false);

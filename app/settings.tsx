@@ -145,8 +145,8 @@ export default function SettingsScreen() {
   async function handleThemeChange(key: ThemeName) {
     if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
-    // Premium Aether themes (except the default green) require unlock
-    if (key.startsWith("premium-") && key !== "premium-aether-green") {
+    // All premium Aether themes require rewarded-ad unlock.
+    if (key.startsWith("premium-")) {
       if (!unlockedThemes.includes(key)) {
         const themeOption = PREMIUM_THEMES.find(p => p.key === key);
         setSelectedThemeToUnlock(themeOption);
