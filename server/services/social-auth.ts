@@ -111,7 +111,7 @@ function isVerifiedGoogleEmail(value: unknown) {
 }
 
 function buildVerifiedGoogleProfile(
-  profile: Pick<GoogleTokenInfo, "sub" | "email" | "email_verified" | "name" | "picture">,
+  profile: GoogleUserInfo | GoogleTokenInfo,
   input: SocialAuthInput,
 ): VerifiedSocialProfile {
   const email = normalizeEmail(profile.email);

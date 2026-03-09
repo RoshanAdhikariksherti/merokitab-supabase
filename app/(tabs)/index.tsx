@@ -36,11 +36,10 @@ const OFFER_SECTIONS = [
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
-  const { books, aiSearch } = useBooksState();
+  const { books } = useBooksState();
   const { profile, colors, t } = useSessionState();
   const { unreadNotifCount } = useNotificationsState();
   const [searchText, setSearchText] = useState("");
-  const [aiSuggestions, setAiSuggestions] = useState<Book[]>([]);
   const [userInterests, setUserInterests] = useState<string[]>([]);
   const [userUniversity, setUserUniversity] = useState<string>("");
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
@@ -198,7 +197,7 @@ export default function HomeScreen() {
       if (selfIds.has(sellerPhone)) return;
 
       const sellerName = String(b.sellerName || "Seller").trim();
-      const mapKey = sellerPhone || `${sellerName.toLowerCase()}-${idx}`;
+      const mapKey = sellerPhone || sellerName.toLowerCase() + "-" + idx;
       const distance = Number(b.distance);
       const normalizedDistance = Number.isFinite(distance) && distance >= 0 ? distance : 999;
 
@@ -229,143 +228,53 @@ export default function HomeScreen() {
       .slice(0, 6);
   }, [availableBooks, profile.id, profile.userId, profile.phone]);
 
-  function handleSearch() {
-    if (searchText.trim()) {
-      // Save recent search
-      try {
-        AsyncStorage.getItem("mk_recent_searches").then(storedStr => {
-          let recent = storedStr ? JSON.parse(storedStr) : [];
-          recent = [searchText.trim(), ...recent.filter((q: string) => q.toLowerCase() !== searchText.trim().toLowerCase())].slice(0, 5);
-          AsyncStorage.setItem("mk_recent_searches", JSON.stringify(recent)).then(() => {
-            setRecentSearches(recent); // Update local state for recommendations
-          });
-        });
-      } catch {}
-
-      router.push({ pathname: "/browse", params: { q: searchText.trim() } });
-    }
-  }
-
-  function handleNearMe() {
-    router.push({ pathname: "/browse", params: { sort: "near" } });
-  }
-
-  function handleCategoryPress(category: BookCategory) {
-    router.push({ pathname: "/browse", params: { category } });
-  }
-
-  useEffect(() => {
-    const query = searchText.trim();
-    if (query.length <= 2) {
-      setAiSuggestions([]);
-      return;
-    }
-
-    let active = true;
-    const timer = setTimeout(() => {
-      void (async () => {
-        const result = await aiSearch(query);
-        if (!active) return;
-        if (Array.isArray(result)) {
-          setAiSuggestions(result.slice(0, 3));
-          return;
-        }
-        setAiSuggestions([]);
-      })();
-    }, 300);
-
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [searchText, aiSearch]);
-
-  const newArrivalKeyExtractor = useCallback(
-    (book: Book, idx: number) => book.id || `new-${idx}-${book.title || "book"}`,
-    [],
-  );
-
-  const renderNewArrivalItem = useCallback(
-    ({ item }: { item: Book }) => (
-      <View style={styles.horizontalRailItem}>
-        <BookCard book={item} colors={colors} />
-      </View>
-    ),
-    [colors],
-  );
-
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: 110 }}
-        showsVerticalScrollIndicator={false}
-        removeClippedSubviews={Platform.OS === "android"}
-      >
-        {/* Premium Header */}
-        <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={[styles.header, { paddingTop: topInset + 12 }]}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
+        {/* Header (Top Nav + User Info) */}
+        <View style={[styles.header, { backgroundColor: colors.primary, paddingTop: topInset + 10 }]}>
           <View style={styles.headerTop}>
             <View>
-              <Text style={styles.greeting}>{t("namaste")}</Text>
-              <Text style={styles.userName}>{profile.name}</Text>
+              <Text style={styles.greeting}>{t("hello")},</Text>
+              <Text style={styles.userName}>{profile.name || "Reader"} 👋</Text>
             </View>
             <View style={styles.headerIcons}>
               <Pressable style={styles.roundBtn} onPress={() => router.push("/notifications")}>
-                <Ionicons name="notifications-outline" size={22} color="#fff" />
-                {(unreadNotifCount > 0) && (
+                <Ionicons name="notifications-outline" size={20} color="#fff" />
+                {unreadNotifCount > 0 && (
                   <View style={[styles.badge, { backgroundColor: colors.error }]}>
-                    <Text style={styles.badgeNum}>{unreadNotifCount > 99 ? "99+" : unreadNotifCount}</Text>
+                    <Text style={styles.badgeNum}>{unreadNotifCount > 9 ? '9+' : unreadNotifCount}</Text>
                   </View>
                 )}
               </Pressable>
-              <Pressable style={styles.logoWrap}>
-                <Ionicons name="sparkles" size={16} color={colors.accent} />
-                <Text style={styles.logoText}>MK Pro</Text>
+              <Pressable style={styles.roundBtn} onPress={() => router.push("/cart")}>
+                <Ionicons name="cart-outline" size={20} color="#fff" />
               </Pressable>
             </View>
           </View>
 
-          {/* AI Search Bar */}
+          {/* Search Bar - Modern Glass style */}
           <View style={styles.searchContainer}>
-            <View style={[styles.searchBar, { backgroundColor: colors.surface }]}>
-              <Ionicons name="search" size={20} color={colors.primary} style={{ marginLeft: 15 }} />
+            <Pressable style={[styles.searchBar, { backgroundColor: "rgba(255,255,255,0.95)" }]} onPress={() => router.push("/browse")}>
+              <Ionicons name="search" size={20} color={colors.textTertiary} />
               <TextInput
                 style={[styles.searchInput, { color: colors.textPrimary }]}
-                placeholder={t("search")} placeholderTextColor={colors.textTertiary}
-                value={searchText} onChangeText={setSearchText} onSubmitEditing={handleSearch}
+                placeholder={t("searchBooks")}
+                placeholderTextColor={colors.textTertiary}
+                value={searchText}
+                onChangeText={setSearchText}
+                onSubmitEditing={() => router.push({ pathname: "/browse", params: { q: searchText } })}
+                editable={false} // Make it a button to go to browse screen
+                pointerEvents="none"
               />
-            </View>
-            <Pressable style={[styles.nearMeBtn, { backgroundColor: colors.accent }]} onPress={handleNearMe}>
-              <Ionicons name="navigate" size={22} color="#fff" />
             </Pressable>
           </View>
-
-          {/* AI Suggestions Overlay (Simple) */}
-          {aiSuggestions.length > 0 && (
-            <View style={[styles.aiOverlay, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
-              <View style={styles.aiLabel}>
-                <Ionicons name="sparkles" size={14} color={colors.accent} />
-                <Text style={[styles.aiText, { color: colors.textSecondary }]}>{t("aiSearchLabel")}</Text>
-              </View>
-              {aiSuggestions.map((b, idx) => (
-                <Pressable
-                  key={`ai-${b.id || "no-id"}-${idx}`}
-                  style={styles.aiItem}
-                  onPress={() => b.id && router.push({ pathname: "/book/[id]", params: { id: b.id } })}
-                  disabled={!b.id}
-                >
-                  <Ionicons name="book-outline" size={14} color={colors.textTertiary} />
-                  <Text style={[styles.aiItemText, { color: colors.textPrimary }]}>{b.title}</Text>
-                </Pressable>
-              ))}
-            </View>
-          )}
-        </LinearGradient>
+        </View>
 
         {showProfilePrompt && (
-          <View style={{ paddingHorizontal: 16, marginTop: 20 }}>
+          <View style={{ padding: 16, marginTop: 10 }}>
             <Pressable
               style={{
-                flexDirection: "row",
                 alignItems: "center",
                 backgroundColor: ((colors as any).warning || "#F59E0B") + "1A",
                 borderWidth: 1.5,
@@ -401,7 +310,7 @@ export default function HomeScreen() {
           </View>
           <View style={styles.categoryGrid}>
             {CATEGORIES.map(cat => (
-              <Pressable key={cat.label} style={styles.categoryCard} onPress={() => handleCategoryPress(cat.label)}>
+              <Pressable key={cat.label} style={styles.categoryCard} onPress={() => router.push({ pathname: "/browse", params: { category: cat.label } })}>
                 <View style={[styles.categoryIconWrap, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
                   <Ionicons name={cat.icon as any} size={24} color={colors.primary} />
                 </View>
@@ -422,7 +331,7 @@ export default function HomeScreen() {
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
               {recommendedBooks.map((item, idx) => (
-                <View key={item.id || `rec-${idx}-${item.title || "book"}`} style={styles.horizontalRailItem}>
+                <View key={item.id || "rec-" + idx + "-" + (item.title || "book")} style={styles.horizontalRailItem}>
                   <BookCard book={item} colors={colors} />
                 </View>
               ))}
@@ -441,7 +350,7 @@ export default function HomeScreen() {
           {softcopies.length > 0 ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
               {softcopies.map((item, idx) => (
-                <View key={item.id || `soft-${idx}-${item.title || "book"}`} style={styles.horizontalRailItem}>
+                <View key={item.id || "soft-" + idx + "-" + (item.title || "book")} style={styles.horizontalRailItem}>
                   <BookCard book={item} colors={colors} />
                 </View>
               ))}
@@ -497,14 +406,14 @@ export default function HomeScreen() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16 }}>
               {nearMeSellers.map((seller, idx) => (
                 <Pressable
-                  key={seller.sellerKey || `seller-${idx}`}
+                  key={seller.sellerKey || "seller-" + idx}
                   style={[styles.sellerCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}
                   onPress={() => {
                     if (!seller.phone) return;
                     const isOwnSeller =
                       seller.phone === profile.id ||
-                      seller.phone === profile.userId ||
-                      seller.phone === profile.phone;
+                      profile.userId === seller.phone ||
+                      profile.phone === seller.phone;
                     if (isOwnSeller) {
                       router.push({ pathname: "/profile", params: { tab: "listings" } });
                       return;
@@ -557,7 +466,7 @@ export default function HomeScreen() {
         {/* New Arrivals List - Converted to Vertical Grid */}
           <FlatList
             data={newArrivalsScrollable}
-            keyExtractor={newArrivalKeyExtractor}
+            keyExtractor={(item, idx) => item.id || "newarr-" + idx}
             renderItem={({ item }) => (
               <View style={styles.gridItem}>
                 <BookCard book={item} colors={colors} fullWidth />
@@ -585,9 +494,9 @@ export default function HomeScreen() {
 
             <FlatList
               data={nearYouScrollable}
-              keyExtractor={(book, idx) => book.id || `near-grid-${idx}-${book.title || "book"}`}
-              renderItem={({ item }) => (
-                <View style={styles.gridItem}>
+              keyExtractor={(book, idx) => book.id || "near-grid-" + idx + "-" + (book.title || "book")}
+              renderItem={({ item, index }) => (
+                <View style={[styles.gridItem, { paddingLeft: index % 2 === 0 ? 0 : 8, paddingRight: index % 2 === 1 ? 0 : 8 }]}>
                   <BookCard book={item} colors={colors} fullWidth />
                 </View>
               )}
@@ -676,4 +585,3 @@ const styles = StyleSheet.create({
   columnWrapper: { justifyContent: "space-between", paddingHorizontal: 8 },
   verticalGridContainer: { paddingBottom: 20 },
 });
-

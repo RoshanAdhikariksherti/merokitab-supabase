@@ -27,6 +27,14 @@ import {
 import { verifySocialIdentity } from "./services/social-auth";
 import { uploadBuffer } from "./services/blob-storage";
 
+declare global {
+  namespace Express {
+    interface Request {
+      userId?: string;
+    }
+  }
+}
+
 var IS_PRODUCTION = process.env.NODE_ENV === "production";
 var MIN_JWT_SECRET_LENGTH = 32;
 var JWT_SECRET = process.env.JWT_SECRET?.trim() || (!IS_PRODUCTION ? "mk-dev-insecure-jwt-secret-change-me" : "");
@@ -199,7 +207,7 @@ var deleteAccountSchema = z.object({
 var toggleTwoFactorSchema = z.object({
   password: z.string().min(1)
 });
-function respondValidationError(res, error) {
+function respondValidationError(res: Response, error: z.ZodError) {
   return res.status(400).json({
     error: "Validation failed",
     details: error.issues.map((issue) => ({
@@ -209,7 +217,7 @@ function respondValidationError(res, error) {
     }))
   });
 }
-function parseBody(schema, body, res) {
+function parseBody<T>(schema: z.ZodSchema<T>, body: unknown, res: Response): T | null {
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     respondValidationError(res, parsed.error);
@@ -217,16 +225,16 @@ function parseBody(schema, body, res) {
   }
   return parsed.data;
 }
-function buildHashedToken(rawToken) {
+function buildHashedToken(rawToken: string) {
   return crypto.createHash("sha256").update(rawToken).digest("hex");
 }
-function createSecureToken(bytes = 32) {
+function createSecureToken(bytes: number = 32) {
   return crypto.randomBytes(bytes).toString("hex");
 }
-function addMinutes(minutes) {
+function addMinutes(minutes: number) {
   return new Date(Date.now() + minutes * 60 * 1e3).toISOString();
 }
-function boolFromUnknown(value) {
+function boolFromUnknown(value: unknown) {
   if (typeof value === "boolean") return value;
   if (typeof value === "number") return value === 1;
   if (typeof value === "string") {
@@ -235,16 +243,16 @@ function boolFromUnknown(value) {
   }
   return false;
 }
-function toNumber(value, fallback = 0) {
+function toNumber(value: unknown, fallback: number = 0) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
 }
-function parseReactionJson(value) {
+function parseReactionJson(value: unknown): Record<string, string> {
   if (typeof value !== "string" || !value.trim()) return {};
   try {
     const parsed = JSON.parse(value);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const output = {};
+    const output: Record<string, string> = {};
     for (const [key, reaction] of Object.entries(parsed)) {
       if (!key || typeof reaction !== "string") continue;
       const trimmed = reaction.trim();
@@ -256,19 +264,19 @@ function parseReactionJson(value) {
     return {};
   }
 }
-function serializeReactionJson(value) {
+function serializeReactionJson(value: any): string {
   const safe = value && typeof value === "object" ? value : {};
   return JSON.stringify(safe);
 }
-function buildReactionSummary(reactionByUser) {
-  const counts = {};
+function buildReactionSummary(reactionByUser: Record<string, string>): { emoji: string; count: number }[] {
+  const counts: Record<string, number> = {};
   for (const emoji of Object.values(reactionByUser || {})) {
     if (!emoji) continue;
     counts[emoji] = (counts[emoji] || 0) + 1;
   }
   return Object.entries(counts).map(([emoji, count]) => ({ emoji, count }));
 }
-function mapChatMessageForResponse(messageRow) {
+function mapChatMessageForResponse(messageRow: any): any {
   const reactionByUser = parseReactionJson(messageRow?.reaction_json);
   const isDeleted = toNumber(messageRow?.is_deleted) === 1;
   const originalSize = Math.max(0, Math.floor(toNumber(messageRow?.original_size, 0)));
@@ -295,8 +303,8 @@ function createNumericCode(length = 6) {
   }
   return output;
 }
-var smtpTransportPromise = null;
-async function getSmtpTransport() {
+var smtpTransportPromise: Promise<any> | null = null;
+async function getSmtpTransport(): Promise<any> {
   if (smtpTransportPromise) return smtpTransportPromise;
   smtpTransportPromise = (async () => {
     const host = process.env.SMTP_HOST?.trim();
@@ -327,7 +335,7 @@ async function getSmtpTransport() {
   })();
   return smtpTransportPromise;
 }
-async function sendPasswordResetEmail(options) {
+async function sendPasswordResetEmail(options: { resetCode: string; resetToken: string; email: string }) {
   const transport = await getSmtpTransport();
   if (!transport) return false;
   const from = process.env.SMTP_FROM?.trim() || process.env.SMTP_USER?.trim() || "no-reply@merokitab.local";
@@ -368,17 +376,17 @@ async function sendPasswordResetEmail(options) {
     return false;
   }
 }
-async function sendEmailVerificationEmail(options) {
+async function sendEmailVerificationEmail(options: { verificationToken: string; verificationCode?: string; email: string }) {
   const transport = await getSmtpTransport();
   if (!transport) return false;
   const from = process.env.SMTP_FROM?.trim() || process.env.SMTP_USER?.trim() || "no-reply@merokitab.local";
   const verifyBaseUrl = process.env.EMAIL_VERIFICATION_BASE_URL?.trim() || "";
   const separator = verifyBaseUrl.includes("?") ? "&" : "?";
-  const verifyUrl = verifyBaseUrl ? `${verifyBaseUrl}${separator}token=${encodeURIComponent(options.verificationCode)}` : "";
+  const verifyUrl = verifyBaseUrl ? `${verifyBaseUrl}${separator}token=${encodeURIComponent(options.verificationCode || "")}` : "";
   const textLines = [
     "Mero Kitab email verification",
     "",
-    `Verification Code: ${options.verificationCode}`,
+    `Verification Code: ${options.verificationCode || ""}`,
     verifyUrl ? `Verification Link: ${verifyUrl}` : "",
     "",
     "This code/link will expire in 24 hours.",
@@ -388,7 +396,7 @@ async function sendEmailVerificationEmail(options) {
     <div style="font-family: Arial, sans-serif; line-height: 1.5; color: #111;">
       <h2 style="margin-bottom: 12px;">Verify Your Mero Kitab Email</h2>
       <p>Your verification code is:</p>
-      <p style="font-size: 28px; font-weight: 700; letter-spacing: 6px; margin: 12px 0;">${options.verificationCode}</p>
+      <p style="font-size: 28px; font-weight: 700; letter-spacing: 6px; margin: 12px 0;">${options.verificationCode || ""}</p>
       ${verifyUrl ? `<p>You can also verify using this link:<br/><a href="${verifyUrl}">${verifyUrl}</a></p>` : ""}
       <p style="margin-top: 16px;">This code/link expires in 24 hours.</p>
     </div>
@@ -407,7 +415,7 @@ async function sendEmailVerificationEmail(options) {
     return false;
   }
 }
-function anonymizeUserData(userId) {
+function anonymizeUserData(userId: string) {
   const deletedEmail = `deleted+${Date.now()}@example.invalid`;
   const deletedUserId = `DELETED-${Date.now()}`;
   const replacementPassword = bcrypt.hashSync(createSecureToken(24), 12);
@@ -447,29 +455,29 @@ function anonymizeUserData(userId) {
     `).run(deletedUserId, deletedEmail, replacementPassword, userId);
   })();
 }
-function authMiddleware(req, res, next) {
+function authMiddleware(req: Request, res: Response, next: NextFunction) {
   const token = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.token;
   if (!token) return res.status(401).json({ error: "Not authenticated" });
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    req.userId = decoded.userId;
+    const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
+    req.userId = decoded.userId as string;
     next();
   } catch {
     return res.status(401).json({ error: "Invalid token" });
   }
 }
-function optionalAuth(req, _res, next) {
+function optionalAuth(req: Request, _res: Response, next: NextFunction) {
   const token = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.token;
   if (token) {
     try {
-      const decoded = jwt.verify(token, JWT_SECRET);
-      req.userId = decoded.userId;
+      const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
+      req.userId = decoded.userId as string;
     } catch {
     }
   }
   next();
 }
-async function resolveUserId(identifier) {
+async function resolveUserId(identifier: string) {
   const value = (identifier || "").trim();
   if (!value) return null;
   const user = await db.prepare(
@@ -477,7 +485,7 @@ async function resolveUserId(identifier) {
   ).get(value, value, value);
   return user?.id || null;
 }
-async function compressAndSaveImage(buffer, subdir, filename) {
+async function uploadToBlob(buffer: Buffer, subdir: string, filename: string) {
   const format2 = detectImageFormat(buffer);
   if (!format2) {
     throw new Error("Unsupported or invalid image data");
@@ -528,6 +536,69 @@ async function compressAndSaveImage(buffer, subdir, filename) {
     format: chosen.ext
   };
 }
+async function compressAndSaveImage(buffer: Buffer, subdir: string, filename: string) {
+  const format2 = detectImageFormat(buffer);
+  if (!format2) {
+    throw new Error("Unsupported or invalid image data");
+  }
+  const metadata = await sharp(buffer, { failOn: "error" }).metadata();
+  if (!metadata.width || !metadata.height) {
+    throw new Error("Could not read image dimensions");
+  }
+  if (metadata.width < 200 || metadata.height < 200) {
+    throw new Error("Image must be at least 200x200 pixels");
+  }
+  if (metadata.width > 6e3 || metadata.height > 6e3) {
+    throw new Error("Image dimensions are too large");
+  }
+  const originalSize = buffer.length;
+  const prepared = sharp(buffer).rotate().resize(900, 1200, { fit: "inside", withoutEnlargement: true });
+  const highResolution = (metadata.width || 0) * (metadata.height || 0) > 2e6;
+  const jpegQuality = highResolution ? 62 : 68;
+  const jpegBuffer = await prepared.clone().jpeg({ quality: jpegQuality, mozjpeg: true, progressive: true }).toBuffer();
+  const webpBuffer = await prepared.clone().webp({ quality: Math.max(58, jpegQuality - 3), effort: 6, smartSubsample: true }).toBuffer();
+  const candidates = [
+    { buffer, ext: format2.ext, contentType: format2.mime },
+    { buffer: jpegBuffer, ext: "jpg", contentType: "image/jpeg" },
+    { buffer: webpBuffer, ext: "webp", contentType: "image/webp" },
+  ];
+  let chosen = candidates[0];
+  for (const candidate of candidates.slice(1)) {
+    if (candidate.buffer.length < chosen.buffer.length) {
+      chosen = candidate;
+    }
+  }
+  const baseFilename = filename.replace(/\.[a-z0-9]+$/i, "");
+  const finalFilename = `${baseFilename}.${chosen.ext}`;
+  const storagePath = `${subdir}/${finalFilename}`;
+  const cloudUrl = await uploadBuffer({
+    blobPath: storagePath,
+    buffer: chosen.buffer,
+    contentType: chosen.contentType
+  });
+  if (!cloudUrl) {
+    const outputPath = path.join(UPLOAD_DIR, subdir, finalFilename);
+    await fs.promises.writeFile(outputPath, chosen.buffer);
+  }
+  return {
+    path: cloudUrl || `/uploads/${subdir}/${finalFilename}`,
+    originalSize,
+    compressedSize: chosen.buffer.length,
+    format: chosen.ext
+  };
+}
+async function uploadFile(options: { buffer: Buffer; subdir: string; filename: string; contentType: string }) {
+  const storagePath = `${options.subdir}/${options.filename}`;
+  const cloudUrl = await uploadBuffer({
+    blobPath: storagePath,
+    buffer: options.buffer,
+    contentType: options.contentType
+  });
+  if (cloudUrl) return cloudUrl;
+  const outputPath = path.join(UPLOAD_DIR, options.subdir, options.filename);
+  await fs.promises.writeFile(outputPath, options.buffer);
+  return `/uploads/${storagePath}`;
+}
 async function saveUploadBuffer(options) {
   const storagePath = `${options.subdir}/${options.filename}`;
   const cloudUrl = await uploadBuffer({
@@ -540,7 +611,7 @@ async function saveUploadBuffer(options) {
   await fs.promises.writeFile(outputPath, options.buffer);
   return `/uploads/${storagePath}`;
 }
-function detectImageFormat(buffer) {
+function detectImageFormat(buffer: Buffer) {
   if (buffer.length < 12) return null;
   const isJpeg = buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255;
   if (isJpeg) return { mime: "image/jpeg", ext: "jpg" };
@@ -605,9 +676,9 @@ function normalizeCategory(value) {
   if (lower.includes("soft") || lower.includes("digital") || lower.includes("pdf")) return "Softcopy";
   return "Fiction";
 }
-function parseBookCategories(rawCategories, fallbackCategory) {
-  const output = /* @__PURE__ */ new Set();
-  const addCategory = (value) => {
+function parseBookCategories(rawCategories: string | string[], fallbackCategory?: string): string[] {
+  const output = /* @__PURE__ */ new Set<string>();
+  const addCategory = (value: string) => {
     if (!value.trim()) return;
     output.add(normalizeCategory(value));
   };
@@ -625,6 +696,10 @@ function parseBookCategories(rawCategories, fallbackCategory) {
     } catch {
       text.split(",").forEach(addCategory);
     }
+  } else if (Array.isArray(rawCategories)) {
+    rawCategories.forEach(item => {
+      if (typeof item === 'string') addCategory(item);
+    });
   }
   if (typeof fallbackCategory === "string" && fallbackCategory.trim()) {
     addCategory(fallbackCategory);
@@ -634,10 +709,10 @@ function parseBookCategories(rawCategories, fallbackCategory) {
   }
   return Array.from(output);
 }
-function escapeHtml(value) {
+function escapeHtml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
-async function createSoftcopyCoverImage(options) {
+async function createSoftcopyCoverImage(options: { title: string; author: string; sellerName: string; categories: string[] }) {
   const filename = `softcopy-cover-${uuidv4()}-${Date.now()}.jpg`;
   const categoryLine = options.categories.filter((item) => item !== "Softcopy").slice(0, 2).join(" \xB7 ");
   const safeTitle = escapeHtml(options.title || "Digital Book");
@@ -683,7 +758,7 @@ async function createSoftcopyCoverImage(options) {
     contentType: "image/jpeg"
   });
 }
-async function detectIfBookImage(buffer) {
+async function detectIfBookImage(buffer: Buffer) {
   const format2 = detectImageFormat(buffer);
   if (!format2) {
     return { isBook: false, confidence: 0, reasons: ["invalid_format"] };
@@ -748,7 +823,7 @@ async function detectIfBookImage(buffer) {
   const isBook = confidence >= 0.62 && aspect >= 1.05;
   return { isBook, confidence, reasons };
 }
-async function calculateEdgeDensity(buffer) {
+async function calculateEdgeDensity(buffer: Buffer): Promise<number> {
   try {
     const { data, info } = await sharp(buffer).rotate().resize(360, 540, { fit: "inside", withoutEnlargement: true }).grayscale().convolve({
       width: 3,
@@ -775,7 +850,7 @@ async function calculateEdgeDensity(buffer) {
     return 0;
   }
 }
-function getDistance(lat1, lon1, lat2, lon2) {
+function getDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371;
   const dLat = (lat2 - lat1) * Math.PI / 180;
   const dLon = (lon2 - lon1) * Math.PI / 180;
@@ -783,7 +858,7 @@ function getDistance(lat1, lon1, lat2, lon2) {
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return Math.round(R * c * 10) / 10;
 }
-function hasValidCoordinates(lat, lon) {
+function hasValidCoordinates(lat: number, lon: number): boolean {
   const parsedLat = Number(lat);
   const parsedLon = Number(lon);
   if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLon)) return false;
@@ -792,76 +867,101 @@ function hasValidCoordinates(lat, lon) {
   if (Math.abs(parsedLat) < 1e-6 && Math.abs(parsedLon) < 1e-6) return false;
   return true;
 }
-async function sendFirebasePush(options) {
-  const uniqueTokens = Array.from(new Set(options.tokens.filter(Boolean))).slice(0, 500);
-  if (!uniqueTokens.length || !FIREBASE_SERVER_KEY) {
-    return { sent: 0, skipped: true };
-  }
-  let sent = 0;
-  for (const token of uniqueTokens) {
+
+function asBooleanDbFlag(value: any): boolean {
+  if (value === true || value === 1) return true;
+  const normalized = String(value || "").trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "t";
+}
+
+async function withDistributedJobLock(lockKey: string, task: () => Promise<any>): Promise<boolean> {
+  const row = await db.prepare("SELECT pg_try_advisory_lock(?) as locked").get(lockKey);
+  const locked = asBooleanDbFlag(row?.locked);
+  if (!locked) return false;
+  try {
+    await task();
+    return true;
+  } finally {
     try {
-      const response = await fetch("https://fcm.googleapis.com/fcm/send", {
-        method: "POST",
-        headers: {
-          Authorization: `key=${FIREBASE_SERVER_KEY}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          to: token,
-          priority: "high",
-          notification: {
-            title: options.title,
-            body: options.body,
-            sound: "default"
-          },
-          data: options.data || {}
-        })
-      });
-      if (response.ok) sent += 1;
+      await db.prepare("SELECT pg_advisory_unlock(?) as unlocked").get(lockKey);
     } catch {
     }
   }
-  return { sent, skipped: false };
 }
-async function notifyNearbyUsersAboutNewBook(options) {
-  const radius = Math.max(1, Math.min(30, options.radiusKm || 8));
+async function sendFirebasePush(options: { tokens: string[]; title: string; body: string; data?: Record<string, any> }) {
+  const uniqueTokens = Array.from(new Set(options.tokens.filter(Boolean))).slice(0, 1000);
+  if (!uniqueTokens.length || !FIREBASE_SERVER_KEY) {
+    return { sent: 0, skipped: true };
+  }
+
+  try {
+    const response = await fetch("https://fcm.googleapis.com/fcm/send", {
+      method: "POST",
+      headers: {
+        Authorization: `key=${FIREBASE_SERVER_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        registration_ids: uniqueTokens,
+        priority: "high",
+        notification: {
+          title: options.title,
+          body: options.body,
+          sound: "default"
+        },
+        data: options.data || {}
+      })
+    });
+
+    if (response.ok) {
+      const result = await response.json().catch(() => ({}));
+      return { sent: result.success || 0, skipped: false };
+    }
+  } catch (error) {
+    console.error("FCM push error:", error);
+  }
+
+  return { sent: 0, skipped: false };
+}
+async function notifyNearbyUsersAboutNewBook({ bookId, sellerId, sellerName, bookTitle, latitude, longitude, locationName, radiusKm }: { bookId: string; sellerId: any; sellerName: string; bookTitle: string; latitude: number; longitude: number; locationName: string; radiusKm?: number }) {
+  const radius = Math.max(1, Math.min(30, radiusKm || 8));
   const candidates = await db.prepare(`
     SELECT id, push_token, latitude, longitude, notifications_enabled
     FROM users
     WHERE id != ? AND notifications_enabled = 1
-  `).all(options.sellerId);
-  const nearby = candidates.map((user) => ({
+  `).all(sellerId);
+  const nearby = candidates.map((user: any) => ({
     ...user,
-    distance: getDistance(options.latitude, options.longitude, user.latitude, user.longitude)
+    distance: getDistance(latitude, longitude, user.latitude, user.longitude)
   })).filter((user) => user.distance <= radius);
   if (!nearby.length) return { recipients: 0, pushed: 0 };
   const title = "New Book Near You";
-  const message = `${options.sellerName} listed "${options.bookTitle}" near ${options.locationName}.`;
+  const message = `${sellerName} listed "${bookTitle}" near ${locationName}.`;
   const insertNotification = db.prepare(`
     INSERT INTO notifications (id, user_id, icon, title, message, type, reference_id)
     VALUES (?, ?, '\xF0\u0178\u201C\u0161', ?, ?, 'promo', ?)
   `);
-  const tx = db.transaction((rows) => {
+  const tx = db.transaction((rows: any[]) => {
     for (const row of rows) {
-      insertNotification.run(uuidv4(), row.id, title, message, options.bookId);
+      insertNotification.run(uuidv4(), row.id, title, message, bookId);
     }
   });
   tx(nearby);
   const pushResult = await sendFirebasePush({
-    tokens: nearby.map((row) => row.push_token).filter(Boolean),
+    tokens: nearby.map((row: any) => row.push_token).filter(Boolean),
     title,
     body: message,
     data: {
       type: "nearby_book",
-      bookId: options.bookId
+      bookId: bookId
     }
   });
   return { recipients: nearby.length, pushed: pushResult.sent };
 }
-function toSearchTokens(query) {
+function toSearchTokens(query: string): string[] {
   return query.toLowerCase().split(/[^a-z0-9]+/).map((token) => token.trim()).filter(Boolean).slice(0, 12);
 }
-function buildSupportBotReply(message) {
+function buildSupportBotReply(message: string): string {
   const q = message.toLowerCase();
   if (/sell|listing|post/.test(q)) {
     return "To sell on MeroKitab, add a clear cover photo, price, and description. Verified sellers with accurate details close deals faster.";
@@ -880,7 +980,7 @@ function buildSupportBotReply(message) {
   }
   return "MeroKitab helps with second-hand and digital books: listing guidance, buyer safety, payments, and seller trust. Ask about selling, buying, PDF, or reports.";
 }
-function getSellerLevel(totalSold) {
+function getSellerLevel(totalSold: number) {
   const levels = [
     { min: 0, name: "Seed", icon: "\xC3\xB0\xC5\xB8\xC5\u2019\xC2\xB1", next: "Sapling", nextTarget: 8 },
     { min: 8, name: "Sapling", icon: "\xC3\xB0\xC5\xB8\xC5\u2019\xC2\xBF", next: "Tree", nextTarget: 25 },
@@ -919,9 +1019,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   await db.prepare(
     "UPDATE books SET status = 'active', created_at = COALESCE(created_at, NOW()), updated_at = COALESCE(updated_at, NOW()) WHERE status IS NULL OR TRIM(status) = ''",
   ).run();
-  let sendRealtimeToUser = () => {
-  };
-  async function emitPaymentStatusEvent(orderId, source) {
+  let sendRealtimeToUser: (userId: any, payload: any) => void = () => { };
+  async function emitPaymentStatusEvent(orderId: string, source: string) {
     const order = await db.prepare(`
       SELECT id, order_number, buyer_id, seller_id, payment_method, payment_status,
              payment_reference, payment_failed_reason, payment_verified_at, total_amount, updated_at
@@ -939,7 +1038,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         payment_status: order.payment_status,
         payment_reference: order.payment_reference,
         payment_failed_reason: order.payment_failed_reason,
-        payment_verified_at: order.payment_verified_at,
         total_amount: order.total_amount,
         updated_at: order.updated_at
       },
@@ -968,11 +1066,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         INSERT INTO pending_signups (id, email, name, password_hash, reserved_user_id, token_hash, expires_at, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
       `).run(uuidv4(), input.email, input.name, hashedPassword, userId, buildHashedToken(verificationToken), addMinutes(60 * 24));
-      const verificationSent = await sendEmailVerificationEmail({
+      const verifySent = await sendEmailVerificationEmail({
         email: input.email,
+        verificationToken: verificationToken,
         verificationCode: verificationToken
       });
-      if (!verificationSent && IS_PRODUCTION) {
+      if (!verifySent && IS_PRODUCTION) {
         await db.prepare("DELETE FROM pending_signups WHERE email = ? AND used_at IS NULL").run(input.email);
         return res.status(503).json({ error: "Unable to send verification email right now. Please try again." });
       }
@@ -982,9 +1081,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         verificationRequired: true,
         ...exposeDevToken ? { devEmailVerificationToken: verificationToken, devEmailVerificationCode: verificationToken } : {}
       });
-    } catch (e) {
-      const message = e?.message || "Signup failed";
-      return res.status(500).json({ error: message });
+    } catch (e: any) {
+      console.error("Signup verify error:", e);
+      return res.status(500).json({ error: "Verification failed", message: e.message });
     }
   });
   app.post("/api/auth/verify-email", async (req, res) => {
@@ -1078,11 +1177,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
       `).run(uuidv4(), pending.email, pending.name, pending.password_hash, pending.reserved_user_id, buildHashedToken(verificationToken), addMinutes(60 * 24));
     }
-    const verificationSent = await sendEmailVerificationEmail({
-      email: input.email,
+    const verifySent = await sendEmailVerificationEmail({
+      email: user ? user.email : input.email,
+      verificationToken: verificationToken,
       verificationCode: verificationToken
     });
-    if (!verificationSent && IS_PRODUCTION) {
+    if (!verifySent && IS_PRODUCTION) {
       return res.status(503).json({ error: "Unable to send verification email right now. Please try again." });
     }
     const exposeDevToken = !IS_PRODUCTION && process.env.EXPOSE_DEV_TOKENS !== "false";
@@ -1442,9 +1542,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       page = "1",
       limit = "20"
     } = req.query;
-    const pageNumber = Math.max(1, Math.floor(toNumber(page, 1)));
-    const limitNumber = Math.min(50, Math.max(1, Math.floor(toNumber(limit, 20))));
-
+    const pageNumber = Math.max(1, toNumber(req.query.page, 1));
+    const limitNumber = Math.max(1, Math.min(100, toNumber(req.query.limit, 20)));
     let userLat;
     let userLng;
     if (lat !== void 0 && lng !== void 0) {
@@ -1498,8 +1597,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
     const favoriteUserId = req.userId || null;
     let query = `
-      SELECT b.*, u.user_id as seller_user_id, u.name as seller_name, u.avatar_url as seller_avatar, u.rating as seller_rating,
-        u.review_count as seller_review_count, u.is_verified as seller_verified, u.total_sold as seller_total_sold, u.seller_level,
+      SELECT
+        b.id,
+        b.seller_id,
+        b.title,
+        b.author,
+        b.publisher,
+        b.description,
+        b.price,
+        b.original_price,
+        b.condition,
+        b.category,
+        b.categories,
+        b.is_softcopy,
+        b.pdf_url,
+        b.negotiable,
+        b.image_url,
+        b.latitude,
+        b.longitude,
+        b.location_name,
+        b.status,
+        b.created_at,
+        b.updated_at,
+        b.pickup_location,
+        u.user_id as seller_user_id,
+        u.name as seller_name,
+        u.avatar_url as seller_avatar,
         u.location_name as seller_location,
         CASE
           WHEN CAST(? AS TEXT) IS NULL THEN 0
@@ -1529,8 +1652,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     query += " LIMIT ? OFFSET ?";
     queryParams.push(limitNumber, offset);
 
-    const booksRaw = await db.prepare(query).all(...queryParams);
-    const books = booksRaw.map((row) => {
+    const booksRaw = await db.prepare(query).all(...queryParams) as any[];
+    const books = booksRaw.map((row: any) => {
       const distance = hasUserCoords && hasValidCoordinates(row.latitude, row.longitude)
         ? getDistance(userLat, userLng, row.latitude, row.longitude)
         : null;
@@ -1561,13 +1684,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
     `).get(req.params.id);
     if (!book) return res.status(404).json({ error: "Book not found" });
     await db.prepare("UPDATE books SET views = views + 1 WHERE id = ?").run(req.params.id);
+    const sellerLevel = getSellerLevel(toNumber(book.seller_total_sold, 0));
     const reviews = await db.prepare(`
       SELECT r.*, u.name as reviewer_name, u.avatar_url as reviewer_avatar
       FROM reviews r JOIN users u ON r.reviewer_id = u.id
       WHERE r.book_id = ? ORDER BY r.created_at DESC LIMIT 10
-    `).all(req.params.id);
-    const isFavorited = req.userId ? !!await db.prepare("SELECT 1 FROM favorites WHERE user_id = ? AND book_id = ?").get(req.userId, req.params.id) : false;
-    const sellerLevel = getSellerLevel(book.seller_total_sold);
+    `).all(req.params.id) as any[];
+    const isFavorited = (req as any).userId ? !!await db.prepare("SELECT 1 FROM favorites WHERE user_id = ? AND book_id = ?").get((req as any).userId, req.params.id) : false;
     res.json({ ...book, reviews, is_favorited: isFavorited, seller_level_info: sellerLevel });
   });
   app.post(
@@ -1581,9 +1704,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const input = parseBody(createBookSchema, req.body, res);
       if (!input) return;
       try {
-        const files = req.files || {};
-        const imageFile = files.image?.[0];
-        const pdfFile = files.pdf?.[0];
+        const files = (req.files as any) || {};
+        const imageFile = files.image?.[0] as Express.Multer.File | undefined;
+        const pdfFile = files.pdf?.[0] as Express.Multer.File | undefined;
         const categories = parseBookCategories(input.categories, input.category);
         let isSoftcopy = boolFromUnknown(input.is_softcopy) || categories.includes("Softcopy") || Boolean(pdfFile);
         const priceValue = toNumber(input.price, 0);
@@ -1611,7 +1734,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const primaryCategory = categories.find((item) => item !== "Softcopy") || (isSoftcopy ? "Softcopy" : categories[0] || "Fiction");
         let imageUrl = "";
         let pdfUrl = "";
-        let mlResult = {};
+        let mlResult: any = {};
         const filenameSuggestion = imageFile ? guessBookTitleFromFilename(imageFile.originalname) : "";
         if (imageFile) {
           if (!detectImageFormat(imageFile.buffer)) {
@@ -1652,7 +1775,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             contentType: "application/pdf"
           });
         }
-        const user = await db.prepare("SELECT name, phone, latitude, longitude, location_name FROM users WHERE id = ?").get(req.userId);
+        const user = await db.prepare("SELECT name, phone, latitude, longitude, location_name FROM users WHERE id = ?").get(req.userId) as { name: string; phone: string; latitude: number; longitude: number; location_name: string } | undefined;
         if (!user) {
           return res.status(404).json({ error: "Seller not found" });
         }
@@ -1733,7 +1856,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           message: "Book listed successfully!"
         });
       } catch (e) {
-        const message = e?.message || "Unable to create book";
+        const message = (e as Error)?.message || "Unable to create book";
         const status = /image|pdf|invalid|dimension|signature|reject/i.test(message) ? 400 : 500;
         res.status(status).json({ error: message });
       }
@@ -1781,13 +1904,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
     ]),
     async (req, res) => {
       try {
-        const book = await db.prepare("SELECT seller_id, is_softcopy, price, image_url, pdf_url FROM books WHERE id = ?").get(req.params.id);
+        const book = await db.prepare("SELECT seller_id, is_softcopy, price, image_url, pdf_url FROM books WHERE id = ?").get(req.params.id) as { seller_id: string; is_softcopy: number; price: number; image_url: string; pdf_url: string } | undefined;
         if (!book) return res.status(404).json({ error: "Book not found" });
         if (book.seller_id !== req.userId) return res.status(403).json({ error: "Not your book" });
 
         const files = (req.files || {}) as any;
-        const imageFile = files.image?.[0];
-        const pdfFile = files.pdf?.[0];
+        const imageFile: Express.Multer.File | undefined = files.image?.[0];
+        const pdfFile: Express.Multer.File | undefined = files.pdf?.[0];
 
         const title = req.body?.title !== undefined ? String(req.body.title) : null;
         const author = req.body?.author !== undefined ? String(req.body.author) : null;
@@ -1801,7 +1924,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const rawPrice = req.body?.price;
         const hasPriceUpdate = rawPrice !== undefined && String(rawPrice).trim() !== "";
         const parsedPrice = hasPriceUpdate ? Number(rawPrice) : null;
-        if (hasPriceUpdate && !Number.isFinite(parsedPrice)) {
+        if (hasPriceUpdate && !Number.isFinite(parsedPrice as number)) {
           return res.status(400).json({ error: "Invalid price value" });
         }
 
@@ -1886,7 +2009,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           pdf_url: pdfUrl || book.pdf_url
         });
       } catch (e) {
-        const message = e?.message || "Unable to update book";
+        const message = (e as Error)?.message || "Unable to update book";
         const statusCode = /image|pdf|invalid|dimension|signature|reject/i.test(message) ? 400 : 500;
         res.status(statusCode).json({ error: message });
       }
@@ -1894,11 +2017,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   );
   app.post("/api/favorites/:bookId", authMiddleware, async (req, res) => {
     try {
-      await db.prepare("INSERT INTO favorites (id, user_id, book_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(uuidv4(), req.userId, req.params.bookId);
-      await db.prepare("UPDATE books SET favorites_count = favorites_count + 1 WHERE id = ?").run(req.params.bookId);
+      const insertResult = await db.prepare("INSERT INTO favorites (id, user_id, book_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(uuidv4(), req.userId, req.params.bookId);
+      if (insertResult.changes > 0) {
+        await db.prepare("UPDATE books SET favorites_count = favorites_count + 1 WHERE id = ?").run(req.params.bookId);
+      }
       res.json({ message: "Added to favorites" });
     } catch (e) {
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: (e as Error).message });
     }
   });
   app.delete("/api/favorites/:bookId", authMiddleware, async (req, res) => {
@@ -1919,7 +2044,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       SELECT c.*, b.title, b.author, b.price, b.original_price, b.condition, b.image_url, b.is_softcopy, b.seller_id,
         u.name as seller_name FROM cart c JOIN books b ON c.book_id = b.id JOIN users u ON b.seller_id = u.id
       WHERE c.user_id = ?
-    `).all(req.userId);
+    `).all(req.userId) as any[];
     const subtotal = items.reduce((sum, item) => {
       const unitPrice = toNumber(item.is_softcopy) === 1 && toNumber(item.price) <= 1 ? 0 : toNumber(item.price);
       return sum + unitPrice * toNumber(item.quantity, 1);
@@ -1929,10 +2054,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
   app.post("/api/cart", authMiddleware, async (req, res) => {
     const { bookId } = req.body;
-    const book = await db.prepare("SELECT * FROM books WHERE id = ? AND status = 'active'").get(bookId);
+    const book = await db.prepare("SELECT * FROM books WHERE id = ? AND status = 'active'").get(bookId) as any;
     if (!book) return res.status(400).json({ error: "Book not available" });
     if (book.seller_id === req.userId) return res.status(400).json({ error: "You cannot add your own listing to cart" });
-    const existing = await db.prepare("SELECT id FROM cart WHERE user_id = ? AND book_id = ?").get(req.userId, bookId);
+    const existing = await db.prepare("SELECT id FROM cart WHERE user_id = ? AND book_id = ?").get(req.userId, bookId) as any;
     if (existing) return res.status(400).json({ error: "Already in cart" });
     await db.prepare("INSERT INTO cart (id, user_id, book_id) VALUES (?, ?, ?)").run(uuidv4(), req.userId, bookId);
     res.json({ message: "Added to cart" });
@@ -1955,16 +2080,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!input) return;
     const paymentMethod = input.paymentMethod;
     const deliveryAddress = input.deliveryAddress?.trim() || "";
-    const user = await db.prepare("SELECT * FROM users WHERE id = ?").get(req.userId);
+    const user = await db.prepare("SELECT * FROM users WHERE id = ?").get(req.userId) as any;
     if (!user) return res.status(404).json({ error: "User not found" });
     try {
-      const result = db.transaction(async () => {
+      const resultPromise = db.transaction(async () => {
         const cartItems = await db.prepare(`
           SELECT c.*, b.price, b.seller_id, b.title, b.status
           FROM cart c
           JOIN books b ON c.book_id = b.id
           WHERE c.user_id = ?
-        `).all(req.userId);
+        `).all(req.userId) as any[];
         if (!cartItems.length) {
           throw new Error("Cart is empty");
         }
@@ -1984,7 +2109,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         let total = 0;
         for (const [sellerId, items] of sellerGroups) {
           const orderId = uuidv4();
-          const orderNumber = `MK-${Date.now()}-${Math.floor(1e3 + Math.random() * 9e3)}-${orders.length + 1}`;
+          const orderNumber: string = `${Date.now()}-${Math.floor(Math.random() * 1e4)}-${orders.length + 1}`;
           const orderTotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
           const orderComm = Math.round(orderTotal * 0.05);
           const orderGrandTotal = orderTotal + orderComm;
@@ -2028,6 +2153,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await db.prepare("DELETE FROM cart WHERE user_id = ?").run(req.userId);
         return { orders, total };
       })();
+      const result = await resultPromise as any;
       const autoConfirmInDev = process.env.NODE_ENV !== "production" && process.env.AUTO_CONFIRM_PAYMENTS_IN_DEV !== "false";
       if (autoConfirmInDev) {
         for (const order of result.orders) {
@@ -2076,13 +2202,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
     query += " ORDER BY o.created_at DESC";
     const orders = await db.prepare(query).all(...params);
-    for (const order of orders) {
-      order.items = await db.prepare(`
-        SELECT oi.*, b.title, b.author, b.image_url, b.condition
-        FROM order_items oi JOIN books b ON oi.book_id = b.id WHERE oi.order_id = ?
-      `).all(order.id);
+    if (orders.length === 0) return res.json({ orders });
+
+    const orderIds = orders
+      .map((order) => String(order.id || "").trim())
+      .filter(Boolean);
+    if (orderIds.length === 0) return res.json({ orders });
+
+    const placeholders = orderIds.map(() => "?").join(", ");
+    const itemRows = await db.prepare(`
+      SELECT oi.*, b.title, b.author, b.image_url, b.condition
+      FROM order_items oi
+      JOIN books b ON oi.book_id = b.id
+      WHERE oi.order_id IN (${placeholders})
+    `).all(...orderIds);
+
+    const itemsByOrderId = /* @__PURE__ */ new Map();
+    for (const row of itemRows) {
+      const key = String(row.order_id || "");
+      if (!itemsByOrderId.has(key)) itemsByOrderId.set(key, []);
+      itemsByOrderId.get(key).push(row);
     }
-    res.json({ orders });
+
+    const ordersWithItems = orders.map((order) => ({
+      ...order,
+      items: itemsByOrderId.get(String(order.id || "")) || [],
+    }));
+
+    res.json({ orders: ordersWithItems });
   });
   app.get("/api/orders/:id", authMiddleware, async (req, res) => {
     const order = await db.prepare(`
@@ -2148,7 +2295,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       WHERE o.buyer_id = ? OR o.seller_id = ?
       ORDER BY pe.created_at DESC
       LIMIT ?
-    `).all(req.userId, req.userId, limit);
+    `).all(req.userId, req.userId, limit) as any[];
     const summary = events.reduce(
       (acc, event) => {
         acc.total += 1;
@@ -2159,7 +2306,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       },
       { total: 0, completed: 0, failed: 0, pending: 0 }
     );
-    const normalizedEvents = events.map((event) => {
+    const normalizedEvents = events.map((event: any) => {
       let payload = {};
       try {
         payload = event.payload ? JSON.parse(event.payload) : {};
@@ -2223,21 +2370,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(400).json({ error: message });
     }
   });
-  app.get("/api/payments/esewa/checkout/:orderId", async (req, res) => {
+  app.get("/api/payments/esewa/checkout/:orderId", async (req: any, res: any) => {
     try {
       const orderId = typeof req.params.orderId === "string" ? req.params.orderId.trim() : "";
       const session = typeof req.query?.session === "string" ? req.query.session.trim() : "";
       if (!orderId || !session) return res.status(400).send("Missing checkout session");
       const order = await db.prepare("SELECT payment_provider_data FROM orders WHERE id = ?").get(orderId);
       if (!order) return res.status(404).send("Order not found");
-      let providerData = {};
-      try {
-        providerData = order.payment_provider_data ? JSON.parse(order.payment_provider_data) : {};
-      } catch {
-        providerData = {};
-      }
-      const savedSession = typeof providerData.sessionToken === "string" ? providerData.sessionToken : "";
+      const providerData = (order.payment_provider_data ? JSON.parse(order.payment_provider_data) : {}) as any;
       const form = providerData.form || {};
+      const savedSession = typeof providerData.sessionToken === "string" ? providerData.sessionToken : "";
       if (!savedSession || savedSession !== session || !form.paymentUrl || !form.fields) {
         return res.status(403).send("Invalid or expired checkout session");
       }
@@ -2389,7 +2531,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   async function handleEsewaCallback(req, res) {
     try {
       const encodedPayload = typeof req.body?.data === "string" ? req.body.data : typeof req.query?.data === "string" ? req.query.data : "";
-      let decodedPayload = {};
+      let decodedPayload: any = {};
       if (encodedPayload) {
         try {
           const decodedText = Buffer.from(encodedPayload, "base64").toString("utf8");
@@ -2452,7 +2594,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const webhookSecret = process.env.KHALTI_WEBHOOK_SECRET?.trim();
       if (webhookSecret) {
         const signature = req.header("x-khalti-signature") || req.header("x-signature") || "";
-        const rawBody = req.rawBody;
+        const rawBody = (req as any).rawBody;
         if (!signature || !rawBody || !verifyKhaltiWebhookSignature(rawBody, signature, webhookSecret)) {
           return res.status(401).json({ error: "Invalid Khalti webhook signature" });
         }
@@ -3009,22 +3151,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!Number.isFinite(ratingValue) || ratingValue !== 5) {
       return res.status(400).json({ error: "Rating must be exactly 5 stars" });
     }
-    const reviewedUserId = resolveUserId(typeof userId === "string" ? userId : "");
-    if (!reviewedUserId) {
-      return res.status(400).json({ error: "Seller not found for review" });
-    }
-    if (reviewedUserId === req.userId) {
+    const targetSellerId = String(req.body.userId || "");
+    const currentUserId = (req as any).userId;
+    if (targetSellerId === currentUserId) {
       return res.status(400).json({ error: "You cannot review yourself." });
     }
-    const existing = await db.prepare("SELECT id FROM reviews WHERE reviewer_id = ? AND reviewed_user_id = ? LIMIT 1").get(req.userId, reviewedUserId);
+    const existing = await db.prepare("SELECT id FROM reviews WHERE reviewer_id = ? AND reviewed_user_id = ? LIMIT 1").get(currentUserId, targetSellerId) as any;
     if (existing) {
-      await db.prepare("UPDATE reviews SET rating = ?, comment = ?, book_id = COALESCE(?, book_id) WHERE id = ? AND reviewer_id = ?").run(ratingValue, comment || "", bookId || null, existing.id, req.userId);
-      refreshSellerReviewStats(reviewedUserId);
+      await db.prepare("UPDATE reviews SET rating = ?, comment = ?, book_id = COALESCE(?, book_id) WHERE id = ? AND reviewer_id = ?").run(ratingValue, comment || "", bookId || null, existing.id, currentUserId);
+      refreshSellerReviewStats(targetSellerId);
       return res.json({ message: "Review updated!" });
     }
-    await db.prepare("INSERT INTO reviews (id, reviewer_id, reviewed_user_id, book_id, rating, comment) VALUES (?, ?, ?, ?, ?, ?)").run(uuidv4(), req.userId, reviewedUserId, bookId || null, ratingValue, comment || "");
-    refreshSellerReviewStats(reviewedUserId);
-    res.json({ message: "Review submitted!" });
+    await db.prepare("INSERT INTO reviews (id, reviewer_id, reviewed_user_id, book_id, rating, comment) VALUES (?, ?, ?, ?, ?, ?)").run(uuidv4(), currentUserId, targetSellerId, bookId || null, ratingValue, comment || "");
+    refreshSellerReviewStats(targetSellerId);
+    res.status(201).json({ message: "Review posted!" });
   });
   app.put("/api/reviews/:id", authMiddleware, async (req, res) => {
     const { rating, comment } = req.body;
@@ -3133,7 +3273,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const params = [req.userId];
     if (status && status !== "all") {
       query += " AND status = ?";
-      params.push(status);
+      params.push(String(status));
     }
     query += " ORDER BY created_at DESC";
     const books = await db.prepare(query).all(...params);
@@ -3176,78 +3316,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     `).run(uuidv4(), req.userId, latitude, longitude, locationName || "");
     res.json({ message: "Location updated" });
   });
-  app.get("/api/ai/search", optionalAuth, async (req, res) => {
-    const rawQuery = String(req.query.q || "").trim();
-    if (!rawQuery) return res.json({ books: [], advice: "Enter a keyword to search books." });
-    const limit = Math.max(1, Math.min(20, toNumber(req.query.limit, 10)));
-    const tokens = toSearchTokens(rawQuery);
-    const queryLower = rawQuery.toLowerCase();
-    let userLat;
-    let userLng;
-    if (req.query.lat !== void 0 && req.query.lng !== void 0) {
-      userLat = toNumber(req.query.lat);
-      userLng = toNumber(req.query.lng);
-    } else if (req.userId) {
-      const user = await db.prepare("SELECT latitude, longitude FROM users WHERE id = ?").get(req.userId);
-      if (user) {
-        userLat = toNumber(user.latitude);
-        userLng = toNumber(user.longitude);
-      }
-    }
-    const hasUserCoords = Number.isFinite(userLat) && Number.isFinite(userLng);
-    const rows = await db.prepare(`
-      SELECT b.*, u.user_id as seller_user_id, u.name as seller_name, u.location_name as seller_location
-      FROM books b
-      JOIN users u ON b.seller_id = u.id
-      WHERE b.status = 'active'
-      ORDER BY b.created_at DESC
-      LIMIT 250
-    `).all();
-    const ranked = rows.map((row) => {
-      const searchableText = [
-        row.title,
-        row.author,
-        row.publisher,
-        row.category,
-        row.categories,
-        row.description
-      ].filter(Boolean).join(" ").toLowerCase();
-      const distance = hasUserCoords ? getDistance(userLat, userLng, toNumber(row.latitude, userLat), toNumber(row.longitude, userLng)) : Number.POSITIVE_INFINITY;
-      let score = 0;
-      for (const token of tokens) {
-        if (searchableText.includes(token)) score += 4;
-        if (String(row.title || "").toLowerCase().includes(token)) score += 3;
-      }
-      if (searchableText.includes(queryLower)) score += 6;
-      if (/(cheap|sasto|budget|low)/.test(queryLower) && toNumber(row.price) <= 150) score += 4;
-      if (hasUserCoords && /(near|nearby|najeek|close)/.test(queryLower) && distance <= 5) score += 5;
-      if (/(soft|pdf|digital|ebook)/.test(queryLower) && (toNumber(row.is_softcopy) === 1 || String(row.category) === "Softcopy")) score += 5;
-      if (/(study|exam|education|college|school|entrance)/.test(queryLower) && /(education|science|technology)/i.test(String(row.category))) score += 4;
-      if (/(new|fresh|mint)/.test(queryLower) && /like new/i.test(String(row.condition))) score += 3;
-      if (/(negotiable|bargain)/.test(queryLower) && toNumber(row.negotiable) === 1) score += 2;
-      return { row: { ...row, distance: Number.isFinite(distance) ? distance : null }, score };
-    }).filter((item) => item.score > 0).sort((a, b) => b.score - a.score || a.row.distance - b.row.distance || String(b.row.created_at).localeCompare(String(a.row.created_at))).slice(0, limit).map((item) => ({ ...item.row, ai_score: item.score }));
-    let advice = "Try adding title, author, price, condition, or area keywords.";
-    if (/(near|nearby|najeek|close)/.test(queryLower)) {
-      advice = hasUserCoords ? "Showing books ranked by distance first." : "Enable precise location in profile to rank by nearby distance.";
-    }
-    if (/(soft|pdf|digital|ebook)/.test(queryLower)) advice = "Digital and PDF-ready books are prioritized.";
-    if (/(cheap|sasto|budget|low)/.test(queryLower)) advice = "Budget-friendly listings are prioritized.";
-    res.json({ books: ranked, advice });
-  });
-  app.post("/api/ai/chatbot", (req, res) => {
-    const input = parseBody(aiChatSchema, req.body, res);
-    if (!input) return;
-    const answer = buildSupportBotReply(input.message);
-    res.json({
-      answer,
-      suggestions: [
-        "How do I safely buy second-hand books?",
-        "How do I list a digital PDF softcopy?",
-        "How does seller reporting work on MeroKitab?"
-      ]
-    });
-  });
+
   app.get("/healthz", (_req, res) => {
     res.json({
       status: "ok",
@@ -3308,12 +3377,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
   );
   if (backupIntervalMs > 0) {
     setInterval(() => {
-      try {
-        createDatabaseBackup();
-        pruneOldBackups();
-      } catch (error) {
-        console.error("Scheduled backup error:", error);
-      }
+      void withDistributedJobLock("90031", async () => {
+        try {
+          createDatabaseBackup();
+          pruneOldBackups();
+        } catch (error) {
+          console.error("Scheduled backup error:", error);
+        }
+      }).catch((error) => {
+        console.error("Scheduled backup lock error:", error);
+      });
     }, backupIntervalMs).unref();
   }
   const reconcileIntervalMs = Number(
@@ -3323,34 +3396,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const expireMinutes = Math.max(5, Number(process.env.PAYMENT_PENDING_EXPIRE_MINUTES) || 60);
     const reconcileLimit = Math.max(1, Math.min(500, Number(process.env.PAYMENT_RECONCILE_BATCH_SIZE) || 100));
     setInterval(async () => {
-      try {
-        const now = Date.now();
-        const orders = await db.prepare(`
-          SELECT *
-          FROM orders
-          WHERE payment_status = 'pending'
-          ORDER BY created_at ASC
-          LIMIT ?
-        `).all(reconcileLimit);
-        for (const order of orders) {
-          const createdAt = Date.parse(order.created_at);
-          if (Number.isFinite(createdAt) && now - createdAt > expireMinutes * 60 * 1e3) {
-            markOrderPaymentFailed(db, {
-              orderId: order.id,
-              provider: order.payment_method,
-              reason: `Payment window expired after ${expireMinutes} minutes`,
-              payload: { source: "scheduled_reconcile_timeout" },
-              eventType: "reconciliation"
-            });
-            emitPaymentStatusEvent(order.id, "scheduled_reconcile_timeout");
-            continue;
+      void withDistributedJobLock("90032", async () => {
+        try {
+          const now = Date.now();
+          const orders = await db.prepare(`
+            SELECT *
+            FROM orders
+            WHERE payment_status = 'pending'
+            ORDER BY created_at ASC
+            LIMIT ?
+          `).all(reconcileLimit);
+          for (const order of orders) {
+            const createdAt = Date.parse(order.created_at);
+            if (Number.isFinite(createdAt) && now - createdAt > expireMinutes * 60 * 1e3) {
+              markOrderPaymentFailed(db, {
+                orderId: order.id,
+                provider: order.payment_method,
+                reason: `Payment window expired after ${expireMinutes} minutes`,
+                payload: { source: "scheduled_reconcile_timeout" },
+                eventType: "reconciliation"
+              });
+              emitPaymentStatusEvent(order.id, "scheduled_reconcile_timeout");
+              continue;
+            }
+            const output = await reconcileOrderPayment(db, order);
+            emitPaymentStatusEvent(output.orderId, "scheduled_reconcile");
           }
-          const output = await reconcileOrderPayment(db, order);
-          emitPaymentStatusEvent(output.orderId, "scheduled_reconcile");
+        } catch (error) {
+          console.error("Scheduled reconciliation error:", error);
         }
-      } catch (error) {
-        console.error("Scheduled reconciliation error:", error);
-      }
+      }).catch((error) => {
+        console.error("Scheduled reconciliation lock error:", error);
+      });
     }, reconcileIntervalMs).unref();
   }
   const httpServer = createServer(app);
@@ -3371,7 +3448,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return;
     }
     try {
-      const decoded = jwt.verify(token, JWT_SECRET);
+      const decoded = jwt.verify(token, JWT_SECRET) as any;
       socket.data.userId = decoded.userId;
       next();
     } catch {
@@ -3388,6 +3465,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     sockets.add(socket.id);
     ioUserSockets.set(userId, sockets);
     ioSocketToUser.set(socket.id, userId);
+
+    // Join a user-specific room for scalable broadcasting
+    socket.join(userId);
+
     if (sockets.size === 1) {
       void emitUserPresence(userId, true);
     }
@@ -3412,11 +3493,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
   });
   function broadcastToUser(userId, data) {
-    const socketIds = ioUserSockets.get(userId);
-    if (!socketIds || !socketIds.size) return;
-    for (const socketId of socketIds) {
-      io.to(socketId).emit("realtime_event", data);
-    }
+    // Rely on Socket.IO's room system which supports horizontal scaling adapters
+    io.to(userId).emit("realtime_event", data);
   }
   async function emitUserPresence(userId, isOnline) {
     const chats = await db.prepare("SELECT participant1_id, participant2_id FROM chats WHERE participant1_id = ? OR participant2_id = ?").all(userId, userId);
@@ -3433,7 +3511,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     }
   }
-  sendRealtimeToUser = broadcastToUser;
+  sendRealtimeToUser = (userId: any, payload: any) => {
+    broadcastToUser(userId, payload);
+  };
   async function handleWsMessage(userId, msg) {
     const messageType = typeof msg?.type === "string" ? msg.type : "chat_message";
     if (messageType === "typing") {

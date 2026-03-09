@@ -44,7 +44,7 @@ const FILTER_TOKEN_PATTERNS = FILTER_TOKENS.map(
 export default function BrowseScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ q?: string; category?: string; sort?: string; filter?: string }>();
-  const { books, aiSearch, markBrowseSeen } = useBooksState();
+  const { books, markBrowseSeen } = useBooksState();
   const { colors, t, profile } = useSessionState();
   const { width } = useWindowDimensions();
   
@@ -56,7 +56,6 @@ export default function BrowseScreen() {
   const [isSoftcopy, setIsSoftcopy] = useState(params.filter === "softcopy");
   const [sortBy, setSortBy] = useState(params.sort === "near" ? "Near Me" : "Newest");
   const [showFilters, setShowFilters] = useState(false);
-  const [isAiSearching, setIsAiSearching] = useState(false);
   const deferredSearch = useDeferredValue(search);
 
   function isOwnListingBook(book: { sellerPhone: string }) {
@@ -199,25 +198,7 @@ export default function BrowseScreen() {
     [],
   );
 
-  async function handleAiSearch() {
-    if (!search.trim()) return;
-    setIsAiSearching(true);
-    if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
-    // Save recent search
-    try {
-      const storedStr = await AsyncStorage.getItem("mk_recent_searches");
-      let recent = storedStr ? JSON.parse(storedStr) : [];
-      recent = [search.trim(), ...recent.filter((q: string) => q.toLowerCase() !== search.trim().toLowerCase())].slice(0, 5);
-      await AsyncStorage.setItem("mk_recent_searches", JSON.stringify(recent));
-    } catch {}
-
-    const result = await aiSearch(search);
-    if (typeof result === "string") {
-      setSearch(result);
-    }
-    setIsAiSearching(false);
-  }
 
   const topInset = Platform.OS === "web" ? 67 : insets.top;
 
@@ -240,19 +221,13 @@ export default function BrowseScreen() {
               placeholderTextColor={colors.textTertiary}
               value={search}
               onChangeText={setSearch}
-              onSubmitEditing={handleAiSearch}
+              onSubmitEditing={() => {}}
             />
-            {isAiSearching ? (
-              <ActivityIndicator size="small" color={colors.primary} />
-            ) : search ? (
+            {search ? (
               <Pressable onPress={() => setSearch("")}>
                 <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
               </Pressable>
-            ) : (
-              <Pressable onPress={handleAiSearch}>
-                <Ionicons name="sparkles" size={18} color={colors.primary} />
-              </Pressable>
-            )}
+            ) : null}
           </View>
           <Pressable 
             style={[styles.filterBtn, { backgroundColor: showFilters ? colors.primary : colors.card, borderColor: colors.border }]} 

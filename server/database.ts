@@ -458,6 +458,21 @@ export async function initDatabase() {
   await pool.query("CREATE INDEX IF NOT EXISTS idx_books_seller_status ON books(seller_id, status)");
   await pool.query("CREATE INDEX IF NOT EXISTS idx_books_price ON books(price)");
   await pool.query("CREATE INDEX IF NOT EXISTS idx_books_geo ON books(latitude, longitude)");
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS idx_books_search_fts
+    ON books
+    USING GIN (
+      to_tsvector(
+        'simple',
+        coalesce(title, '') || ' ' ||
+        coalesce(author, '') || ' ' ||
+        coalesce(publisher, '') || ' ' ||
+        coalesce(category, '') || ' ' ||
+        coalesce(categories, '') || ' ' ||
+        coalesce(description, '')
+      )
+    )
+  `);
   await pool.query("CREATE INDEX IF NOT EXISTS idx_favorites_user_book ON favorites(user_id, book_id)");
   await pool.query("CREATE INDEX IF NOT EXISTS idx_cart_user_book ON cart(user_id, book_id)");
   await pool.query("CREATE INDEX IF NOT EXISTS idx_messages_chat_created_at ON messages(chat_id, created_at DESC)");

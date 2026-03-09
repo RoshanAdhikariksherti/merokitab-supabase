@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useDeferredValue, useMemo, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable, Platform, TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -27,6 +27,7 @@ export default function CategoriesScreen() {
   const { books } = useBooksState();
   const { colors, t } = useSessionState();
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const topInset = Platform.OS === "web" ? 67 : insets.top;
 
   const availableBooks = useMemo(() => books.filter((book) => !book.isSold), [books]);
@@ -49,12 +50,12 @@ export default function CategoriesScreen() {
   }, [availableBooks]);
 
   const filteredCards = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     if (!q) return CATEGORY_CARDS;
     return CATEGORY_CARDS.filter((card) =>
       card.label.toLowerCase().includes(q) || card.description.toLowerCase().includes(q),
     );
-  }, [search]);
+  }, [deferredSearch]);
 
   function openCategory(category: BookCategory) {
     if (category === "Softcopy") {

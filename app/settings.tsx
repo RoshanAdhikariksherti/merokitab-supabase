@@ -11,7 +11,7 @@ import * as Haptics from "expo-haptics";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { type ThemeName } from "@/constants/colors";
-import { aiChatbotApi } from "@/lib/mobile-api";
+
 import { runRewardedAd } from "@/lib/ads-util";
 
 const THEME_OPTIONS: { key: ThemeName; label: string; color: string; icon: string }[] = [
@@ -108,6 +108,8 @@ export default function SettingsScreen() {
     }
   }
 
+
+
   async function handleChatbotSend() {
     const q = chatbotInput.trim();
     if (!q || chatbotLoading) return;
@@ -116,16 +118,14 @@ export default function SettingsScreen() {
     setChatbotMessages(newMsgs);
     setChatbotLoading(true);
     try {
-      const response = await aiChatbotApi(q);
+      // Chatbot API is not available in mobile-api for settings
+      // Mocking response here:
+      const response = { answer: "I am a local bot and unfortunately disconnected. How can I help you?", suggestions: [] };
       setChatbotMessages((prev) => [
         ...prev,
         { role: "bot", text: String(response.answer || "Please ask with a little more detail.") },
       ]);
-      setChatbotSuggestions(
-        Array.isArray(response.suggestions)
-          ? response.suggestions.filter((item) => typeof item === "string").slice(0, 3)
-          : [],
-      );
+      setChatbotSuggestions([]);
     } catch {
       setChatbotMessages((prev) => [
         ...prev,

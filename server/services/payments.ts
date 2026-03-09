@@ -63,12 +63,12 @@ export function mapProviderStatus(provider: PaymentProvider, statusValue: unknow
   return "failed";
 }
 
-async function getOrderById(database: DBLike, orderId: string): OrderRow | null {
-  const order = await database.prepare("SELECT * FROM orders WHERE id = ?").get(orderId) as OrderRow | undefined;
-  return order || null;
+async function getOrderById(database: DBLike, orderId: string): Promise<OrderRow | null> {
+  const result = await database.prepare("SELECT * FROM orders WHERE id = ?").get(orderId);
+  return result as OrderRow | null;
 }
 
-async function getOrderItems(database: DBLike, orderId: string): OrderItemRow[] {
+async function getOrderItems(database: DBLike, orderId: string): Promise<OrderItemRow[]> {
   return await database.prepare(`
     SELECT oi.order_id, oi.book_id, oi.quantity, oi.price, b.title
     FROM order_items oi
@@ -206,7 +206,7 @@ export async function initiateKhaltiPayment(options: {
   order: OrderRow;
   returnUrl: string;
   websiteUrl: string;
-}) {
+}): Promise<{ pidx: string; paymentUrl: string; expiresAt?: string; expiresIn?: number; raw: Record<string, unknown> }> {
   const url = `${getKhaltiBaseUrl()}/api/v2/epayment/initiate/`;
   const amountInPaisa = Math.round(Number(options.order.total_amount) * 100);
 
@@ -273,18 +273,18 @@ async function upsertPaymentEvent(database: DBLike, options: {
   eventType: string;
   status: string;
   payload: Record<string, unknown>;
-}) {
+}): Promise<void> {
   await database.prepare(`
     INSERT INTO payment_events (id, order_id, provider, event_type, status, payload, created_at, processed_at)
     VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())
   `).run(
-        uuidv4(),
-        options.orderId,
-        options.provider,
-        options.eventType,
-        options.status,
-        JSON.stringify(options.payload),
-      );
+    uuidv4(),
+    options.orderId,
+    options.provider,
+    options.eventType,
+    options.status,
+    JSON.stringify(options.payload),
+  );
 }
 
 export function markOrderPaymentFailed(database: DBLike, options: {
@@ -293,7 +293,7 @@ export function markOrderPaymentFailed(database: DBLike, options: {
   reason: string;
   payload?: Record<string, unknown>;
   eventType?: string;
-}) {
+}): Promise<{ order: OrderRow; alreadyProcessed: boolean }> {
   const result = database.transaction(async () => {
     const order = await getOrderById(database, options.orderId);
     if (!order) throw new Error("Order not found");
@@ -315,20 +315,20 @@ export function markOrderPaymentFailed(database: DBLike, options: {
           updated_at = NOW()
       WHERE id = ?
     `).run(
-            options.reason,
-            JSON.stringify({ ...currentProviderData, lastFailure: payload }),
-            order.id,
-          );
+      options.reason,
+      JSON.stringify({ ...currentProviderData, lastFailure: payload }),
+      order.id,
+    );
 
     const itemIds = await database.prepare("SELECT book_id FROM order_items WHERE order_id = ?").all(order.id) as Array<{ book_id: string }>;
     for (const item of itemIds) {
       await database.prepare("UPDATE books SET status = 'active', updated_at = NOW() WHERE id = ? AND status = 'reserved'")
-                .run(item.book_id);
+        .run(item.book_id);
     }
 
     const buyerFailureNotice = await database.prepare(
-          "SELECT id FROM notifications WHERE user_id = ? AND type = 'payment' AND reference_id = ?",
-        ).get(order.buyer_id, order.id);
+      "SELECT id FROM notifications WHERE user_id = ? AND type = 'payment' AND reference_id = ?",
+    ).get(order.buyer_id, order.id);
     if (!buyerFailureNotice) {
       await database.prepare(`
         INSERT INTO notifications (id, user_id, icon, title, message, type, reference_id)
@@ -356,7 +356,7 @@ export function markOrderPaymentCompleted(database: DBLike, options: {
   reference?: string;
   payload?: Record<string, unknown>;
   eventType?: string;
-}) {
+}): Promise<{ order: OrderRow; alreadyProcessed: boolean }> {
   const result = database.transaction(async () => {
     const order = await getOrderById(database, options.orderId);
     if (!order) throw new Error("Order not found");
@@ -384,10 +384,10 @@ export function markOrderPaymentCompleted(database: DBLike, options: {
           updated_at = NOW()
       WHERE id = ?
     `).run(
-            options.reference || "",
-            JSON.stringify({ ...currentProviderData, lastSuccess: payload }),
-            order.id,
-          );
+      options.reference || "",
+      JSON.stringify({ ...currentProviderData, lastSuccess: payload }),
+      order.id,
+    );
 
     for (const item of items) {
       await database.prepare("UPDATE books SET status = 'sold', updated_at = NOW() WHERE id = ?").run(item.book_id);
@@ -411,8 +411,8 @@ export function markOrderPaymentCompleted(database: DBLike, options: {
     const itemTitles = items.map((item) => item.title).join(", ");
 
     const buyerTxn = await database.prepare(
-          "SELECT id FROM transactions WHERE user_id = ? AND type = 'debit' AND reference_id = ?",
-        ).get(order.buyer_id, order.id);
+      "SELECT id FROM transactions WHERE user_id = ? AND type = 'debit' AND reference_id = ?",
+    ).get(order.buyer_id, order.id);
     if (!buyerTxn) {
       await database.prepare(`
         INSERT INTO transactions (id, user_id, type, amount, description, reference_id, status)
@@ -421,8 +421,8 @@ export function markOrderPaymentCompleted(database: DBLike, options: {
     }
 
     const sellerTxn = await database.prepare(
-          "SELECT id FROM transactions WHERE user_id = ? AND type = 'credit' AND reference_id = ?",
-        ).get(order.seller_id, order.id);
+      "SELECT id FROM transactions WHERE user_id = ? AND type = 'credit' AND reference_id = ?",
+    ).get(order.seller_id, order.id);
     if (!sellerTxn) {
       await database.prepare(`
         INSERT INTO transactions (id, user_id, type, amount, description, reference_id, status)
@@ -431,8 +431,8 @@ export function markOrderPaymentCompleted(database: DBLike, options: {
     }
 
     const sellerPaymentNotice = await database.prepare(
-          "SELECT id FROM notifications WHERE user_id = ? AND type = 'payment' AND reference_id = ?",
-        ).get(order.seller_id, order.id);
+      "SELECT id FROM notifications WHERE user_id = ? AND type = 'payment' AND reference_id = ?",
+    ).get(order.seller_id, order.id);
     if (!sellerPaymentNotice) {
       await database.prepare(`
         INSERT INTO notifications (id, user_id, icon, title, message, type, reference_id)
@@ -441,8 +441,8 @@ export function markOrderPaymentCompleted(database: DBLike, options: {
     }
 
     const buyerOrderNotice = await database.prepare(
-          "SELECT id FROM notifications WHERE user_id = ? AND type = 'order' AND reference_id = ?",
-        ).get(order.buyer_id, order.id);
+      "SELECT id FROM notifications WHERE user_id = ? AND type = 'order' AND reference_id = ?",
+    ).get(order.buyer_id, order.id);
     if (!buyerOrderNotice) {
       await database.prepare(`
         INSERT INTO notifications (id, user_id, icon, title, message, type, reference_id)
@@ -473,7 +473,7 @@ export function markOrderPaymentCompleted(database: DBLike, options: {
   return result;
 }
 
-export async function reconcileOrderPayment(database: DBLike, order: OrderRow) {
+export async function reconcileOrderPayment(database: DBLike, order: OrderRow): Promise<{ orderId: string; result: "already_completed" | "completed" | "failed" | "pending" | "pending_reference" }> {
   if (order.payment_status === "completed") {
     return { orderId: order.id, result: "already_completed" as const };
   }

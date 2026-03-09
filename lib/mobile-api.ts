@@ -1091,36 +1091,7 @@ export async function submitReportApi(payload: {
   });
 }
 
-export async function aiSearchBooksApi(query: string, options?: {
-  limit?: number;
-  lat?: number;
-  lng?: number;
-}) {
-  return apiRequest<{
-    books: Array<Record<string, unknown>>;
-    advice?: string;
-  }>({
-    path: "/api/ai/search",
-    auth: true,
-    params: {
-      q: query,
-      limit: options?.limit,
-      lat: options?.lat,
-      lng: options?.lng,
-    },
-  });
-}
 
-export async function aiChatbotApi(message: string) {
-  return apiRequest<{
-    answer: string;
-    suggestions?: string[];
-  }>({
-    path: "/api/ai/chatbot",
-    method: "POST",
-    body: { message },
-  });
-}
 
 export async function exportPrivacyDataApi() {
   return apiRequest<Record<string, unknown>>({

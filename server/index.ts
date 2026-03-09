@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
 import cookieParser from "cookie-parser";
+import compression from "compression";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import * as Sentry from "@sentry/node";
@@ -268,17 +269,30 @@ function setupBodyParsing(appInstance: express.Application) {
 }
 
 function setupRequestLogging(appInstance: express.Application) {
+  const configuredSampleRate = Number(process.env.API_LOG_SAMPLE_RATE);
+  const sampleRate = Number.isFinite(configuredSampleRate)
+    ? Math.max(0, Math.min(1, configuredSampleRate))
+    : (IS_PRODUCTION ? 0.05 : 1);
+  const slowRequestThresholdMs = Math.max(100, Number(process.env.API_SLOW_LOG_MS || 750));
+
   appInstance.use((req, res, next) => {
     const start = Date.now();
     const requestPath = req.path;
 
     res.on("finish", () => {
       if (!requestPath.startsWith("/api")) return;
+      const durationMs = Date.now() - start;
+      const shouldLog =
+        res.statusCode >= 400 ||
+        durationMs >= slowRequestThresholdMs ||
+        Math.random() < sampleRate;
+      if (!shouldLog) return;
+
       logger.info("api_request", {
         method: req.method,
         path: requestPath,
         statusCode: res.statusCode,
-        durationMs: Date.now() - start,
+        durationMs,
         ip: req.ip,
         userAgent: req.get("user-agent") || "",
       });
@@ -435,6 +449,7 @@ function setupErrorHandler(appInstance: express.Application) {
   setupCors(app);
   setupSecurityMiddleware(app);
   setupHttpsEnforcement(app);
+  app.use(compression());
   app.use(cookieParser());
   setupBodyParsing(app);
   setupRequestLogging(app);
