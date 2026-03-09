@@ -459,6 +459,7 @@ const DATA_REFRESH_INTERVALS_MS = {
   orders: 3 * 60 * 1000,
   notifications: 90 * 1000,
 } as const;
+const PUSH_TOKEN_CACHE_KEY = "mk_push_token_cache";
 
 type RefreshBucket = keyof typeof DATA_REFRESH_INTERVALS_MS;
 
@@ -1438,11 +1439,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
       void refreshOrders().catch(() => { });
       return;
     }
+
+    if (eventType === "new_book") {
+      const rawBook = (payload.book as Record<string, unknown> | undefined) || {};
+      const newBook = mapServerBook(rawBook);
+      setBooks((prev) => {
+        const alreadyExists = prev.some((b) => b.id === newBook.id);
+        if (alreadyExists) return prev;
+        return [newBook, ...prev];
+      });
+      setBrowseNewBooksCount((prev) => prev + 1);
+      return;
+    }
   }
 
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    void syncPushToken();
+  }, [isLoggedIn, profile.id]);
 
   useEffect(() => {
     let mounted = true;
@@ -1784,6 +1802,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }));
     } catch {
       // Ignore location sync failure.
+    }
+  }
+
+  async function syncPushToken() {
+    if (!notificationsModule) return;
+    try {
+      let { status } = await notificationsModule.getPermissionsAsync();
+      if (status !== "granted") {
+        const requested = await notificationsModule.requestPermissionsAsync();
+        status = requested.status;
+      }
+      if (status !== "granted") return;
+
+      const tokenPayload = await notificationsModule.getDevicePushTokenAsync();
+      const token = typeof tokenPayload?.data === "string" ? tokenPayload.data.trim() : "";
+      if (!token) return;
+
+      const tokenFingerprint = `${Platform.OS}:${token}`;
+      const cachedFingerprint = await AsyncStorage.getItem(PUSH_TOKEN_CACHE_KEY);
+      if (cachedFingerprint === tokenFingerprint) return;
+
+      await registerPushTokenApi(token, Platform.OS);
+      await AsyncStorage.setItem(PUSH_TOKEN_CACHE_KEY, tokenFingerprint);
+    } catch (error) {
+      console.warn("Push token registration failed", error);
     }
   }
 
@@ -2193,6 +2236,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   async function logout() {
     disconnectRealtime();
     await clearAuthToken();
+    await AsyncStorage.removeItem(PUSH_TOKEN_CACHE_KEY);
     setIsLoggedIn(false);
     setCart([]);
     setOrders([]);
@@ -2773,7 +2817,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [cart],
   );
 
-  const sessionValue = useMemo(() => ({
+  const sessionValue = useMemo<SessionStateValue>(() => ({
     profile,
     theme,
     colors,
@@ -2791,27 +2835,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
     googleLogin,
     completeGoogleOAuthCallback,
     logout,
-    verifyPhoneSend: async () => {}, // Mock implemented
-    verifyPhoneCheckCode: async () => true, // Mock implemented with correct type
-    verifyPhoneSendCode: async (phone: string) => "mock-code",
-    verifyPhoneCheckCodeProgress: false,
-    updateProfile: async () => ({ avatarUploaded: false }), // Mock implemented with correct type
-    isDark: theme === "dark",
-    colorScheme: theme === "light" ? "light" : "dark",
-    token: "mock-token", // Temporary mock
-    isSeller: true, // Mock implemented
-  }), [profile, colors, theme, language, t, isGoogleAuthInProgress, hasSeenOnboarding]);
+    updateProfile,
+    verifyPhoneSendCode,
+    verifyPhoneCheckCode,
+  }), [
+    profile,
+    theme,
+    colors,
+    language,
+    t,
+    isLoggedIn,
+    isLoading,
+    isGoogleAuthInProgress,
+    hasSeenOnboarding,
+    setTheme,
+    setLanguage,
+    setHasSeenOnboarding,
+    login,
+    signup,
+    googleLogin,
+    completeGoogleOAuthCallback,
+    logout,
+    updateProfile,
+    verifyPhoneSendCode,
+    verifyPhoneCheckCode,
+  ]);
 
-  const booksValue = useMemo(() => ({
+  const booksValue = useMemo<BooksStateValue>(() => ({
     books,
-    loading: false, // Replaced undefined isLoadingBooks
-    createBook: createBookApi, // Replaced alias with actual API call
+    addBook,
     updateBook,
-		addBook: async () => {},
-    removeBook: async () => {},
-    browseNewBooksCount: 0,
-    markBrowseSeen: () => {},
-  }), [books]);
+    removeBook,
+    browseNewBooksCount,
+    markBrowseSeen,
+  }), [books, addBook, updateBook, removeBook, browseNewBooksCount, markBrowseSeen]);
 
   const cartValue = useMemo(() => ({
     cart,
@@ -2824,7 +2881,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     removeFromCart,
     clearCart,
     placeOrder,
-  }), [cart, orders, cartTotal, cartCount, hasSeenCart]);
+  }), [
+    cart,
+    orders,
+    cartTotal,
+    cartCount,
+    hasSeenCart,
+    setHasSeenCart,
+    addToCart,
+    removeFromCart,
+    clearCart,
+    placeOrder,
+  ]);
 
   const chatsValue = useMemo(() => ({
     chats,
@@ -2837,7 +2905,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     forwardMessage,
     setChatTyping,
     markChatAsRead,
-  }), [chats]);
+  }), [
+    chats,
+    startChat,
+    sendMessage,
+    sendImageMessage,
+    editMessage,
+    deleteMessage,
+    reactToMessage,
+    forwardMessage,
+    setChatTyping,
+    markChatAsRead,
+  ]);
 
   const notificationsValue = useMemo(() => ({
     notifications,
@@ -2846,7 +2925,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     markNotificationRead,
     markNotificationsReadAll,
     unreadNotifCount,
-  }), [notifications, unreadNotifCount]);
+  }), [
+    notifications,
+    setNotifications,
+    addNotification,
+    markNotificationRead,
+    markNotificationsReadAll,
+    unreadNotifCount,
+  ]);
 
   return (
     <SessionContext.Provider value={sessionValue}>

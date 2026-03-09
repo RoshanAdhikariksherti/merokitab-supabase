@@ -415,11 +415,11 @@ async function sendEmailVerificationEmail(options: { verificationToken: string; 
     return false;
   }
 }
-function anonymizeUserData(userId: string) {
+async function anonymizeUserData(userId: string) {
   const deletedEmail = `deleted+${Date.now()}@example.invalid`;
   const deletedUserId = `DELETED-${Date.now()}`;
   const replacementPassword = bcrypt.hashSync(createSecureToken(24), 12);
-  db.transaction(async () => {
+  await db.transaction(async () => {
     const chatIds = await db.prepare("SELECT id FROM chats WHERE participant1_id = ? OR participant2_id = ?").all(userId, userId);
     for (const chat of chatIds) {
       await db.prepare("DELETE FROM messages WHERE chat_id = ?").run(chat.id);
@@ -875,7 +875,11 @@ function asBooleanDbFlag(value: any): boolean {
 }
 
 async function withDistributedJobLock(lockKey: string, task: () => Promise<any>): Promise<boolean> {
-  const row = await db.prepare("SELECT pg_try_advisory_lock(?) as locked").get(lockKey);
+  const parsedLockKey = Number(lockKey);
+  if (!Number.isSafeInteger(parsedLockKey)) {
+    throw new Error(`Invalid advisory lock key: ${lockKey}`);
+  }
+  const row = await db.prepare("SELECT pg_try_advisory_lock(CAST(? AS BIGINT)) as locked").get(parsedLockKey);
   const locked = asBooleanDbFlag(row?.locked);
   if (!locked) return false;
   try {
@@ -883,7 +887,7 @@ async function withDistributedJobLock(lockKey: string, task: () => Promise<any>)
     return true;
   } finally {
     try {
-      await db.prepare("SELECT pg_advisory_unlock(?) as unlocked").get(lockKey);
+      await db.prepare("SELECT pg_advisory_unlock(CAST(? AS BIGINT)) as unlocked").get(parsedLockKey);
     } catch {
     }
   }
@@ -941,12 +945,12 @@ async function notifyNearbyUsersAboutNewBook({ bookId, sellerId, sellerName, boo
     INSERT INTO notifications (id, user_id, icon, title, message, type, reference_id)
     VALUES (?, ?, '\xF0\u0178\u201C\u0161', ?, ?, 'promo', ?)
   `);
-  const tx = db.transaction((rows: any[]) => {
+  const tx = db.transaction(async (rows: any[]) => {
     for (const row of rows) {
-      insertNotification.run(uuidv4(), row.id, title, message, bookId);
+      await insertNotification.run(uuidv4(), row.id, title, message, bookId);
     }
   });
-  tx(nearby);
+  await tx(nearby);
   const pushResult = await sendFirebasePush({
     tokens: nearby.map((row: any) => row.push_token).filter(Boolean),
     title,
@@ -1048,6 +1052,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       sendRealtimeToUser(order.seller_id, payload);
     }
   }
+  function queuePaymentStatusEvent(orderId: string, source: string) {
+    void emitPaymentStatusEvent(orderId, source).catch((error) => {
+      console.error("Payment status event dispatch failed:", error);
+    });
+  }
   app.use("/uploads", (req, res, next) => {
     res.setHeader("Cache-Control", "public, max-age=86400");
     next();
@@ -1136,7 +1145,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (Date.parse(tokenRecord.expires_at) <= Date.now()) {
       return res.status(400).json({ error: "Verification token has expired" });
     }
-    db.transaction(async () => {
+    await db.transaction(async () => {
       await db.prepare(`
         UPDATE users
         SET email_verified = 1, email_verified_at = NOW(), updated_at = NOW()
@@ -1313,7 +1322,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(400).json({ error: "Reset token has expired" });
     }
     const hashedPassword = bcrypt.hashSync(input.newPassword, 12);
-    db.transaction(async () => {
+    await db.transaction(async () => {
       await db.prepare("UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?").run(hashedPassword, tokenRecord.user_id);
       await db.prepare("UPDATE password_reset_tokens SET used_at = NOW() WHERE id = ?").run(tokenRecord.id);
       await db.prepare("UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL").run(tokenRecord.user_id);
@@ -1489,7 +1498,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!bcrypt.compareSync(input.password, user.password)) {
       return res.status(400).json({ error: "Invalid password" });
     }
-    anonymizeUserData(req.userId);
+    await anonymizeUserData(req.userId);
     res.json({ message: "Account anonymized and personal data removed" });
   });
   app.get("/api/privacy/export", authMiddleware, async (req, res) => {
@@ -1521,7 +1530,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!bcrypt.compareSync(input.password, user.password)) {
       return res.status(400).json({ error: "Invalid password" });
     }
-    anonymizeUserData(req.userId);
+    await anonymizeUserData(req.userId);
     return res.json({ message: "Personal data removed successfully" });
   });
   app.get("/api/books", optionalAuth, async (req, res) => {
@@ -1707,7 +1716,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const files = (req.files as any) || {};
         const imageFile = files.image?.[0] as Express.Multer.File | undefined;
         const pdfFile = files.pdf?.[0] as Express.Multer.File | undefined;
-        const categories = parseBookCategories(input.categories, input.category);
+        const categories = parseBookCategories(input.categories || "", input.category || "");
         let isSoftcopy = boolFromUnknown(input.is_softcopy) || categories.includes("Softcopy") || Boolean(pdfFile);
         const priceValue = toNumber(input.price, 0);
         if (!isSoftcopy && priceValue <= 1) {
@@ -1834,7 +1843,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             "active"
           );
         });
-        insertBook();
+        await insertBook();
         if (sellerHasCoords) {
           void notifyNearbyUsersAboutNewBook({
             bookId: id,
@@ -1846,6 +1855,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
             locationName: String(user.location_name || "your area")
           });
         }
+        broadcastToAll({
+          type: "new_book",
+          book: {
+            id,
+            seller_id: req.userId,
+            title: input.title,
+            author: effectiveAuthor,
+            publisher: input.publisher || "",
+            description: input.description || "",
+            price: input.price,
+            original_price: input.original_price || 0,
+            condition: input.condition || "Good",
+            category: primaryCategory,
+            categories: categories.join(","),
+            is_softcopy: isSoftcopy ? 1 : 0,
+            pdf_url: pdfUrl,
+            image_url: imageUrl,
+            latitude: sellerLatitude,
+            longitude: sellerLongitude,
+            location_name: user.location_name,
+            status: "active",
+            created_at: new Date().toISOString()
+          }
+        });
         res.json({
           id,
           image_url: imageUrl,
@@ -2157,18 +2190,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const autoConfirmInDev = process.env.NODE_ENV !== "production" && process.env.AUTO_CONFIRM_PAYMENTS_IN_DEV !== "false";
       if (autoConfirmInDev) {
         for (const order of result.orders) {
-          markOrderPaymentCompleted(db, {
+          await markOrderPaymentCompleted(db, {
             orderId: order.id,
             provider: paymentMethod,
             reference: order.paymentReference || order.id,
             payload: { source: "dev_auto_confirm" },
             eventType: "auto_confirm"
           });
-          emitPaymentStatusEvent(order.id, "auto_confirm");
+          queuePaymentStatusEvent(order.id, "auto_confirm");
         }
       } else {
         for (const order of result.orders) {
-          emitPaymentStatusEvent(order.id, "order_created");
+          queuePaymentStatusEvent(order.id, "order_created");
         }
       }
       return res.json({
@@ -2356,7 +2389,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }),
         order.id
       );
-      emitPaymentStatusEvent(order.id, "esewa_initiate");
+      queuePaymentStatusEvent(order.id, "esewa_initiate");
       return res.json({
         orderId: order.id,
         orderNumber: order.order_number,
@@ -2439,7 +2472,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }),
         order.id
       );
-      emitPaymentStatusEvent(order.id, "khalti_initiate");
+      queuePaymentStatusEvent(order.id, "khalti_initiate");
       return res.json({
         orderId: order.id,
         orderNumber: order.order_number,
@@ -2475,7 +2508,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           totalAmount: Number(order.total_amount)
         });
         if (verification.status === "completed") {
-          markOrderPaymentCompleted(db, {
+          await markOrderPaymentCompleted(db, {
             orderId: order.id,
             provider: "esewa",
             reference: verification.reference,
@@ -2483,7 +2516,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             eventType: "manual_verify"
           });
         } else if (verification.status === "failed") {
-          markOrderPaymentFailed(db, {
+          await markOrderPaymentFailed(db, {
             orderId: order.id,
             provider: "esewa",
             reason: verification.message || "eSewa verification failed",
@@ -2503,7 +2536,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
         const verification = await verifyKhaltiPayment(resolvedPidx);
         if (verification.status === "completed") {
-          markOrderPaymentCompleted(db, {
+          await markOrderPaymentCompleted(db, {
             orderId: order.id,
             provider: "khalti",
             reference: verification.reference,
@@ -2511,7 +2544,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             eventType: "manual_verify"
           });
         } else if (verification.status === "failed") {
-          markOrderPaymentFailed(db, {
+          await markOrderPaymentFailed(db, {
             orderId: order.id,
             provider: "khalti",
             reason: verification.message || "Khalti verification failed",
@@ -2521,7 +2554,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       const latestOrder = await db.prepare("SELECT * FROM orders WHERE id = ?").get(order.id);
-      emitPaymentStatusEvent(order.id, "manual_verify");
+      queuePaymentStatusEvent(order.id, "manual_verify");
       return res.json({ order: latestOrder });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Payment verification failed";
@@ -2553,7 +2586,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         totalAmount: Number(order.total_amount)
       });
       if (verification.status === "completed") {
-        markOrderPaymentCompleted(db, {
+        await markOrderPaymentCompleted(db, {
           orderId: order.id,
           provider: "esewa",
           reference: verification.reference,
@@ -2564,7 +2597,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           eventType: "callback"
         });
       } else if (verification.status === "failed") {
-        markOrderPaymentFailed(db, {
+        await markOrderPaymentFailed(db, {
           orderId: order.id,
           provider: "esewa",
           reason: verification.message || "eSewa callback verification failed",
@@ -2576,7 +2609,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       const latestOrder = await db.prepare("SELECT * FROM orders WHERE id = ?").get(order.id);
-      emitPaymentStatusEvent(order.id, "esewa_callback");
+      queuePaymentStatusEvent(order.id, "esewa_callback");
       return res.json({
         status: latestOrder?.payment_status || "pending",
         orderId: order.id,
@@ -2621,7 +2654,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       const verification = await verifyKhaltiPayment(resolvedPidx);
       if (verification.status === "completed") {
-        markOrderPaymentCompleted(db, {
+        await markOrderPaymentCompleted(db, {
           orderId: order.id,
           provider: "khalti",
           reference: verification.reference,
@@ -2632,7 +2665,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           eventType: "webhook"
         });
       } else if (verification.status === "failed") {
-        markOrderPaymentFailed(db, {
+        await markOrderPaymentFailed(db, {
           orderId: order.id,
           provider: "khalti",
           reason: verification.message || "Khalti webhook verification failed",
@@ -2648,7 +2681,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           VALUES (?, ?, 'khalti', 'webhook', 'pending', ?, NOW(), NOW())
         `).run(uuidv4(), order.id, JSON.stringify({ webhook: req.body, verification: verification.payload || {} }));
       }
-      emitPaymentStatusEvent(order.id, "khalti_webhook");
+      queuePaymentStatusEvent(order.id, "khalti_webhook");
       return res.json({ ok: true });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to process Khalti webhook";
@@ -2669,19 +2702,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       for (const order of orders) {
         const createdAt = Date.parse(order.created_at);
         if (Number.isFinite(createdAt) && now - createdAt > expireMinutes * 60 * 1e3) {
-          markOrderPaymentFailed(db, {
+          await markOrderPaymentFailed(db, {
             orderId: order.id,
             provider: order.payment_method,
             reason: `Payment window expired after ${expireMinutes} minutes`,
             payload: { source: "user_reconcile_timeout" },
             eventType: "reconciliation"
           });
-          emitPaymentStatusEvent(order.id, "user_reconcile_timeout");
+          queuePaymentStatusEvent(order.id, "user_reconcile_timeout");
           results.push({ orderId: order.id, result: "expired" });
           continue;
         }
         const output = await reconcileOrderPayment(db, order);
-        emitPaymentStatusEvent(output.orderId, "user_reconcile");
+        queuePaymentStatusEvent(output.orderId, "user_reconcile");
         results.push({ orderId: output.orderId, result: output.result });
       }
       return res.json({ reconciled: results.length, results });
@@ -2711,19 +2744,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       for (const order of orders) {
         const createdAt = Date.parse(order.created_at);
         if (Number.isFinite(createdAt) && now - createdAt > expireMinutes * 60 * 1e3) {
-          markOrderPaymentFailed(db, {
+          await markOrderPaymentFailed(db, {
             orderId: order.id,
             provider: order.payment_method,
             reason: `Payment window expired after ${expireMinutes} minutes`,
             payload: { source: "internal_reconcile_timeout" },
             eventType: "reconciliation"
           });
-          emitPaymentStatusEvent(order.id, "internal_reconcile_timeout");
+          queuePaymentStatusEvent(order.id, "internal_reconcile_timeout");
           results.push({ orderId: order.id, result: "expired" });
           continue;
         }
         const output = await reconcileOrderPayment(db, order);
-        emitPaymentStatusEvent(output.orderId, "internal_reconcile");
+        queuePaymentStatusEvent(output.orderId, "internal_reconcile");
         results.push({ orderId: output.orderId, result: output.result });
       }
       return res.json({ reconciled: results.length, results });
@@ -3159,11 +3192,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const existing = await db.prepare("SELECT id FROM reviews WHERE reviewer_id = ? AND reviewed_user_id = ? LIMIT 1").get(currentUserId, targetSellerId) as any;
     if (existing) {
       await db.prepare("UPDATE reviews SET rating = ?, comment = ?, book_id = COALESCE(?, book_id) WHERE id = ? AND reviewer_id = ?").run(ratingValue, comment || "", bookId || null, existing.id, currentUserId);
-      refreshSellerReviewStats(targetSellerId);
+      await refreshSellerReviewStats(targetSellerId);
       return res.json({ message: "Review updated!" });
     }
     await db.prepare("INSERT INTO reviews (id, reviewer_id, reviewed_user_id, book_id, rating, comment) VALUES (?, ?, ?, ?, ?, ?)").run(uuidv4(), currentUserId, targetSellerId, bookId || null, ratingValue, comment || "");
-    refreshSellerReviewStats(targetSellerId);
+    await refreshSellerReviewStats(targetSellerId);
     res.status(201).json({ message: "Review posted!" });
   });
   app.put("/api/reviews/:id", authMiddleware, async (req, res) => {
@@ -3175,18 +3208,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const existing = await db.prepare("SELECT reviewed_user_id FROM reviews WHERE id = ? AND reviewer_id = ?").get(req.params.id, req.userId);
     if (!existing) return res.status(404).json({ error: "Review not found" });
     await db.prepare("UPDATE reviews SET rating = ?, comment = ? WHERE id = ? AND reviewer_id = ?").run(ratingValue, comment || "", req.params.id, req.userId);
-    refreshSellerReviewStats(existing.reviewed_user_id);
+    await refreshSellerReviewStats(existing.reviewed_user_id);
     res.json({ message: "Review updated" });
   });
   app.delete("/api/reviews/:id", authMiddleware, async (req, res) => {
     const existing = await db.prepare("SELECT reviewed_user_id FROM reviews WHERE id = ? AND reviewer_id = ?").get(req.params.id, req.userId);
     if (!existing) return res.status(404).json({ error: "Review not found" });
     await db.prepare("DELETE FROM reviews WHERE id = ? AND reviewer_id = ?").run(req.params.id, req.userId);
-    refreshSellerReviewStats(existing.reviewed_user_id);
+    await refreshSellerReviewStats(existing.reviewed_user_id);
     res.json({ message: "Review removed" });
   });
   app.get("/api/reviews/:userId", async (req, res) => {
-    const reviewedUserId = resolveUserId(req.params.userId);
+    const reviewedUserId = await resolveUserId(req.params.userId);
     if (!reviewedUserId) return res.json({ reviews: [] });
     const reviews = await db.prepare(`
       SELECT r.*, u.name as reviewer_name, u.avatar_url as reviewer_avatar
@@ -3409,18 +3442,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
           for (const order of orders) {
             const createdAt = Date.parse(order.created_at);
             if (Number.isFinite(createdAt) && now - createdAt > expireMinutes * 60 * 1e3) {
-              markOrderPaymentFailed(db, {
+              await markOrderPaymentFailed(db, {
                 orderId: order.id,
                 provider: order.payment_method,
                 reason: `Payment window expired after ${expireMinutes} minutes`,
                 payload: { source: "scheduled_reconcile_timeout" },
                 eventType: "reconciliation"
               });
-              emitPaymentStatusEvent(order.id, "scheduled_reconcile_timeout");
+              queuePaymentStatusEvent(order.id, "scheduled_reconcile_timeout");
               continue;
             }
             const output = await reconcileOrderPayment(db, order);
-            emitPaymentStatusEvent(output.orderId, "scheduled_reconcile");
+            queuePaymentStatusEvent(output.orderId, "scheduled_reconcile");
           }
         } catch (error) {
           console.error("Scheduled reconciliation error:", error);
@@ -3495,6 +3528,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   function broadcastToUser(userId, data) {
     // Rely on Socket.IO's room system which supports horizontal scaling adapters
     io.to(userId).emit("realtime_event", data);
+  }
+  function broadcastToAll(data: any) {
+    io.emit("realtime_event", data);
   }
   async function emitUserPresence(userId, isOnline) {
     const chats = await db.prepare("SELECT participant1_id, participant2_id FROM chats WHERE participant1_id = ? OR participant2_id = ?").all(userId, userId);

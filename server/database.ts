@@ -397,6 +397,103 @@ async function ensureCoreSchema() {
   `);
 }
 
+async function ensureLegacyColumns() {
+  const statements = [
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_updated_at TIMESTAMPTZ",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS instagram_url TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT DEFAULT 'email'",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified SMALLINT DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled SMALLINT DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS notifications_enabled SMALLINT DEFAULT 1",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS push_token TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS push_token_updated_at TIMESTAMPTZ",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS language TEXT DEFAULT 'en'",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS theme TEXT DEFAULT 'system'",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS location_name TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS seller_level INTEGER DEFAULT 1",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS total_sold INTEGER DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS total_bought INTEGER DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS rating DOUBLE PRECISION DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS review_count INTEGER DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified SMALLINT DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_balance NUMERIC(12,2) DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_pending NUMERIC(12,2) DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS total_earned NUMERIC(12,2) DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS total_spent NUMERIC(12,2) DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ DEFAULT NOW()",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()",
+
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS author TEXT DEFAULT ''",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS publisher TEXT DEFAULT ''",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS description TEXT DEFAULT ''",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS price NUMERIC(12,2) DEFAULT 0",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS original_price NUMERIC(12,2) DEFAULT 0",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS condition TEXT DEFAULT 'Good'",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS category TEXT DEFAULT 'Fiction'",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS categories TEXT DEFAULT 'Fiction'",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS is_softcopy SMALLINT DEFAULT 0",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS pdf_url TEXT DEFAULT ''",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS language TEXT DEFAULT 'English'",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS pages INTEGER DEFAULT 0",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS negotiable SMALLINT DEFAULT 0",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS image_url TEXT DEFAULT ''",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS image_compressed SMALLINT DEFAULT 0",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS pickup_location TEXT DEFAULT ''",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS ml_detected_title TEXT DEFAULT ''",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS ml_detected_publisher TEXT DEFAULT ''",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS ml_confidence DOUBLE PRECISION DEFAULT 0",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS location_name TEXT DEFAULT ''",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active'",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS views INTEGER DEFAULT 0",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS favorites_count INTEGER DEFAULT 0",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()",
+    "ALTER TABLE books ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()",
+
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS message_type TEXT DEFAULT 'text'",
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_read SMALLINT DEFAULT 0",
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS original_size INTEGER",
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS compressed_size INTEGER",
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_message_id TEXT",
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_preview TEXT DEFAULT ''",
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS reaction_json TEXT DEFAULT '{}'",
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_deleted SMALLINT DEFAULT 0",
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ",
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ",
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()",
+
+    "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS icon TEXT DEFAULT ''",
+    "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS type TEXT DEFAULT 'general'",
+    "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS reference_id TEXT DEFAULT ''",
+    "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS is_read SMALLINT DEFAULT 0",
+
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS commission NUMERIC(12,2) DEFAULT 0",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_reference TEXT DEFAULT ''",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_provider_data TEXT DEFAULT '{}'",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_verified_at TIMESTAMPTZ",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_failed_reason TEXT DEFAULT ''",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_status TEXT DEFAULT 'pending'",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_address TEXT DEFAULT ''",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS buyer_latitude DOUBLE PRECISION",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS buyer_longitude DOUBLE PRECISION",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()",
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()",
+  ];
+
+  for (const statement of statements) {
+    await pool.query(statement);
+  }
+}
+
 async function transaction<T>(fn: () => Promise<T> | T) {
   const client = await pool.connect();
   const txDb = new PgDatabase(client);
@@ -438,6 +535,7 @@ const db: DBLike = {
 export async function initDatabase() {
   await pool.query("SELECT 1");
   await ensureCoreSchema();
+  await ensureLegacyColumns();
   await pool.query(`
     CREATE TABLE IF NOT EXISTS pending_signups (
       id TEXT PRIMARY KEY,

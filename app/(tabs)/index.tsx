@@ -281,6 +281,7 @@ export default function HomeScreen() {
                 borderColor: (colors as any).warning || "#F59E0B",
                 borderRadius: 14,
                 padding: 14,
+                flexDirection: "row",
               }}
               onPress={handleGoToProfile}
             >

@@ -105,6 +105,7 @@ function RootLayoutNav() {
         headerBackTitle: "Back",
         animation: "slide_from_right",
         headerShown: false,
+        freezeOnBlur: true,
       }}
     >
       <Stack.Screen name="onboarding" />
