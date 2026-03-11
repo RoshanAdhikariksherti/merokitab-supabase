@@ -2081,6 +2081,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/admin/users/:id", adminMiddleware, async (req, res) => {
+    try {
+      const user = await db.prepare(`
+        SELECT id, user_id, email, name, phone, address, bio, avatar_url, 
+               is_verified, is_admin, role, seller_level, rating, review_count,
+               total_sold, total_bought, created_at
+        FROM users
+        WHERE id = ?
+      `).get(req.params.id);
+      
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      
+      res.json({ user });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
   app.put("/api/admin/users/:id", adminMiddleware, async (req, res) => {
     try {
       const { is_verified, is_admin, seller_level, role } = req.body;
