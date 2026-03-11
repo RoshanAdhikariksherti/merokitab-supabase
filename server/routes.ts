@@ -466,6 +466,25 @@ function authMiddleware(req: Request, res: Response, next: NextFunction) {
     return res.status(401).json({ error: "Invalid token" });
   }
 }
+
+async function adminMiddleware(req: Request, res: Response, next: NextFunction) {
+  const token = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.token;
+  if (!token) return res.status(401).json({ error: "Not authenticated" });
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
+    const userId = decoded.userId as string;
+    
+    const user = await db.prepare("SELECT is_admin FROM users WHERE id = ?").get(userId);
+    if (!user || !asBooleanDbFlag(user.is_admin)) {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+    
+    req.userId = userId;
+    next();
+  } catch {
+    return res.status(401).json({ error: "Invalid token" });
+  }
+}
 function optionalAuth(req: Request, _res: Response, next: NextFunction) {
   const token = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.token;
   if (token) {
@@ -1262,6 +1281,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           rating: user.rating,
           review_count: user.review_count,
           is_verified: user.is_verified,
+          is_admin: user.is_admin,
           email_verified: user.email_verified,
           two_factor_enabled: user.two_factor_enabled,
           theme: user.theme,
@@ -2048,6 +2068,80 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     }
   );
+
+  // --- Admin Endpoints ---
+
+  app.get("/api/admin/users", adminMiddleware, async (req, res) => {
+    try {
+      const users = await db.prepare(`
+        SELECT id, user_id, email, name, phone, address, is_verified, is_admin, seller_level, created_at
+        FROM users
+        ORDER BY created_at DESC
+      `).all();
+      res.json({ users });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.put("/api/admin/users/:id", adminMiddleware, async (req, res) => {
+    try {
+      const { is_verified, is_admin, seller_level } = req.body;
+      await db.prepare(`
+        UPDATE users
+        SET is_verified = COALESCE(?, is_verified),
+            is_admin = COALESCE(?, is_admin),
+            seller_level = COALESCE(?, seller_level),
+            updated_at = NOW()
+        WHERE id = ?
+      `).run(
+        is_verified !== undefined ? (is_verified ? 1 : 0) : null,
+        is_admin !== undefined ? (is_admin ? 1 : 0) : null,
+        seller_level !== undefined ? Number(seller_level) : null,
+        req.params.id
+      );
+      res.json({ message: "User updated successfully" });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete("/api/admin/users/:id", adminMiddleware, async (req, res) => {
+    try {
+      await anonymizeUserData(String(req.params.id));
+      res.json({ message: "User account anonymized" });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.put("/api/admin/books/:id/status", adminMiddleware, async (req, res) => {
+    try {
+      const { status } = req.body;
+      if (!["active", "rejected", "sold", "reserved", "deleted"].includes(status)) {
+        return res.status(400).json({ error: "Invalid status" });
+      }
+      await db.prepare("UPDATE books SET status = ?, updated_at = NOW() WHERE id = ?").run(status, req.params.id);
+      res.json({ message: `Book status updated to ${status}` });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get("/api/admin/reports", adminMiddleware, async (req, res) => {
+    try {
+      const reports = await db.prepare(`
+        SELECT r.*, u.name as reporter_name, target.name as reported_name
+        FROM reports r
+        JOIN users u ON r.reporter_id = u.id
+        LEFT JOIN users target ON r.reported_user_id = target.id
+        ORDER BY r.created_at DESC
+      `).all();
+      res.json({ reports });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
   app.post("/api/favorites/:bookId", authMiddleware, async (req, res) => {
     try {
       const insertResult = await db.prepare("INSERT INTO favorites (id, user_id, book_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(uuidv4(), req.userId, req.params.bookId);
