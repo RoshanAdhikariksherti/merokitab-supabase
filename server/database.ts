@@ -1,4 +1,5 @@
 import "dotenv/config";
+import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Pool, type PoolClient, type QueryResult } from "pg";
 
@@ -129,6 +130,7 @@ async function ensureCoreSchema() {
       rating DOUBLE PRECISION NOT NULL DEFAULT 0,
       review_count INTEGER NOT NULL DEFAULT 0,
       is_verified SMALLINT NOT NULL DEFAULT 0,
+      role TEXT NOT NULL DEFAULT 'user',
       is_admin SMALLINT NOT NULL DEFAULT 0,
       wallet_balance NUMERIC(12,2) NOT NULL DEFAULT 0,
       wallet_pending NUMERIC(12,2) NOT NULL DEFAULT 0,
@@ -556,6 +558,7 @@ async function ensureLegacyColumns() {
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS rating DOUBLE PRECISION DEFAULT 0",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS review_count INTEGER DEFAULT 0",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified SMALLINT DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'user'",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin SMALLINT DEFAULT 0",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_balance NUMERIC(12,2) DEFAULT 0",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS wallet_pending NUMERIC(12,2) DEFAULT 0",
@@ -716,6 +719,7 @@ export async function initDatabase() {
   await pool.query("CREATE INDEX IF NOT EXISTS idx_orders_seller_created_at ON orders(seller_id, created_at DESC)");
   await pool.query("CREATE INDEX IF NOT EXISTS idx_orders_payment_status_created_at ON orders(payment_status, created_at DESC)");
   await migrateLegacyTextTimestampColumns();
+  await seedDefaultAccounts();
 }
 
 async function migrateLegacyTextTimestampColumns() {
@@ -801,5 +805,46 @@ export function pruneOldBackups(_options?: { directory?: string; retentionDays?:
   };
 }
 
+async function seedDefaultAccounts() {
+  // Use dynamic import for bcryptjs to avoid top-level dependency
+  const bcryptjs = await import("bcryptjs");
+  const passwordHash = bcryptjs.hashSync("test1234", 12);
+
+  const accounts = [
+    {
+      email: "owner@merokitab.com",
+      name: "Owner",
+      role: "owner",
+      userId: "MK-OWNER-001",
+    },
+    {
+      email: "admin@merokitab.com",
+      name: "Admin",
+      role: "admin",
+      userId: "MK-ADMIN-001",
+    },
+  ];
+
+  for (const account of accounts) {
+    const existing = await pool.query("SELECT id FROM users WHERE email = $1", [account.email]);
+    if (existing.rows.length > 0) {
+      // Ensure existing accounts have correct role and is_admin
+      await pool.query(
+        "UPDATE users SET role = $1, is_admin = 1, email_verified = 1 WHERE email = $2",
+        [account.role, account.email]
+      );
+      continue;
+    }
+    const id = crypto.randomUUID();
+    await pool.query(
+      `INSERT INTO users (id, user_id, email, password, name, role, is_admin, email_verified, email_verified_at, is_verified)
+       VALUES ($1, $2, $3, $4, $5, $6, 1, 1, NOW(), 1)`,
+      [id, account.userId, account.email, passwordHash, account.name, account.role]
+    );
+    console.log(`Seeded default account: ${account.email} (role: ${account.role})`);
+  }
+}
+
+export { seedDefaultAccounts };
 export default db;
 export { db, pool };

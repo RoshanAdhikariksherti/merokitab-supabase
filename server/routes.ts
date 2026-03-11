@@ -1094,15 +1094,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         INSERT INTO pending_signups (id, email, name, password_hash, reserved_user_id, token_hash, expires_at, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
       `).run(uuidv4(), input.email, input.name, hashedPassword, userId, buildHashedToken(verificationToken), addMinutes(60 * 24));
-      const verifySent = await sendEmailVerificationEmail({
+      // Send email in background to prevent blocking the response and timing out
+      void sendEmailVerificationEmail({
         email: input.email,
         verificationToken: verificationToken,
         verificationCode: verificationToken
-      });
-      if (!verifySent && IS_PRODUCTION) {
-        await db.prepare("DELETE FROM pending_signups WHERE email = ? AND used_at IS NULL").run(input.email);
-        return res.status(503).json({ error: "Unable to send verification email right now. Please try again." });
-      }
+      }).catch(err => console.error("Signup email background error:", err));
+
       const exposeDevToken = !IS_PRODUCTION && process.env.EXPOSE_DEV_TOKENS !== "false";
       return res.status(201).json({
         user: { id: "", user_id: userId, name: input.name, email: input.email, email_verified: 0 },
@@ -1205,14 +1203,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
       `).run(uuidv4(), pending.email, pending.name, pending.password_hash, pending.reserved_user_id, buildHashedToken(verificationToken), addMinutes(60 * 24));
     }
-    const verifySent = await sendEmailVerificationEmail({
+    // Send email in background to prevent blocking the response and timing out
+    void sendEmailVerificationEmail({
       email: user ? user.email : input.email,
       verificationToken: verificationToken,
       verificationCode: verificationToken
-    });
-    if (!verifySent && IS_PRODUCTION) {
-      return res.status(503).json({ error: "Unable to send verification email right now. Please try again." });
-    }
+    }).catch(err => console.error("Resend verification email background error:", err));
+
     const exposeDevToken = !IS_PRODUCTION && process.env.EXPOSE_DEV_TOKENS !== "false";
     return res.json({
       message: "If this email exists, a verification message has been queued.",
@@ -1282,6 +1279,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           review_count: user.review_count,
           is_verified: user.is_verified,
           is_admin: user.is_admin,
+          role: user.role || 'user',
           email_verified: user.email_verified,
           two_factor_enabled: user.two_factor_enabled,
           theme: user.theme,
@@ -1311,14 +1309,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const resetUrl = `${resetBaseUrl}${separator}token=${encodeURIComponent(resetToken)}`;
       console.log(`DEV PASSWORD RESET URL for ${user.email}: ${resetUrl}`);
     }
-    const resetSent = await sendPasswordResetEmail({
+    // Send email in background to prevent blocking the response and timing out
+    void sendPasswordResetEmail({
       email: user.email,
       resetToken,
       resetCode
-    });
-    if (!resetSent && IS_PRODUCTION) {
-      return res.status(503).json({ error: "Unable to send reset email right now. Please try again." });
-    }
+    }).catch(err => console.error("Password reset email background error:", err));
+
     const exposeDevToken = !IS_PRODUCTION && process.env.EXPOSE_DEV_TOKENS !== "false";
     return res.json({
       message: "If this email is registered, a reset code has been sent.",
@@ -2074,7 +2071,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/admin/users", adminMiddleware, async (req, res) => {
     try {
       const users = await db.prepare(`
-        SELECT id, user_id, email, name, phone, address, is_verified, is_admin, seller_level, created_at
+        SELECT id, user_id, email, name, phone, address, is_verified, is_admin, role, seller_level, created_at
         FROM users
         ORDER BY created_at DESC
       `).all();
@@ -2086,17 +2083,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.put("/api/admin/users/:id", adminMiddleware, async (req, res) => {
     try {
-      const { is_verified, is_admin, seller_level } = req.body;
+      const { is_verified, is_admin, seller_level, role } = req.body;
+      const validRoles = ['owner', 'admin', 'staff', 'seller', 'buyer', 'user'];
+      const safeRole = role && validRoles.includes(role) ? role : null;
+      
+      // Determine is_admin based on role if role is being set
+      let computedIsAdmin = is_admin !== undefined ? (is_admin ? 1 : 0) : null;
+      if (safeRole) {
+        computedIsAdmin = (safeRole === 'owner' || safeRole === 'admin') ? 1 : 0;
+      }
+
       await db.prepare(`
         UPDATE users
         SET is_verified = COALESCE(?, is_verified),
             is_admin = COALESCE(?, is_admin),
+            role = COALESCE(?, role),
             seller_level = COALESCE(?, seller_level),
             updated_at = NOW()
         WHERE id = ?
       `).run(
         is_verified !== undefined ? (is_verified ? 1 : 0) : null,
-        is_admin !== undefined ? (is_admin ? 1 : 0) : null,
+        computedIsAdmin,
+        safeRole,
         seller_level !== undefined ? Number(seller_level) : null,
         req.params.id
       );
