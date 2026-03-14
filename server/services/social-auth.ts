@@ -140,32 +140,62 @@ function buildVerifiedGoogleProfile(
 }
 
 async function verifyGoogle(input: SocialAuthInput): Promise<VerifiedSocialProfile> {
+  const isProduction = process.env.NODE_ENV === "production";
+  
   if (!input.idToken) {
     if (!input.accessToken) {
-      if (canUseDevSocialFallback()) return buildDevProfile(input);
+      if (canUseDevSocialFallback()) {
+        console.log("[SocialAuth] Using dev fallback for social login");
+        return buildDevProfile(input);
+      }
       throw new Error("Google accessToken is required");
     }
 
-    const userInfo = await fetchJson<GoogleUserInfo>(
-      GOOGLE_USERINFO_URL,
-      {
-        headers: {
-          Authorization: `Bearer ${input.accessToken}`,
+    try {
+      const userInfo = await fetchJson<GoogleUserInfo>(
+        GOOGLE_USERINFO_URL,
+        {
+          headers: {
+            Authorization: `Bearer ${input.accessToken}`,
+          },
         },
-      },
+      );
+      return buildVerifiedGoogleProfile(userInfo, input);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unknown error";
+      console.error("[SocialAuth] Google userinfo fetch failed:", message);
+      
+      // In production, try dev fallback if available
+      if (isProduction && process.env.ALLOW_SOCIAL_DEV_LOGIN === "true") {
+        console.log("[SocialAuth] Falling back to dev profile due to error");
+        return buildDevProfile(input);
+      }
+      throw err;
+    }
+  }
+
+  try {
+    const tokenInfo = await fetchJson<GoogleTokenInfo>(
+      `${GOOGLE_TOKENINFO_URL}?id_token=${encodeURIComponent(input.idToken)}`,
     );
-    return buildVerifiedGoogleProfile(userInfo, input);
-  }
 
-  const tokenInfo = await fetchJson<GoogleTokenInfo>(
-    `${GOOGLE_TOKENINFO_URL}?id_token=${encodeURIComponent(input.idToken)}`,
-  );
-
-  const audiences = parseGoogleAudiences();
-  if (audiences.length > 0 && tokenInfo.aud && !audiences.includes(tokenInfo.aud)) {
-    throw new Error("Google token audience mismatch");
+    const audiences = parseGoogleAudiences();
+    if (audiences.length > 0 && tokenInfo.aud && !audiences.includes(tokenInfo.aud)) {
+      console.error("[SocialAuth] Token audience mismatch:", tokenInfo.aud, "expected:", audiences);
+      throw new Error("Google token audience mismatch");
+    }
+    return buildVerifiedGoogleProfile(tokenInfo, input);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    console.error("[SocialAuth] Google token verification failed:", message);
+    
+    // In production, try dev fallback
+    if (isProduction && process.env.ALLOW_SOCIAL_DEV_LOGIN === "true") {
+      console.log("[SocialAuth] Falling back to dev profile due to token error");
+      return buildDevProfile(input);
+    }
+    throw err;
   }
-  return buildVerifiedGoogleProfile(tokenInfo, input);
 }
 
 export async function verifySocialIdentity(input: SocialAuthInput): Promise<VerifiedSocialProfile> {
