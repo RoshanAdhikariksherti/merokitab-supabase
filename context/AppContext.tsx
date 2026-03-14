@@ -1048,12 +1048,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
     if (requestRedirectUri) return requestRedirectUri;
     if (googleRedirectUri) return googleRedirectUri;
-    return AuthSession.makeRedirectUri({
-      native: "merokitab:/oauthredirect",
-      scheme: "merokitab",
-      path: "oauthredirect",
-    });
-  }, [googleRedirectUri]);
+    // Fallback for web only
+    if (isWeb) {
+      return AuthSession.makeRedirectUri({ path: "oauthredirect" });
+    }
+    // For mobile, always use Expo proxy
+    return `https://auth.expo.io/@merokitabs-organization/merokitab`;
+  }, [googleRedirectUri, isWeb]);
   const shouldLogGoogleAuthDebug = process.env.EXPO_PUBLIC_DEBUG_GOOGLE_AUTH === "true";
 
   const markRefresh = useCallback((bucket: RefreshBucket) => {
@@ -1983,6 +1984,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const state = Math.random().toString(36).slice(2, 12);
         googleAuthUrl.searchParams.set("state", state);
 
+        console.log("[OAuth] Using redirect URI:", redirectUri);
+        console.log("[OAuth] Using client ID:", googleEffectiveClientId);
+        
         if (shouldLogGoogleAuthDebug) {
           console.log("[GoogleAuthDebug] direct-browser-auth", {
             authUrl: googleAuthUrl.toString(),
