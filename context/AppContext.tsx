@@ -1021,9 +1021,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ? GOOGLE_IOS_CLIENT_ID
         : undefined;
   // Always use web client ID for implicit grant (id_token) on mobile.
-  const googleEffectiveClientId = (isWeb || useDirectBrowserAuth)
+  // For Expo Go, always use web client ID to match the redirect URI
+  const googleEffectiveClientId = isWeb
     ? googleWebClientId
-    : googlePlatformClientId || googleWebClientId;
+    : isExpoGo
+      ? googleWebClientId  // Expo Go uses web client ID with Expo proxy
+      : useDirectBrowserAuth
+        ? googleWebClientId
+        : googlePlatformClientId || googleWebClientId;
 
   // For web and iOS standalone, use the hook-based flow.
   // For Android / Expo Go, we bypass the hook and use direct browser auth.
