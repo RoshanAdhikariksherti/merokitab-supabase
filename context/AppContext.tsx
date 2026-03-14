@@ -999,34 +999,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const useDirectBrowserAuth = isNativeAndroid && !isExpoGo;
 
   const googleRedirectUri = useMemo(() => {
-    if (isWeb) {
-      const uri = AuthSession.makeRedirectUri({ path: "oauthredirect" });
-      console.log("[OAuth] Web redirect URI:", uri);
+    // For all mobile platforms (Expo Go, iOS, Android), use Expo Auth proxy
+    // This is the only reliable redirect URI that works with Google OAuth
+    if (!isWeb) {
+      const uri = `https://auth.expo.io/@merokitabs-organization/merokitab`;
+      console.log("[OAuth] Mobile redirect URI:", uri);
       return uri;
     }
 
-    // For Expo Go, use the Expo proxy URL to ensure we have a valid HTTPS redirect URI.
-    if (isExpoGo) {
-      // Force return the HTTPS proxy URIs which Google accepts if registered.
-      const proxyUri = AuthSession.makeRedirectUri({});
-      if (proxyUri.startsWith('exp://')) {
-        const uri = `https://auth.expo.io/@merokitabs-organization/merokitab`;
-        console.log("[OAuth] Expo Go redirect URI:", uri);
-        return uri;
-      }
-      console.log("[OAuth] Expo Go proxy URI:", proxyUri);
-      return proxyUri;
-    }
-
-    // Native builds: use path-style deep link for Google OAuth policy compliance.
-    const uri = AuthSession.makeRedirectUri({
-      native: "merokitab:/oauthredirect",
-      scheme: "merokitab",
-      path: "oauthredirect",
-    });
-    console.log("[OAuth] Native redirect URI:", uri);
+    // For web, use the web redirect
+    const uri = AuthSession.makeRedirectUri({ path: "oauthredirect" });
+    console.log("[OAuth] Web redirect URI:", uri);
     return uri;
-  }, [isWeb, isExpoGo]);
+  }, [isWeb]);
 
   const googleWebClientId = GOOGLE_WEB_CLIENT_ID || GOOGLE_FALLBACK_CLIENT_ID;
   const googlePlatformClientId =
