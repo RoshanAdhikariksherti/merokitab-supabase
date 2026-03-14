@@ -804,7 +804,7 @@ async function detectIfBookImage(buffer: Buffer) {
   const channelStdev = stats.channels.length ? stats.channels.reduce((sum, channel) => sum + channel.stdev, 0) / stats.channels.length : 0;
   const edgeDensity = await calculateEdgeDensity(buffer);
   let score = 0;
-  const reasons = [];
+  const reasons: string[] = [];
   if (height >= 260 && width >= 180) {
     score += 0.2;
     reasons.push("min_dimensions_ok");
@@ -1515,7 +1515,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!bcrypt.compareSync(input.password, user.password)) {
       return res.status(400).json({ error: "Invalid password" });
     }
-    await anonymizeUserData(req.userId);
+    await anonymizeUserData(req.userId!);
     res.json({ message: "Account anonymized and personal data removed" });
   });
   app.get("/api/privacy/export", authMiddleware, async (req, res) => {
@@ -1547,29 +1547,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!bcrypt.compareSync(input.password, user.password)) {
       return res.status(400).json({ error: "Invalid password" });
     }
-    await anonymizeUserData(req.userId);
+    await anonymizeUserData(req.userId!);
     return res.json({ message: "Personal data removed successfully" });
   });
   app.get("/api/books", optionalAuth, async (req, res) => {
-    const {
-      category,
-      condition,
-      search,
-      sort,
-      minPrice,
-      maxPrice,
-      negotiable,
-      near,
-      radius,
-      lat,
-      lng,
-      softcopy,
-      is_softcopy,
-      page = "1",
-      limit = "20"
-    } = req.query;
-    const pageNumber = Math.max(1, toNumber(req.query.page, 1));
-    const limitNumber = Math.max(1, Math.min(100, toNumber(req.query.limit, 20)));
+    const qp = req.query;
+    const category = qp.category as string | undefined;
+    const condition = qp.condition as string | undefined;
+    const search = qp.search as string | undefined;
+    const sort = qp.sort as string | undefined;
+    const minPrice = qp.minPrice;
+    const maxPrice = qp.maxPrice;
+    const negotiable = qp.negotiable as string | undefined;
+    const near = qp.near as string | undefined;
+    const radius = qp.radius;
+    const lat = qp.lat;
+    const lng = qp.lng;
+    const softcopy = qp.softcopy as string | undefined;
+    const is_softcopy = qp.is_softcopy as string | undefined;
+    const pageNumber = Math.max(1, toNumber(qp.page, 1));
+    const limitNumber = Math.max(1, Math.min(100, toNumber(qp.limit, 20)));
     let userLat;
     let userLng;
     if (lat !== void 0 && lng !== void 0) {
@@ -1585,7 +1582,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const hasUserCoords = hasValidCoordinates(userLat, userLng);
 
     const whereClauses = ["b.status = 'active'"];
-    const whereParams = [];
+    const whereParams: unknown[] = [];
 
     if (category && category !== "All") {
       whereClauses.push("(b.category = ? OR strpos(',' || b.categories || ',', ',' || ? || ',') > 0)");
@@ -2260,7 +2257,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (sellerGroups.size > 1) {
           throw new Error("Checkout currently supports one seller at a time. Please place separate orders per seller.");
         }
-        const orders = [];
+        const orders: { id: string; orderNumber: string; paymentReference: string }[] = [];
         let total = 0;
         for (const [sellerId, items] of sellerGroups) {
           const orderId = uuidv4();
@@ -2759,7 +2756,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!pidx && !purchaseOrderId) {
         return res.status(400).json({ error: "pidx or purchase_order_id is required" });
       }
-      let order = null;
+      let order: any = null;
       if (purchaseOrderId) {
         order = await db.prepare("SELECT * FROM orders WHERE id = ?").get(purchaseOrderId);
       }
@@ -2820,7 +2817,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         WHERE buyer_id = ? AND payment_status = 'pending'
         ORDER BY created_at ASC
       `).all(req.userId);
-      const results = [];
+      const results: { orderId: string; result: string }[] = [];
       for (const order of orders) {
         const createdAt = Date.parse(order.created_at);
         if (Number.isFinite(createdAt) && now - createdAt > expireMinutes * 60 * 1e3) {
@@ -2862,7 +2859,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ORDER BY created_at ASC
         LIMIT ?
       `).all(limit);
-      const results = [];
+      const results: { orderId: string; result: string }[] = [];
       for (const order of orders) {
         const createdAt = Date.parse(order.created_at);
         if (Number.isFinite(createdAt) && now - createdAt > expireMinutes * 60 * 1e3) {
@@ -3213,10 +3210,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
     const reactionByUser = parseReactionJson(message.reaction_json);
     const emoji = (input.emoji || "").trim();
-    if (!emoji || reactionByUser[req.userId] === emoji) {
-      delete reactionByUser[req.userId];
+    const userId = req.userId!;
+    if (!emoji || reactionByUser[userId] === emoji) {
+      delete reactionByUser[userId];
     } else {
-      reactionByUser[req.userId] = emoji;
+      reactionByUser[userId] = emoji;
     }
 
     await db.prepare("UPDATE messages SET reaction_json = ? WHERE id = ? AND chat_id = ?").run(

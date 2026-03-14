@@ -993,18 +993,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     Constants.executionEnvironment === "storeClient";
   const isWeb = Platform.OS === "web";
   const isNativeAndroid = Platform.OS === "android" && !isWeb;
-  // SDK 54+: auth.expo.io proxy is deprecated and unreliable.
-  // We use direct WebBrowser.openAuthSessionAsync for Android/Expo Go.
-  const useDirectBrowserAuth = isExpoGo || isNativeAndroid;
+  // SDK 54+: auth.expo.io proxy is deprecated and unreliable for some,
+  // but for Expo Go users it's often the only way to get a valid HTTPS redirect URI.
+  // We disable direct browser auth for Expo Go to allow using the proxy.
+  const useDirectBrowserAuth = isNativeAndroid && !isExpoGo;
 
   const googleRedirectUri = useMemo(() => {
     if (isWeb) {
       return AuthSession.makeRedirectUri({ path: "oauthredirect" });
     }
 
-    // For Expo Go, use the default Expo Go return URL.
+    // For Expo Go, use the Expo proxy URL to ensure we have a valid HTTPS redirect URI.
     if (isExpoGo) {
-      return AuthSession.makeRedirectUri({ scheme: "merokitab", path: "oauthredirect" });
+      // Force return the HTTPS proxy URIs which Google accepts if registered.
+      const proxyUri = AuthSession.makeRedirectUri({});
+      if (proxyUri.startsWith('exp://')) {
+        return `https://auth.expo.io/@merokitabs-organization/merokitab`;
+      }
+      return proxyUri;
     }
 
     // Native builds: use path-style deep link for Google OAuth policy compliance.
@@ -1342,8 +1348,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const userId = asString(payload.userId);
       if (!userId) return;
       const isOnline =
-        asString(payload.isOnline) === "true" ||
         asString(payload.isOnline) === "1" ||
+        asString(payload.isOnline) === "true" ||
         payload.isOnline === true ||
         asNumber(payload.isOnline) === 1;
       const lastSeenAt = asString(payload.lastSeenAt, new Date().toISOString());

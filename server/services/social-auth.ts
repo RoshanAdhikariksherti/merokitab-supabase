@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import { HttpsProxyAgent } from "https-proxy-agent";
+import nodeFetch from "node-fetch";
 
 export type SocialProvider = "google";
 
@@ -63,8 +65,14 @@ function buildDevProfile(input: SocialAuthInput): VerifiedSocialProfile {
   };
 }
 
-async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
+async function fetchJson<T>(url: string, init?: any): Promise<T> {
+  const proxyUrl = process.env.AUTH_PROXY_URL || process.env.HTTPS_PROXY || process.env.http_proxy;
+  const agent = proxyUrl ? new HttpsProxyAgent(proxyUrl) : undefined;
+  
+  const response = await nodeFetch(url, {
+    ...init,
+    agent,
+  } as any);
   const text = await response.text();
   let json: unknown = {};
 
