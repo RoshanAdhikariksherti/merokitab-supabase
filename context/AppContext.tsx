@@ -369,6 +369,8 @@ interface SessionStateValue {
   updateProfile: (p: UserProfile) => Promise<{ avatarUploaded: boolean; avatarError?: string }>;
   verifyPhoneSendCode: (phone: string) => Promise<string>;
   verifyPhoneCheckCode: (code: string, expectedCode: string) => Promise<boolean>;
+  getStoredAuthToken: () => Promise<string | null>;
+  getMeApi: () => Promise<UserProfile>;
 }
 
 interface BooksStateValue {
@@ -990,51 +992,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (Constants as any).appOwnership === "expo" ||
     Constants.executionEnvironment === "storeClient";
   const isWeb = Platform.OS === "web";
-  const expoConfigAny = Constants.expoConfig as unknown as {
-    owner?: string;
-    slug?: string;
-  } | null;
-  const manifestAny = Constants.manifest as unknown as {
-    owner?: string;
-    slug?: string;
-  } | null;
-  const manifest2Any = Constants.manifest2 as unknown as {
-    extra?: {
-      expoClient?: {
-        owner?: string;
-        slug?: string;
-      };
-    };
-  } | null;
-  const expoOwner =
-    expoConfigAny?.owner?.trim() ||
-    manifest2Any?.extra?.expoClient?.owner?.trim() ||
-    manifestAny?.owner?.trim() ||
-    process.env.EXPO_PUBLIC_EXPO_OWNER?.trim() ||
-    "merokitabs-organization";
-  const expoSlug =
-    expoConfigAny?.slug?.trim() ||
-    manifest2Any?.extra?.expoClient?.slug?.trim() ||
-    manifestAny?.slug?.trim() ||
-    "merokitab";
-  const projectNameForProxy = `@${expoOwner}/${expoSlug}`;
-  const googleProxyBaseUrl = `https://auth.expo.io/${projectNameForProxy}`;
   const isNativeAndroid = Platform.OS === "android" && !isWeb;
-  // Google blocks non-HTTPS OAuth redirect URIs for Android native app flows.
-  // Use auth.expo.io proxy for Expo Go and Android builds.
-  const shouldUseGoogleProxy = isExpoGo || isNativeAndroid;
+  // SDK 54+: auth.expo.io proxy is deprecated and unreliable.
+  // We use direct WebBrowser.openAuthSessionAsync for Android/Expo Go.
+  const useDirectBrowserAuth = isExpoGo || isNativeAndroid;
 
   const googleRedirectUri = useMemo(() => {
     if (isWeb) {
       return AuthSession.makeRedirectUri({ path: "oauthredirect" });
     }
 
-    // Expo Go callback URI (deep link back into Expo Go after proxy completes).
+    // For Expo Go, use the default Expo Go return URL.
     if (isExpoGo) {
-      return AuthSession.getDefaultReturnUrl("oauthredirect");
+      return AuthSession.makeRedirectUri({ scheme: "merokitab", path: "oauthredirect" });
     }
 
-    // Native builds: use path-style deep link (not host-style) for Google OAuth policy compliance.
+    // Native builds: use path-style deep link for Google OAuth policy compliance.
     return AuthSession.makeRedirectUri({
       native: "merokitab:/oauthredirect",
       scheme: "merokitab",
@@ -1049,19 +1022,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       : Platform.OS === "ios"
         ? GOOGLE_IOS_CLIENT_ID
         : undefined;
-  const googleEffectiveClientId = (isWeb || shouldUseGoogleProxy)
+  // Always use web client ID for implicit grant (id_token) on mobile.
+  const googleEffectiveClientId = (isWeb || useDirectBrowserAuth)
     ? googleWebClientId
     : googlePlatformClientId || googleWebClientId;
 
-  // Proxy-backed flows use the web client ID and id_token response.
+  // For web and iOS standalone, use the hook-based flow.
+  // For Android / Expo Go, we bypass the hook and use direct browser auth.
   const [googleRequest, googleResponse, googlePromptAsync] = Google.useAuthRequest({
     clientId: googleEffectiveClientId,
     webClientId: googleWebClientId,
-    androidClientId: shouldUseGoogleProxy ? undefined : GOOGLE_ANDROID_CLIENT_ID,
-    iosClientId: shouldUseGoogleProxy ? undefined : GOOGLE_IOS_CLIENT_ID,
+    androidClientId: useDirectBrowserAuth ? undefined : GOOGLE_ANDROID_CLIENT_ID,
+    iosClientId: useDirectBrowserAuth ? undefined : GOOGLE_IOS_CLIENT_ID,
     redirectUri: googleRedirectUri || undefined,
-    responseType: shouldUseGoogleProxy ? AuthSession.ResponseType.IdToken : undefined,
-    // Disable internal auto exchange; we handle exchange ourselves when code is returned.
+    responseType: useDirectBrowserAuth ? AuthSession.ResponseType.IdToken : undefined,
     shouldAutoExchangeCode: false,
     scopes: ["openid", "profile", "email"],
   });
@@ -1099,30 +1073,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const requestUrl = asString((googleRequest as { url?: string } | null)?.url);
     if (!requestUrl) return;
     const runtimeRedirectUri = getRuntimeGoogleRedirectUri();
-    const runtimeProviderRedirectUri = shouldUseGoogleProxy ? `${googleProxyBaseUrl}/` : runtimeRedirectUri;
     const responseType = asString((googleRequest as { responseType?: string } | null)?.responseType, "unknown");
     console.log("[GoogleAuthDebug] request-prepared", {
       isExpoGo,
-      shouldUseGoogleProxy,
+      useDirectBrowserAuth,
       isWeb,
       responseType,
       effectiveClientId: googleEffectiveClientId,
       webClientId: googleWebClientId,
       redirectUri: runtimeRedirectUri,
-      providerRedirectUri: runtimeProviderRedirectUri,
-      proxyBaseUrl: googleProxyBaseUrl,
       requestUrl,
     });
   }, [
     shouldLogGoogleAuthDebug,
     googleRequest,
     isExpoGo,
-    shouldUseGoogleProxy,
+    useDirectBrowserAuth,
     isWeb,
     googleEffectiveClientId,
     googleWebClientId,
     getRuntimeGoogleRedirectUri,
-    googleProxyBaseUrl,
   ]);
 
   // Shared lock for Google OAuth processing to prevent duplicate sign-in handling.
@@ -1189,7 +1159,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       let accessToken = asString(payload.accessToken);
       const authCode = asString(payload.code);
       const runtimeRedirectUri = getRuntimeGoogleRedirectUri();
-      const runtimeProviderRedirectUri = shouldUseGoogleProxy ? `${googleProxyBaseUrl}/` : runtimeRedirectUri;
 
       if (!idToken && !accessToken && authCode) {
         const inMemoryVerifier = asString(
@@ -1206,7 +1175,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           {
             clientId: googleEffectiveClientId || "",
             code: authCode,
-            redirectUri: runtimeProviderRedirectUri,
+            redirectUri: runtimeRedirectUri,
             extraParams: { code_verifier: codeVerifier },
           },
           Google.discovery,
@@ -1997,10 +1966,81 @@ export function AppProvider({ children }: { children: ReactNode }) {
         throw new Error("Google OAuth client IDs are missing in environment variables");
       }
 
+      await AsyncStorage.setItem(GOOGLE_AUTH_PENDING_KEY, String(Date.now()));
+
+      // ─── Direct browser-based OAuth for Android / Expo Go ───
+      // SDK 54+: auth.expo.io proxy is deprecated. Instead, we open Google's
+      // OAuth endpoint directly using WebBrowser.openAuthSessionAsync with an
+      // implicit grant (response_type=id_token) so no proxy is needed.
+      if (useDirectBrowserAuth) {
+        const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        const redirectUri = getRuntimeGoogleRedirectUri();
+        const googleAuthUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+        googleAuthUrl.searchParams.set("client_id", googleEffectiveClientId || "");
+        googleAuthUrl.searchParams.set("redirect_uri", redirectUri);
+        googleAuthUrl.searchParams.set("response_type", "id_token");
+        googleAuthUrl.searchParams.set("scope", "openid profile email");
+        googleAuthUrl.searchParams.set("nonce", nonce);
+        // Use 'state' to verify the callback
+        const state = Math.random().toString(36).slice(2, 12);
+        googleAuthUrl.searchParams.set("state", state);
+
+        if (shouldLogGoogleAuthDebug) {
+          console.log("[GoogleAuthDebug] direct-browser-auth", {
+            authUrl: googleAuthUrl.toString(),
+            redirectUri,
+            clientId: googleEffectiveClientId,
+          });
+        }
+
+        const browserResult = await WebBrowser.openAuthSessionAsync(
+          googleAuthUrl.toString(),
+          redirectUri,
+        );
+
+        if (browserResult.type !== "success") {
+          const detail = browserResult.type;
+          if (detail === "cancel" || detail === "dismiss") {
+            await AsyncStorage.removeItem(GOOGLE_AUTH_PENDING_KEY);
+            return false;
+          }
+          return false;
+        }
+
+        // Parse id_token from the redirect URL fragment (hash)
+        const resultUrl = (browserResult as { url?: string }).url || "";
+        const hashFragment = resultUrl.includes("#") ? resultUrl.split("#")[1] : "";
+        const queryFragment = resultUrl.includes("?") ? resultUrl.split("?")[1]?.split("#")[0] : "";
+        const fragmentParams = new URLSearchParams(hashFragment || queryFragment || "");
+
+        const idToken = fragmentParams.get("id_token") || "";
+        const accessToken = fragmentParams.get("access_token") || "";
+        const resultError = fragmentParams.get("error") || "";
+
+        if (resultError) {
+          throw new Error(fragmentParams.get("error_description") || resultError);
+        }
+
+        if (!idToken && !accessToken) {
+          throw new Error("Google sign-in did not return tokens. Please check your Google OAuth configuration.");
+        }
+
+        if (shouldLogGoogleAuthDebug) {
+          console.log("[GoogleAuthDebug] direct-browser-result", {
+            hasIdToken: Boolean(idToken),
+            hasAccessToken: Boolean(accessToken),
+          });
+        }
+
+        return await finalizeGoogleLoginTokens({
+          idToken,
+          accessToken,
+          source: "manual-flow",
+        });
+      }
+
+      // ─── Hook-based flow for Web & iOS ───
       // Wait for the Google OAuth request to become FULLY ready (up to 8 seconds).
-      // Google.useAuthRequest() is asynchronous — the request object may exist
-      // before its internal OAuth URL has finished building.  We must wait for
-      // both the object AND its `url` property to be populated.
       const MAX_WAIT_RETRIES = 40;
       const WAIT_DELAY_MS = 200;
       let readyRequest = googleRequestRef.current;
@@ -2019,7 +2059,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
           "Google OAuth is still initialising. Please check your internet connection and try again in a few seconds.",
         );
       }
-      await AsyncStorage.setItem(GOOGLE_AUTH_PENDING_KEY, String(Date.now()));
       const initialCodeVerifier = asString((readyRequest as { codeVerifier?: string } | null)?.codeVerifier);
       if (initialCodeVerifier) {
         await AsyncStorage.setItem(GOOGLE_PKCE_STORAGE_KEY, initialCodeVerifier);
@@ -2030,84 +2069,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
         (readyRequest as { redirectUri?: string } | null)?.redirectUri,
         getRuntimeGoogleRedirectUri(),
       );
-      const runtimeProviderRedirectUri = shouldUseGoogleProxy ? `${googleProxyBaseUrl}/` : runtimeRedirectUri;
-      const proxyReturnUrl = isExpoGo
-        ? (googleRedirectUri || AuthSession.getDefaultReturnUrl("oauthredirect"))
-        : runtimeRedirectUri;
 
       if (shouldLogGoogleAuthDebug) {
         console.log("[GoogleAuthDebug] before-prompt", {
           isExpoGo,
-          shouldUseGoogleProxy,
+          useDirectBrowserAuth,
           isWeb,
           effectiveClientId: googleEffectiveClientId,
           redirectUri: runtimeRedirectUri,
-          providerRedirectUri: runtimeProviderRedirectUri,
           requestUrl: asString((readyRequest as { url?: string } | null)?.url),
         });
       }
 
-      // Expo SDK 54 removed direct `useProxy` wiring from makeRedirectUri.
-      // Build proxy start URL manually so Google can redirect via auth.expo.io.
-      let promptOptions: AuthSession.AuthRequestPromptOptions | undefined;
-      if (shouldUseGoogleProxy) {
-        // Re-read request in case it updated while we waited.
-        readyRequest = googleRequestRef.current || readyRequest;
-        const baseAuthUrl = asString((readyRequest as { url?: string } | null)?.url);
-        if (!baseAuthUrl) {
-          throw new Error("Google OAuth URL is not ready yet. Wait a second and try again.");
-        }
-
-        const authUrl = new URL(baseAuthUrl);
-        authUrl.searchParams.set("redirect_uri", runtimeProviderRedirectUri);
-
-        const proxyStartUrl = `${googleProxyBaseUrl}/start?${new URLSearchParams({
-          authUrl: authUrl.toString(),
-          returnUrl: proxyReturnUrl,
-        }).toString()}`;
-
-        promptOptions = { url: proxyStartUrl };
-        if (shouldLogGoogleAuthDebug) {
-          console.log("[GoogleAuthDebug] proxy-start", {
-            proxyStartUrl,
-            returnUrl: proxyReturnUrl,
-            providerRedirectUri: runtimeProviderRedirectUri,
-          });
-        }
-      }
-
       // Retry promptAsync up to 4 times in case the request is still loading internally.
-      // IMPORTANT: We use googlePromptAsyncRef.current (not the closure-captured
-      // googlePromptAsync) so each retry calls the latest version of the function
-      // that references the fully-loaded request object.
       let authResult: AuthSession.AuthSessionResult;
       const PROMPT_MAX_RETRIES = 4;
       const PROMPT_RETRY_DELAY = 2000;
       for (let attempt = 0; ; attempt++) {
         try {
-          authResult = await googlePromptAsyncRef.current(promptOptions);
+          authResult = await googlePromptAsyncRef.current();
           break;
         } catch (promptError) {
           const msg = promptError instanceof Error ? promptError.message : "";
           const isNotReady = msg.includes("finished loading") || msg.includes("not ready");
           if (isNotReady && attempt < PROMPT_MAX_RETRIES) {
-            // Wait and let the request finish loading internally.
             await new Promise((r) => setTimeout(r, PROMPT_RETRY_DELAY));
-            // Refresh readyRequest and rebuild prompt options if needed.
             readyRequest = googleRequestRef.current || readyRequest;
-            if (shouldUseGoogleProxy) {
-              const freshUrl = asString((readyRequest as { url?: string } | null)?.url);
-              if (freshUrl) {
-                const refreshedAuthUrl = new URL(freshUrl);
-                refreshedAuthUrl.searchParams.set("redirect_uri", runtimeProviderRedirectUri);
-                promptOptions = {
-                  url: `${googleProxyBaseUrl}/start?${new URLSearchParams({
-                    authUrl: refreshedAuthUrl.toString(),
-                    returnUrl: proxyReturnUrl,
-                  }).toString()}`,
-                };
-              }
-            }
             continue;
           }
           throw promptError;
@@ -2151,7 +2138,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       );
       const authCode = asString(authResultAny?.params?.code);
 
-      // Native flow commonly returns an auth code first, then requires explicit exchange.
+      // Web/iOS flow may return an auth code that needs explicit exchange.
       if (!idToken && !accessToken && authCode) {
         const codeVerifier = asString((readyRequest as { codeVerifier?: string } | null)?.codeVerifier);
         if (!codeVerifier) {
@@ -2163,7 +2150,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             hasCode: Boolean(authCode),
             hasCodeVerifier: Boolean(codeVerifier),
             clientId: googleEffectiveClientId,
-            redirectUri: runtimeProviderRedirectUri,
+            redirectUri: runtimeRedirectUri,
           });
         }
 
@@ -2173,7 +2160,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             {
               clientId: googleEffectiveClientId || "",
               code: authCode,
-              redirectUri: runtimeProviderRedirectUri,
+              redirectUri: runtimeRedirectUri,
               extraParams: { code_verifier: codeVerifier },
             },
             Google.discovery,
@@ -2192,7 +2179,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               params: err?.params || null,
               status: err?.response?.status || null,
               clientId: googleEffectiveClientId,
-              redirectUri: runtimeProviderRedirectUri,
+              redirectUri: runtimeRedirectUri,
             });
           }
           const details =
@@ -2838,6 +2825,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     updateProfile,
     verifyPhoneSendCode,
     verifyPhoneCheckCode,
+    getStoredAuthToken: async () => {
+      const token = await getStoredAuthToken();
+      return token;
+    },
+    getMeApi: async () => {
+      const me = await getMeApi();
+      return mapServerProfile(me);
+    },
   }), [
     profile,
     theme,

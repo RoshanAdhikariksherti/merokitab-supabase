@@ -46,9 +46,38 @@ export default function OauthRedirectScreen() {
     }
 
     void (async () => {
-      const ok = await completeGoogleOAuthCallback(payload);
-      if (!ok) {
-        setError("Google sign-in could not be completed. Please try again.");
+      try {
+        if (payload.error === "redirect_uri_mismatch") {
+          const detail = payload.errorDescription
+            ? `\n\nRedirect URI:\n${payload.errorDescription}`
+            : "";
+          setError(
+            "OAuth configuration error: redirect URI mismatch.\n" +
+            "Add the redirect URI shown here to your Google Cloud Console OAuth credentials, " +
+            "then try again." +
+            detail,
+          );
+          return;
+        }
+        if (payload.error === "invalid_client") {
+          setError(
+            "OAuth configuration error: invalid client.\n" +
+            "Verify your Google Client ID environment variables and restart the app.",
+          );
+          return;
+        }
+        if (payload.error === "access_denied") {
+          setError("Sign-in was cancelled. Please try again.");
+          return;
+        }
+
+        const ok = await completeGoogleOAuthCallback(payload);
+        if (!ok) {
+          setError("Google sign-in could not be completed. Please try again.");
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        setError(`Sign-in error: ${message}`);
       }
     })();
   }, [

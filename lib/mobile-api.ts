@@ -1,4 +1,5 @@
 import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getApiUrlCandidates, markApiBaseUrlHealthy, getApiUrl } from "@/lib/query-client";
 import { optimizeImageForUpload, optimizePdfForUpload } from "@/lib/media-optimizer";
@@ -10,7 +11,16 @@ function logSecureStoreFallback(error: unknown) {
   if (secureStoreWarningShown) return;
   secureStoreWarningShown = true;
   const message = error instanceof Error ? error.message : String(error);
-  console.warn(`SecureStore unavailable, falling back to AsyncStorage for auth token: ${message}`);
+  const isExpectedInExpoGo =
+    message.includes("ExpoSecureStore") ||
+    message.includes("is not a function");
+  if (Platform.OS === "web" || isExpectedInExpoGo) {
+    console.info(
+      "[AuthToken] SecureStore not available in this environment; using AsyncStorage instead.",
+    );
+    return;
+  }
+  console.warn(`[AuthToken] SecureStore error, falling back to AsyncStorage: ${message}`);
 }
 
 type RequestMethod = "GET" | "POST" | "PUT" | "DELETE";
@@ -20,7 +30,12 @@ async function getAuthToken() {
     return await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
   } catch (error) {
     logSecureStoreFallback(error);
-    return AsyncStorage.getItem(AUTH_TOKEN_KEY);
+    try {
+      return await AsyncStorage.getItem(AUTH_TOKEN_KEY);
+    } catch (asyncError) {
+      console.error("[AuthToken] AsyncStorage fallback failed", asyncError);
+      return null;
+    }
   }
 }
 

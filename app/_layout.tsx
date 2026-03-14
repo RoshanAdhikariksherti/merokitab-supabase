@@ -2,10 +2,23 @@ import { Stack, router, useGlobalSearchParams, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { reloadAppAsync } from "expo";
 import React, { useEffect, useState } from "react";
-import { View, StyleSheet, Text, Pressable } from "react-native";
+import { View, StyleSheet, Text, Pressable, Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { KeyboardProvider } from "react-native-keyboard-controller";
 import { Feather, Ionicons } from "@expo/vector-icons";
+
+// Conditionally import KeyboardProvider — it uses native modules that are
+// unavailable in Expo Go and on web. Fall back to a plain View wrapper.
+let KeyboardProviderWrapper: React.ComponentType<{ children: React.ReactNode }>;
+if (Platform.OS !== "web") {
+  try {
+    const mod = require("react-native-keyboard-controller");
+    KeyboardProviderWrapper = mod.KeyboardProvider;
+  } catch {
+    KeyboardProviderWrapper = ({ children }: { children: React.ReactNode }) => <>{children}</>;
+  }
+} else {
+  KeyboardProviderWrapper = ({ children }: { children: React.ReactNode }) => <>{children}</>;
+}
 import { useFonts } from "expo-font";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppProvider, useSessionState } from "@/context/AppContext";
@@ -166,11 +179,11 @@ export default function RootLayout() {
           <FontBootFailure error={fontError} />
         ) : fontsLoaded ? (
           <GestureHandlerRootView style={styles.container}>
-            <KeyboardProvider>
+            <KeyboardProviderWrapper>
               <MUIProvider>
                 <RootLayoutNav />
               </MUIProvider>
-            </KeyboardProvider>
+            </KeyboardProviderWrapper>
           </GestureHandlerRootView>
         ) : (
           <View style={styles.bootPlaceholder} />

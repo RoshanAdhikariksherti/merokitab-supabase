@@ -3,7 +3,11 @@
     "name": "Mero Kitab",
     "owner": "merokitabs-organization",
     "slug": "merokitab",
-    "platforms": ["android", "ios"],
+    "platforms": [
+      "android",
+      "ios",
+      "web"
+    ],
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -55,7 +59,6 @@
         }
       ],
       "permissions": [
-        "android.permission.RECORD_AUDIO",
         "android.permission.RECORD_AUDIO"
       ]
     },
@@ -64,13 +67,6 @@
         "expo-router",
         {
           "origin": "https://merokitab.com"
-        }
-      ],
-      [
-        "react-native-google-mobile-ads",
-        {
-          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
-          "iosAppId": "ca-app-pub-3940256099942544~1458002511"
         }
       ],
       [
@@ -95,9 +91,7 @@
         "projectId": "15580890-47e0-45b7-8825-2ff24d743d80"
       }
     },
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
+    "runtimeVersion": "1.0.0",
     "updates": {
       "url": "https://u.expo.dev/15580890-47e0-45b7-8825-2ff24d743d80"
     }
