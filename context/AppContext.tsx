@@ -1108,6 +1108,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Shared lock for Google OAuth processing to prevent duplicate sign-in handling.
   // Used by both auto-complete effect and manual googleLogin() flow.
   const googleLoginProcessingRef = useRef(false);
+  const lastProcessedGoogleResponseRef = useRef<any>(null);
 
   async function finalizeGoogleLoginTokens(params: {
     idToken?: string;
@@ -1214,6 +1215,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!googleResponse || googleResponse.type !== "success") return;
     if (isLoggedIn) return; // Already logged in
+    if (lastProcessedGoogleResponseRef.current === googleResponse) return; // Already processed
+
+    lastProcessedGoogleResponseRef.current = googleResponse;
 
     const resultAny = googleResponse as any;
     void completeGoogleOAuthCallback({
