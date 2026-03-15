@@ -1108,7 +1108,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Shared lock for Google OAuth processing to prevent duplicate sign-in handling.
   // Used by both auto-complete effect and manual googleLogin() flow.
   const googleLoginProcessingRef = useRef(false);
-  const lastProcessedGoogleResponseRef = useRef<any>(null);
+  // When the user explicitly logs out, we must prevent the cached Google OAuth
+  // response (still held in memory by expo-auth-session) from silently re-logging
+  // the user back in.  This flag stays true until a NEW explicit login attempt.
+  const hasUserLoggedOutRef = useRef(false);
 
   async function finalizeGoogleLoginTokens(params: {
     idToken?: string;
@@ -1155,6 +1158,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }): Promise<boolean> {
     if (googleLoginProcessingRef.current) return true;
     if (isLoggedIn) return true;
+    // If the user explicitly logged out, do NOT auto-login with stale tokens.
+    if (hasUserLoggedOutRef.current) return false;
 
     googleLoginProcessingRef.current = true;
     setIsGoogleAuthInProgress(true);
@@ -1215,9 +1220,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!googleResponse || googleResponse.type !== "success") return;
     if (isLoggedIn) return; // Already logged in
-    if (lastProcessedGoogleResponseRef.current === googleResponse) return; // Already processed
-
-    lastProcessedGoogleResponseRef.current = googleResponse;
+    // If user explicitly logged out, ignore the stale Google response.
+    if (hasUserLoggedOutRef.current) return;
 
     const resultAny = googleResponse as any;
     void completeGoogleOAuthCallback({
@@ -1920,6 +1924,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   async function login(email: string, password: string): Promise<boolean> {
     if (!email || !password) return false;
+    hasUserLoggedOutRef.current = false;
     const response = await loginApi(email, password);
     if (!response.token) return false;
     await setAuthToken(response.token);
@@ -1952,6 +1957,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   async function googleLogin(): Promise<boolean> {
     if (googleLoginProcessingRef.current) return false;
     googleLoginProcessingRef.current = true;
+    // User is explicitly starting a new login — clear the logout guard.
+    hasUserLoggedOutRef.current = false;
     setIsGoogleAuthInProgress(true);
     try {
       const hasGoogleClientId = Boolean(googleEffectiveClientId);
@@ -2248,6 +2255,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function logout() {
+    // Mark that the user explicitly logged out so the Google OAuth
+    // auto-complete effect does not re-login with stale tokens.
+    hasUserLoggedOutRef.current = true;
     disconnectRealtime();
     await clearAuthToken();
     await AsyncStorage.removeItem(PUSH_TOKEN_CACHE_KEY);
