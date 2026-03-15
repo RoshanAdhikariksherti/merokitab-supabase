@@ -93,6 +93,7 @@
     },
     "runtimeVersion": "1.0.0",
     "updates": {
+      "enabled": false,
       "url": "https://u.expo.dev/15580890-47e0-45b7-8825-2ff24d743d80",
       "fallbackToCacheTimeout": 0,
       "checkAutomatically": "WIFI_ONLY"
