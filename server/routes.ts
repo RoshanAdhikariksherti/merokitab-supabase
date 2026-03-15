@@ -330,6 +330,7 @@ async function getSmtpTransport(): Promise<any> {
       return transport;
     } catch (error) {
       console.error("SMTP setup failed:", error);
+      smtpTransportPromise = null;
       return null;
     }
   })();
@@ -1420,6 +1421,122 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(500).json({ error: e.message || "Social login failed" });
     }
   });
+
+  // OAuth Proxy - Bypass geographic restrictions by routing Google OAuth through server
+  app.get("/api/auth/google-proxy", async (req, res) => {
+    const { url } = req.query;
+    if (!url || typeof url !== 'string') {
+      return res.status(400).json({ error: 'Missing url parameter' });
+    }
+
+    // Only allow Google OAuth URLs
+    const allowedHosts = ['oauth2.googleapis.com', 'www.googleapis.com', 'accounts.google.com'];
+    try {
+      const parsedUrl = new URL(url);
+      if (!allowedHosts.includes(parsedUrl.hostname)) {
+        return res.status(400).json({ error: 'Invalid proxy target' });
+      }
+    } catch {
+      return res.status(400).json({ error: 'Invalid URL' });
+    }
+
+    try {
+      const proxyUrl = process.env.AUTH_PROXY_URL?.trim();
+      const fetchOptions: RequestInit = {
+        headers: {
+          'User-Agent': 'MeroKitab/1.0',
+          'Accept': 'application/json',
+        },
+      };
+
+      let fetchUrl = url;
+      if (proxyUrl) {
+        // Use proxy for the request
+        fetchUrl = `${proxyUrl}${url.startsWith('?') ? '' : '?'}${url}`;
+      }
+
+      const response = await fetch(fetchUrl, fetchOptions);
+      const data = await response.json();
+      res.status(response.status).json(data);
+    } catch (error) {
+      console.error('[GoogleProxy] Request failed:', error);
+      res.status(500).json({ error: 'Proxy request failed' });
+    }
+  });
+
+  // OAuth Initiation - Get Google OAuth URL from server (bypasses client-side Google blocks)
+  app.get("/api/auth/google-oauth-url", async (req, res) => {
+    const clientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+    const redirectUri = process.env.EXPO_PUBLIC_API_URL 
+      ? `${process.env.EXPO_PUBLIC_API_URL.replace(/\/+$/, '')}/oauthredirect`
+      : 'https://auth.expo.io/@merokitabs-organization/merokitab';
+    
+    if (!clientId) {
+      return res.status(500).json({ error: 'Google OAuth not configured' });
+    }
+
+    const scopes = encodeURIComponent('openid profile email');
+    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scopes}&access_type=offline&prompt=consent`;
+    
+    res.json({ authUrl, redirectUri });
+  });
+
+  // Proxy callback for Google OAuth
+  app.get("/oauthredirect", (req, res) => {
+    const queryStr = req.url.split('?')[1] || '';
+    
+    // Set fallback deep links
+    const deepLink = `merokitab://oauthredirect?${queryStr}`;
+    const expoGoLink = `exp://127.0.0.1:19000/--/oauthredirect?${queryStr}`;
+    
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Authenticating...</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #fafafa; }
+          .container { text-align: center; padding: 20px; background: white; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 400px; width: 90%; }
+          .spinner { border: 4px solid rgba(0,0,0,0.1); width: 36px; height: 36px; border-radius: 50%; border-left-color: #2563eb; animation: spin 1s linear infinite; margin: 0 auto 20px auto; }
+          @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+          h2 { margin: 0 0 10px 0; color: #111827; }
+          p { color: #4B5563; margin-bottom: 20px; }
+          a.btn { display: inline-block; background: #2563eb; color: white; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: 500; font-size: 14px; margin: 5px; }
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="spinner"></div>
+          <h2>Sign In Successful!</h2>
+          <p>Redirecting back to the app...</p>
+          <div id="fallback" style="display: none; margin-top: 15px;">
+            <p style="font-size: 13px; color: #6b7280;">If you are not redirected automatically, click below.</p>
+            <a href="${deepLink}" class="btn">Open MeroKitab App</a>
+            <br/>
+            <a href="${expoGoLink}" class="btn" style="background:#000;">Open in Expo Go</a>
+          </div>
+        </div>
+        <script>
+          // In web browser context (popup), message back to opener
+          if (window.opener && window.opener !== window) {
+            window.opener.postMessage(window.location.search, '*');
+            setTimeout(() => window.close(), 1500);
+          } else {
+            // Mobile app browser, redirect to deep link
+            window.location.href = "${deepLink}";
+            setTimeout(() => {
+              window.location.href = "${expoGoLink}";
+              document.getElementById('fallback').style.display = 'block';
+            }, 2000);
+          }
+        </script>
+      </body>
+      </html>
+    `);
+  });
+
   app.get("/api/auth/me", authMiddleware, async (req, res) => {
     const user = await db.prepare("SELECT * FROM users WHERE id = ?").get(req.userId);
     if (!user) return res.status(404).json({ error: "User not found" });

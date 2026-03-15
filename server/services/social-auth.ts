@@ -66,13 +66,30 @@ function buildDevProfile(input: SocialAuthInput): VerifiedSocialProfile {
 }
 
 async function fetchJson<T>(url: string, init?: any): Promise<T> {
-  const proxyUrl = process.env.AUTH_PROXY_URL || process.env.HTTPS_PROXY || process.env.http_proxy;
-  const agent = proxyUrl ? new HttpsProxyAgent(proxyUrl) : undefined;
+  const proxyUrl = process.env.AUTH_PROXY_URL?.trim();
+  const httpsProxy = process.env.HTTPS_PROXY || process.env.http_proxy;
+  const serverApiUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, "") || "";
+  const useServerProxy = Boolean(serverApiUrl && !proxyUrl);
   
-  const response = await nodeFetch(url, {
+  let fetchUrl = url;
+  let fetchOptions: RequestInit & { agent?: any } = {
     ...init,
-    agent,
-  } as any);
+    headers: {
+      ...init?.headers,
+      'User-Agent': 'MeroKitab/1.0',
+    },
+  };
+
+  // Use server-side proxy if available (bypasses client-side geographic restrictions)
+  if (useServerProxy) {
+    const encodedUrl = encodeURIComponent(url);
+    fetchUrl = `${serverApiUrl}/api/auth/google-proxy?url=${encodedUrl}`;
+  } else if (proxyUrl || httpsProxy) {
+    const agent = new HttpsProxyAgent((proxyUrl || httpsProxy)!);
+    fetchOptions = { ...fetchOptions, agent };
+  }
+  
+  const response = await nodeFetch(fetchUrl, fetchOptions as any);
   const text = await response.text();
   let json: unknown = {};
 
