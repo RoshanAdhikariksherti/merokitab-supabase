@@ -49,13 +49,14 @@ export default function OauthRedirectScreen() {
       try {
         if (payload.error === "redirect_uri_mismatch") {
           const detail = payload.errorDescription
-            ? `\n\nRedirect URI:\n${payload.errorDescription}`
+            ? `\n\nRedirect URI: ${payload.errorDescription}`
             : "";
           setError(
-            "OAuth configuration error: redirect URI mismatch.\n" +
-            "Add the redirect URI shown here to your Google Cloud Console OAuth credentials, " +
-            "then try again." +
-            detail,
+            "OAuth Configuration Error: redirect_uri_mismatch\n\n" +
+            "The redirect URI used by this app is not registered in your Google Cloud Console.\n" +
+            "Fix: Add the URI shown below to your 'Authorized redirect URIs' in the Google Cloud Console." +
+            detail +
+            "\n\nSee OAUTH_FIX_ANALYSIS.md in the project root for help."
           );
           return;
         }

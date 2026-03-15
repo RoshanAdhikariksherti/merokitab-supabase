@@ -993,6 +993,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     Constants.executionEnvironment === "storeClient";
   const isWeb = Platform.OS === "web";
   const isNativeAndroid = Platform.OS === "android" && !isWeb;
+  const isDevelopment = __DEV__;
+
+  const developmentLog = (message: string, data?: any) => {
+    if (isDevelopment || process.env.EXPO_PUBLIC_DEBUG_GOOGLE_AUTH === "true") {
+      console.log(`[GoogleAuth:${Platform.OS}] ${message}`, data || "");
+    }
+  };
   // SDK 54+: auth.expo.io proxy is deprecated and unreliable for some,
   // but for Expo Go users it's often the only way to get a valid HTTPS redirect URI.
   // We disable direct browser auth for Expo Go to allow using the proxy.
@@ -1992,13 +1999,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         console.log("[OAuth] Using redirect URI:", redirectUri);
         console.log("[OAuth] Using client ID:", googleEffectiveClientId);
         
-        if (shouldLogGoogleAuthDebug) {
-          console.log("[GoogleAuthDebug] direct-browser-auth", {
-            authUrl: googleAuthUrl.toString(),
-            redirectUri,
-            clientId: googleEffectiveClientId,
-          });
-        }
+        developmentLog("Starting direct browser auth", {
+          redirectUri,
+          clientId: googleEffectiveClientId,
+          authUrl: googleAuthUrl.toString(),
+        });
 
         const browserResult = await WebBrowser.openAuthSessionAsync(
           googleAuthUrl.toString(),
