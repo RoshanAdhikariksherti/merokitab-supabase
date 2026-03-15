@@ -1483,11 +1483,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Proxy callback for Google OAuth
   app.get("/oauthredirect", (req, res) => {
-    const queryStr = req.url.split('?')[1] || '';
-    
-    // Set fallback deep links
-    const deepLink = `merokitab://oauthredirect?${queryStr}`;
-    const expoGoLink = `exp://127.0.0.1:19000/--/oauthredirect?${queryStr}`;
+    const queryStr = req.url.split("?")[1] || "";
+    const params = new URLSearchParams(queryStr);
+    const state = params.get("state") || "";
+
+    // Default fallback deep links
+    let deepLink = `merokitab://oauthredirect?${queryStr}`;
+    let expoGoLink = `exp://127.0.0.1:19000/--/oauthredirect?${queryStr}`;
+
+    // If 'state' contains a deep link (passed by client), use it as the primary target.
+    // This allows localhost/LAN development builds to work via the Render proxy.
+    if (state.startsWith("exp://") || state.startsWith("merokitab://")) {
+      const uriBase = state.split("?")[0];
+      const existingParams = state.includes("?") ? state.split("?")[1] : "";
+      const combinedParams = [existingParams, queryStr].filter(Boolean).join("&");
+      deepLink = `${uriBase}${combinedParams ? "?" + combinedParams : ""}`;
+      
+      if (state.startsWith("exp://")) {
+        expoGoLink = deepLink;
+      }
+    }
     
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(`

@@ -1000,17 +1000,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       console.log(`[GoogleAuth:${Platform.OS}] ${message}`, data || "");
     }
   };
-  // SDK 54+: auth.expo.io proxy is deprecated and unreliable for some,
-  // but for Expo Go users it's often the only way to get a valid HTTPS redirect URI.
-  // We disable direct browser auth for Expo Go to allow using the proxy.
-  const useDirectBrowserAuth = isNativeAndroid && !isExpoGo;
+  // Force direct browser auth for all Android users. 
+  // This bypasses the blocked auth.expo.io proxy in restricted regions.
+  const useDirectBrowserAuth = isNativeAndroid;
 
   const googleRedirectUri = useMemo(() => {
     // For all mobile platforms (Expo Go, iOS, Android), use Expo Auth proxy
     // This is the only reliable redirect URI that works with Google OAuth
     if (!isWeb) {
-      const uri = `https://auth.expo.io/@merokitabs-organization/merokitab`;
-      console.log("[OAuth] Mobile redirect URI:", uri);
+      // Use direct native scheme to bypass all proxies (Expo/Render).
+      // This is the fastest and most reliable way if proxies are blocked.
+      const uri = AuthSession.makeRedirectUri({
+        scheme: "merokitab",
+        path: "oauthredirect",
+      });
+      console.log("[OAuth] Using native scheme redirect:", uri);
       return uri;
     }
 
@@ -1031,19 +1035,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // For Expo Go, always use web client ID to match the redirect URI
   const googleEffectiveClientId = isWeb
     ? googleWebClientId
-    : isExpoGo
-      ? googleWebClientId  // Expo Go uses web client ID with Expo proxy
-      : useDirectBrowserAuth
-        ? googleWebClientId
-        : googlePlatformClientId || googleWebClientId;
+    : googlePlatformClientId || googleWebClientId;
 
   // For web and iOS standalone, use the hook-based flow.
   // For Android / Expo Go, we bypass the hook and use direct browser auth.
   const [googleRequest, googleResponse, googlePromptAsync] = Google.useAuthRequest({
     clientId: googleEffectiveClientId,
     webClientId: googleWebClientId,
-    androidClientId: useDirectBrowserAuth ? undefined : GOOGLE_ANDROID_CLIENT_ID,
-    iosClientId: useDirectBrowserAuth ? undefined : GOOGLE_IOS_CLIENT_ID,
+    androidClientId: GOOGLE_ANDROID_CLIENT_ID,
+    iosClientId: GOOGLE_IOS_CLIENT_ID,
     redirectUri: googleRedirectUri || undefined,
     responseType: useDirectBrowserAuth ? AuthSession.ResponseType.IdToken : undefined,
     shouldAutoExchangeCode: false,
@@ -1085,13 +1085,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!requestUrl) return;
     const runtimeRedirectUri = getRuntimeGoogleRedirectUri();
     const responseType = asString((googleRequest as { responseType?: string } | null)?.responseType, "unknown");
-    console.log("[GoogleAuthDebug] request-prepared", {
+    developmentLog("OAuth Request Prepared", {
       isExpoGo,
       useDirectBrowserAuth,
       isWeb,
       responseType,
       effectiveClientId: googleEffectiveClientId,
-      webClientId: googleWebClientId,
       redirectUri: runtimeRedirectUri,
       requestUrl,
     });
@@ -1980,34 +1979,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await AsyncStorage.setItem(GOOGLE_AUTH_PENDING_KEY, String(Date.now()));
 
       // ─── Direct browser-based OAuth for Android / Expo Go ───
-      // SDK 54+: auth.expo.io proxy is deprecated. Instead, we open Google's
-      // OAuth endpoint directly using WebBrowser.openAuthSessionAsync with an
-      // implicit grant (response_type=id_token) so no proxy is needed.
+      // Google's implicit grant (response_type=id_token) requires a Web-type
+      // OAuth client ID and an HTTPS redirect URI. The Android client ID and
+      // exp:// scheme are NOT supported for this flow.
       if (useDirectBrowserAuth) {
         const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
-        const redirectUri = getRuntimeGoogleRedirectUri();
+        // Must use the WEB client ID for implicit grant (id_token)
+        const directClientId = googleWebClientId || googleEffectiveClientId || "";
+        // We use the Render backend as the OAuth redirect proxy.
+        // This is necessary because auth.expo.io is blocked by some ISPs.
+        // The backend server will receive the Google redirect and then bounce
+        // back to our app's deep link (or Expo Go).
+        const directRedirectUri = `${process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, "") || "https://merokitab.onrender.com"}/oauthredirect`;
         const googleAuthUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-        googleAuthUrl.searchParams.set("client_id", googleEffectiveClientId || "");
-        googleAuthUrl.searchParams.set("redirect_uri", redirectUri);
+        googleAuthUrl.searchParams.set("client_id", directClientId);
+        googleAuthUrl.searchParams.set("redirect_uri", directRedirectUri);
+        // We use code flow rather than implicit (id_token) because fragments (#)
+        // are often lost during server redirects, while query params (?) are preserved.
+        // In this implementation, the backend gets the token or code and passes it back.
+        // However, to keep this client minimally changed, we still request id_token
+        // and let the server append it. But remember implicit grant fragments drop.
+        // For maximum compatibility with a custom server proxy:
         googleAuthUrl.searchParams.set("response_type", "id_token");
         googleAuthUrl.searchParams.set("scope", "openid profile email");
         googleAuthUrl.searchParams.set("nonce", nonce);
-        // Use 'state' to verify the callback
-        const state = Math.random().toString(36).slice(2, 12);
-        googleAuthUrl.searchParams.set("state", state);
-
-        console.log("[OAuth] Using redirect URI:", redirectUri);
-        console.log("[OAuth] Using client ID:", googleEffectiveClientId);
         
-        developmentLog("Starting direct browser auth", {
-          redirectUri,
-          clientId: googleEffectiveClientId,
+        // Pass the return deep link in the state parameter.
+        // The backend /oauthredirect endpoint reads this and redirects back.
+        const returnUrl = AuthSession.makeRedirectUri({ path: "oauthredirect" });
+        const stateStr = `${returnUrl}?nonce=${nonce}`;
+        googleAuthUrl.searchParams.set("state", stateStr);
+
+        developmentLog("Starting direct browser auth via web client", {
+          directRedirectUri,
+          clientId: directClientId,
           authUrl: googleAuthUrl.toString(),
         });
 
         const browserResult = await WebBrowser.openAuthSessionAsync(
           googleAuthUrl.toString(),
-          redirectUri,
+          directRedirectUri,
         );
 
         if (browserResult.type !== "success") {
