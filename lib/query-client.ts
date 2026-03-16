@@ -45,22 +45,7 @@ export function getApiUrlCandidates(): string[] {
   push(configuredApiUrl);
   push(defaultRemoteApiUrl);
   push(configuredDomain);
-
-  // Local development fallbacks are opt-in to avoid accidental
-  // requests against wrong hosts in production-like testing.
-  if (shouldUseLocalFallbacks()) {
-    const expoHostApiUrl = getExpoHostApiUrl();
-    if (expoHostApiUrl) {
-      push(expoHostApiUrl);
-    }
-
-    if (Platform.OS === "android") {
-      push("http://10.0.2.2:5000");
-    }
-
-    push("http://localhost:5000");
-  }
-
+  // Local development fallbacks are disabled. Only remote/production URLs will be used.
   return candidates;
 }
 
