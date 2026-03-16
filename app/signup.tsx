@@ -1,8 +1,9 @@
 import React, { useState, useRef } from "react";
 import {
   View, Text, StyleSheet, TextInput, Pressable, Platform,
-  KeyboardAvoidingView, ScrollView, ActivityIndicator, Animated, Image,
+  KeyboardAvoidingView, ScrollView, ActivityIndicator, Animated,
 } from "react-native";
+import { Image } from "expo-image";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
 import { Ionicons } from "@expo/vector-icons";

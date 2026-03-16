@@ -13,6 +13,7 @@
     "icon": "./assets/images/icon.png",
     "scheme": "merokitab",
     "userInterfaceStyle": "light",
+    "jsEngine": "hermes",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/images/splash-icon.png",

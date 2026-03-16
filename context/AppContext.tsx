@@ -75,17 +75,9 @@ const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim(
 const GOOGLE_ANDROID_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() || undefined;
 const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || undefined;
 const GOOGLE_FALLBACK_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID?.trim() || undefined;
-const GOOGLE_PUBLIC_SECRET =
-  process.env.EXPO_PUBLIC_GOOGLE_CLIENT_SECRET?.trim() ||
-  process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_SECRET?.trim();
+// Do NOT use Google client secrets in EXPO_PUBLIC_* variables. Only use public client IDs below.
 const GOOGLE_PKCE_STORAGE_KEY = "mk_google_pkce_verifier";
 const GOOGLE_AUTH_PENDING_KEY = "mk_google_auth_pending";
-
-if (GOOGLE_PUBLIC_SECRET) {
-  console.warn(
-    "Security warning: Google client secrets must not be set in EXPO_PUBLIC_* env vars. Move them to server-only env vars.",
-  );
-}
 
 export type BookCondition = "Like New" | "Good" | "Fair" | "Used";
 export type BookCategory = "Fiction" | "Science" | "Education" | "Technology" | "Literature" | "Children" | "History" | "Self-Help" | "Softcopy";

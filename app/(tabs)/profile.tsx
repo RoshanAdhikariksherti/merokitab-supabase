@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image,
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform,
 } from "react-native";
+import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";

@@ -100,14 +100,15 @@ EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=662441050610-def456...apps.googleusercontent.co
 EXPO_PUBLIC_GOOGLE_CLIENT_ID=662441050610-abc123...apps.googleusercontent.com
 ```
 
+
 ### ⚠️ SECURITY WARNING
-From your code:
+**Never put Google client secrets in EXPO_PUBLIC_* variables.**
+
+If you see any code or config like this:
 ```typescript
 const GOOGLE_PUBLIC_SECRET = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_SECRET?.trim();
-if (GOOGLE_PUBLIC_SECRET) {
-  console.warn("Security warning: Google client secrets must not be set in EXPO_PUBLIC_* env vars...");
-}
 ```
+Remove all such usage from your frontend. Only use public client IDs in Expo/React Native. Secrets must be set on the backend/server only.
 
 **DO NOT put secrets in `EXPO_PUBLIC_*` variables!** These are public and expose your credentials.
 

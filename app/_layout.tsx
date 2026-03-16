@@ -119,6 +119,7 @@ function RootLayoutNav() {
         animation: "slide_from_right",
         headerShown: false,
         freezeOnBlur: true,
+        lazy: true,
       }}
     >
       <Stack.Screen name="onboarding" />
@@ -126,7 +127,7 @@ function RootLayoutNav() {
       <Stack.Screen name="signup" />
       <Stack.Screen name="reset-password" />
       <Stack.Screen name="oauthredirect" />
-      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="(tabs)" options={{ lazy: false }} />
       <Stack.Screen name="book/[id]" />
       <Stack.Screen name="categories" />
       <Stack.Screen name="checkout" />

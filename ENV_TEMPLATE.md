@@ -123,7 +123,8 @@ npx expo start --clear
 - Ensure no leading/trailing spaces
 - Restart terminal/dev server
 
+
 ### "Client Secret in EXPO_PUBLIC_*" Warning?
-- Remove `EXPO_PUBLIC_GOOGLE_CLIENT_SECRET`
-- Move to server-side `.env` only
-- Update [AppContext.tsx](context/AppContext.tsx) to not reference it on mobile
+- Remove `EXPO_PUBLIC_GOOGLE_CLIENT_SECRET` and any secret from your Expo/React Native `.env` or config.
+- Google client secrets must only be set in your backend/server environment, never in the frontend or any EXPO_PUBLIC_* variable.
+- Update [AppContext.tsx](context/AppContext.tsx) to only use public client IDs (never secrets) for Google OAuth.

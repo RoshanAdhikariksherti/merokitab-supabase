@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import {
   View, Text, StyleSheet, TextInput, Pressable, Platform,
-  KeyboardAvoidingView, ScrollView, ActivityIndicator, Image,
+  KeyboardAvoidingView, ScrollView, ActivityIndicator,
 } from "react-native";
+import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
