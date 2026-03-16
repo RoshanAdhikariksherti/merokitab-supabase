@@ -191,7 +191,7 @@ export default function SignupScreen() {
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
           <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={s.header}>
             <View style={[s.logoCircle, { backgroundColor: "rgba(255,255,255,0.2)" }]}>
-              <Image source={require("../assets/images/icon.png")} style={s.appLogo} resizeMode="contain" />
+              <Image source={require("../assets/images/icon.png")} style={s.appLogo} contentFit="contain" />
             </View>
             <Text style={s.logoTitle}>Join Mero Kitab</Text>
             <Text style={s.logoSub}>Nepal&apos;s biggest book community</Text>

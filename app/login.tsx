@@ -86,7 +86,7 @@ export default function LoginScreen() {
           {/* Compact gradient header */}
           <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={s.header}>
             <View style={[s.logoCircle, { backgroundColor: "rgba(255,255,255,0.2)" }]}>
-              <Image source={require("../assets/images/icon.png")} style={s.appLogo} resizeMode="contain" />
+              <Image source={require("../assets/images/icon.png")} style={s.appLogo} contentFit="contain" />
             </View>
             <Text style={s.logoTitle}>Mero Kitab</Text>
             <Text style={s.logoSub}>{t("buyAndSell")}</Text>

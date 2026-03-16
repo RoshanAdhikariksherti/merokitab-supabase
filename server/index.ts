@@ -114,6 +114,24 @@ function setupSecurityMiddleware(appInstance: express.Application) {
     message: "Too many upload attempts, please wait and retry",
   });
 
+  const bookCreateLimiter = buildLimiter({
+    windowMs: 60 * 1000,
+    max: 20,
+    message: "Too many book listings, please wait and retry",
+  });
+
+  const orderLimiter = buildLimiter({
+    windowMs: 60 * 1000,
+    max: 30,
+    message: "Too many order requests, please wait and retry",
+  });
+
+  const reviewLimiter = buildLimiter({
+    windowMs: 60 * 1000,
+    max: 50,
+    message: "Too many review submissions, please wait and retry",
+  });
+
   const apiLimiter = buildLimiter({
     windowMs: 60 * 1000,
     max: Number.isFinite(apiRateLimitPerMin) ? Math.max(1000, apiRateLimitPerMin) : 10000,
@@ -132,8 +150,12 @@ function setupSecurityMiddleware(appInstance: express.Application) {
 
   appInstance.use("/api/payments", paymentLimiter);
   appInstance.use("/api/chats", chatLimiter);
-  appInstance.post("/api/books", uploadLimiter);
+  appInstance.post("/api/books", bookCreateLimiter);
   appInstance.post("/api/books/detect", uploadLimiter);
+  appInstance.put("/api/books/:id", bookCreateLimiter);
+  appInstance.post("/api/orders", orderLimiter);
+  appInstance.post("/api/reviews", reviewLimiter);
+  appInstance.put("/api/reviews/:id", reviewLimiter);
   appInstance.post("/api/auth/avatar", uploadLimiter);
   appInstance.use("/api", apiLimiter);
 }
@@ -266,6 +288,42 @@ function setupBodyParsing(appInstance: express.Application) {
   );
 
   appInstance.use(express.urlencoded({ extended: false, limit: "2mb" }));
+
+  appInstance.use((req, res, next) => {
+    if (req.body && typeof req.body === "object") {
+      req.body = sanitizeRequestBody(req.body);
+    }
+    next();
+  });
+}
+
+function sanitizeRequestBody(body: unknown): unknown {
+  if (typeof body === "string") {
+    return body.replace(/[<>\"'&]/g, (char) => {
+      const escapes: Record<string, string> = {
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#x27;",
+        "&": "&amp;",
+      };
+      return escapes[char] || char;
+    });
+  }
+  
+  if (Array.isArray(body)) {
+    return body.map((item) => sanitizeRequestBody(item));
+  }
+  
+  if (body && typeof body === "object") {
+    const sanitized: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(body)) {
+      sanitized[key] = sanitizeRequestBody(value);
+    }
+    return sanitized;
+  }
+  
+  return body;
 }
 
 function setupRequestLogging(appInstance: express.Application) {
