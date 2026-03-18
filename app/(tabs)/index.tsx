@@ -37,7 +37,7 @@ const OFFER_SECTIONS = [
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { books } = useBooksState();
-  const { profile, colors, t } = useSessionState();
+  const { profile, colors } = useSessionState();
   const { unreadNotifCount } = useNotificationsState();
   const [searchText, setSearchText] = useState("");
   const [userInterests, setUserInterests] = useState<string[]>([]);
@@ -235,7 +235,7 @@ export default function HomeScreen() {
         <View style={[styles.header, { backgroundColor: colors.primary, paddingTop: topInset + 10 }]}>
           <View style={styles.headerTop}>
             <View>
-              <Text style={styles.greeting}>{t("hello")},</Text>
+              <Text style={styles.greeting}>Namaste,</Text>
               <Text style={styles.userName}>{profile.name || "Reader"} 👋</Text>
             </View>
             <View style={styles.headerIcons}>
@@ -259,7 +259,7 @@ export default function HomeScreen() {
               <Ionicons name="search" size={20} color={colors.textTertiary} />
               <TextInput
                 style={[styles.searchInput, { color: colors.textPrimary }]}
-                placeholder={t("searchBooks")}
+                placeholder="Search books, authors..."
                 placeholderTextColor={colors.textTertiary}
                 value={searchText}
                 onChangeText={setSearchText}
@@ -304,9 +304,9 @@ export default function HomeScreen() {
         {/* Categories Grid (Upgraded) */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{t("browseByCategory")}</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Browse by Category</Text>
             <Pressable onPress={() => router.push("/categories")}>
-              <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+              <Text style={[styles.seeAll, { color: colors.primary }]}>See All</Text>
             </Pressable>
           </View>
           <View style={styles.categoryGrid}>
@@ -315,7 +315,7 @@ export default function HomeScreen() {
                 <View style={[styles.categoryIconWrap, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
                   <Ionicons name={cat.icon as any} size={24} color={colors.primary} />
                 </View>
-                <Text style={[styles.categoryLabel, { color: colors.textSecondary }]}>{t(cat.label)}</Text>
+                <Text style={[styles.categoryLabel, { color: colors.textSecondary }]}>{cat.label}</Text>
               </Pressable>
             ))}
           </View>
@@ -325,9 +325,9 @@ export default function HomeScreen() {
         {recommendedBooks.length > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>✨ {t("Recommended For You")}</Text>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>✨ Recommended For You</Text>
               <Pressable onPress={() => router.push("/browse")}>
-                <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+                <Text style={[styles.seeAll, { color: colors.primary }]}>See All</Text>
               </Pressable>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
@@ -345,7 +345,7 @@ export default function HomeScreen() {
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Softcopy Category</Text>
             <Pressable onPress={() => router.push({ pathname: "/browse", params: { filter: "softcopy" } })}>
-              <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+              <Text style={[styles.seeAll, { color: colors.primary }]}>See All</Text>
             </Pressable>
           </View>
           {softcopies.length > 0 ? (
@@ -401,7 +401,7 @@ export default function HomeScreen() {
             <View style={styles.sectionHeader}>
               <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 Near Me Sellers</Text>
               <Pressable onPress={() => router.push({ pathname: "/browse", params: { sort: "near" } })}>
-                <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+                <Text style={[styles.seeAll, { color: colors.primary }]}>See All</Text>
               </Pressable>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16 }}>
@@ -444,11 +444,11 @@ export default function HomeScreen() {
         <View style={styles.bannerSection}>
           <LinearGradient colors={[colors.primary, colors.primaryDark]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.banner}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.bannerTag}>{t("premiumUi")}</Text>
-              <Text style={styles.bannerTitle}>{t("buyAndSell")}</Text>
-              <Text style={styles.bannerSub}>{t("turnOldBooks")}</Text>
+              <Text style={styles.bannerTag}>Material Premium Interface</Text>
+              <Text style={styles.bannerTitle}>Buy & Sell Books</Text>
+              <Text style={styles.bannerSub}>Turn your old books into someone's new story.</Text>
               <Pressable style={styles.bannerBtn} onPress={() => router.push("/sell")}>
-                <Text style={[styles.bannerBtnText, { color: colors.primary }]}>{t("sellABook")}</Text>
+                <Text style={[styles.bannerBtnText, { color: colors.primary }]}>+ Sell a Book</Text>
               </Pressable>
             </View>
             <Ionicons name="infinite" size={100} color="rgba(255,255,255,0.1)" style={{ position: "absolute", right: -20 }} />
@@ -458,9 +458,9 @@ export default function HomeScreen() {
         <AdBanner size="banner" style={styles.newArrivalsAd} />
         <View style={[styles.section, { marginTop: 16 }]}>
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>🆕 {t("newArrivals")}</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>🆕 New Arrivals</Text>
             <Pressable onPress={() => router.push("/browse")}>
-              <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+              <Text style={[styles.seeAll, { color: colors.primary }]}>See All</Text>
             </Pressable>
           </View>
 
@@ -487,9 +487,9 @@ export default function HomeScreen() {
         {nearYouScrollable.length > 0 && (
           <View style={[styles.section, { marginTop: 16 }]}>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 {t("nearYou")}</Text>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 Near You</Text>
               <Pressable onPress={() => router.push({ pathname: "/browse", params: { sort: "near" } })}>
-                <Text style={[styles.seeAll, { color: colors.primary }]}>{t("seeAll")}</Text>
+                <Text style={[styles.seeAll, { color: colors.primary }]}>See All</Text>
               </Pressable>
             </View>
 

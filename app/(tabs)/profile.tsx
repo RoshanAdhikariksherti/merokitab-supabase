@@ -27,7 +27,7 @@ const EDIT_UNLOCK_DURATION_MS = 24 * 60 * 60 * 1000;
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
-  const { profile, updateProfile, colors, t, isLoggedIn, logout } = useSessionState();
+  const { profile, updateProfile, colors, isLoggedIn, logout } = useSessionState();
   const { books, removeBook } = useBooksState();
   const { orders } = useCartState();
   const { chats } = useChatsState();
@@ -171,7 +171,7 @@ export default function ProfileScreen() {
     return (
       <View style={[styles.centered, { backgroundColor: colors.background }]}>
         <Ionicons name="person-circle-outline" size={80} color={colors.border} />
-        <Text style={[styles.loginMsg, { color: colors.textSecondary }]}>{t("pleaseLoginFirst")}</Text>
+        <Text style={[styles.loginMsg, { color: colors.textSecondary }]}>Please login to continue.</Text>
         <Pressable style={[styles.loginBtn, { backgroundColor: colors.primary }]} onPress={() => router.push("/login")}>
           <Text style={styles.loginBtnText}>Login / Sign Up</Text>
         </Pressable>
@@ -217,7 +217,7 @@ export default function ProfileScreen() {
               <Text style={styles.email}>{profile.email}</Text>
               <Pressable style={styles.editBtn} onPress={() => router.push("/edit-profile")}>
                 <Ionicons name={editing ? "checkmark" : "create-outline"} size={14} color="#fff" />
-                <Text style={styles.editBtnText}>{t("editProfile")}</Text>
+                <Text style={styles.editBtnText}>Edit Profile</Text>
               </Pressable>
             </View>
           </View>
@@ -225,12 +225,12 @@ export default function ProfileScreen() {
           <View style={styles.statsRow}>
             <View style={styles.stat}>
               <Text style={styles.statNum}>{activeListings.length}</Text>
-              <Text style={styles.statLabel}>{t("listed")}</Text>
+              <Text style={styles.statLabel}>Listed</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.stat}>
               <Text style={styles.statNum}>{orders.length}</Text>
-              <Text style={styles.statLabel}>{t("orders")}</Text>
+              <Text style={styles.statLabel}>Orders</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.stat}>
@@ -249,7 +249,7 @@ export default function ProfileScreen() {
               onPress={() => setActiveTab(tab)}
             >
               <Text style={[styles.tabText, { color: activeTab === tab ? colors.primary : colors.textTertiary }]}>
-                {tab === "listings" ? t("myListings") : tab === "orders" ? t("orders") : "Messages"}
+                {tab === "listings" ? "My Listings" : tab === "orders" ? "Orders" : "Messages"}
               </Text>
               {tab === "messages" && chats.some(c => c.unreadCount > 0) && <View style={[styles.tabBadge, { backgroundColor: colors.error }]} />}
             </Pressable>

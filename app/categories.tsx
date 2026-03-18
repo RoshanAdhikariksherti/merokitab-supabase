@@ -25,7 +25,7 @@ const CATEGORY_CARDS: Array<{
 export default function CategoriesScreen() {
   const insets = useSafeAreaInsets();
   const { books } = useBooksState();
-  const { colors, t } = useSessionState();
+  const { colors } = useSessionState();
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const topInset = Platform.OS === "web" ? 67 : insets.top;
@@ -76,7 +76,7 @@ export default function CategoriesScreen() {
             <Ionicons name="arrow-back" size={18} color={colors.textPrimary} />
           </Pressable>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.title, { color: colors.textPrimary }]}>{t("browseByCategory")}</Text>
+            <Text style={[styles.title, { color: colors.textPrimary }]}>Browse by Category</Text>
             <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               Explore all categories and jump directly to results.
             </Text>
@@ -106,7 +106,7 @@ export default function CategoriesScreen() {
                 <View style={[styles.iconWrap, { backgroundColor: colors.tag }]}>
                   <Ionicons name={card.icon} size={18} color={colors.primary} />
                 </View>
-                <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>{t(card.label)}</Text>
+                <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>{card.label}</Text>
                 <View style={[styles.countBadge, { backgroundColor: colors.inputBg }]}>
                   <Text style={[styles.countText, { color: colors.primary }]}>
                     {count}

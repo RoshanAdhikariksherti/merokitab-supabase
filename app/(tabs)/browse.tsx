@@ -45,7 +45,7 @@ export default function BrowseScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ q?: string; category?: string; sort?: string; filter?: string }>();
   const { books, markBrowseSeen } = useBooksState();
-  const { colors, t, profile } = useSessionState();
+  const { colors, profile } = useSessionState();
   const { width } = useWindowDimensions();
   
   const [search, setSearch] = useState(params.q || "");
@@ -178,13 +178,13 @@ export default function BrowseScreen() {
     () => (
       <View style={styles.empty}>
         <Ionicons name="book-outline" size={60} color={colors.border} />
-        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>{t("noBooksFound")}</Text>
+        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No books found</Text>
         <Pressable style={[styles.clearBtn, { borderColor: colors.primary }]} onPress={clearAllFilters}>
-          <Text style={{ color: colors.primary, fontFamily: "Poppins_700Bold" }}>{t("clearFilters")}</Text>
+          <Text style={{ color: colors.primary, fontFamily: "Poppins_700Bold" }}>Clear filters</Text>
         </Pressable>
       </View>
     ),
-    [clearAllFilters, colors.border, colors.primary, colors.textSecondary, t],
+    [clearAllFilters, colors.border, colors.primary, colors.textSecondary],
   );
 
   const keyExtractor = useCallback((item: (typeof filtered)[number]) => item.id, []);
@@ -206,9 +206,9 @@ export default function BrowseScreen() {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { paddingTop: topInset + 10, backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
         <View style={styles.headerTitleRow}>
-          <Text style={[styles.title, { color: colors.textPrimary }]}>{t("browse")}</Text>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>Browse</Text>
           <View style={[styles.badge, { backgroundColor: colors.tag }]}>
-            <Text style={[styles.badgeText, { color: colors.primary }]}>{filtered.length} {t("items")}</Text>
+            <Text style={[styles.badgeText, { color: colors.primary }]}>{filtered.length} items</Text>
           </View>
         </View>
 
@@ -217,7 +217,7 @@ export default function BrowseScreen() {
             <Ionicons name="search" size={18} color={colors.textTertiary} />
             <TextInput
               style={[styles.searchInput, { color: colors.textPrimary }]}
-              placeholder={t("search")}
+              placeholder="Search books, authors..."
               placeholderTextColor={colors.textTertiary}
               value={search}
               onChangeText={setSearch}
@@ -242,7 +242,7 @@ export default function BrowseScreen() {
             style={[styles.chip, !selectedCategory && { backgroundColor: colors.primary, borderColor: colors.primary }]}
             onPress={() => { setSelectedCategory(null); setShowFilters(false); }}
           >
-            <Text style={[styles.chipText, { color: !selectedCategory ? "#fff" : colors.textSecondary }]}>{t("all")}</Text>
+            <Text style={[styles.chipText, { color: !selectedCategory ? "#fff" : colors.textSecondary }]}>All</Text>
           </Pressable>
           {CATEGORIES.map(cat => (
             <Pressable 
@@ -250,7 +250,7 @@ export default function BrowseScreen() {
               style={[styles.chip, { backgroundColor: colors.card, borderColor: colors.border }, selectedCategory === cat && { backgroundColor: colors.primary, borderColor: colors.primary }]}
               onPress={() => { setSelectedCategory(cat); setShowFilters(false); }}
             >
-              <Text style={[styles.chipText, { color: selectedCategory === cat ? "#fff" : colors.textSecondary }]}>{t(cat)}</Text>
+              <Text style={[styles.chipText, { color: selectedCategory === cat ? "#fff" : colors.textSecondary }]}>{cat}</Text>
             </Pressable>
           ))}
         </ScrollView>
@@ -259,7 +259,7 @@ export default function BrowseScreen() {
       {showFilters && (
         <View style={[styles.filtersPanel, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
           <View style={styles.filterGroup}>
-            <Text style={[styles.filterTitle, { color: colors.textSecondary }]}>{t("sortBy")}</Text>
+            <Text style={[styles.filterTitle, { color: colors.textSecondary }]}>Sort By</Text>
             <View style={styles.filterOptions}>
               {SORT_OPTIONS.map(opt => (
                 <Pressable 
@@ -269,13 +269,13 @@ export default function BrowseScreen() {
                 >
                   <Text style={[styles.optText, { color: sortBy === opt ? "#fff" : colors.textSecondary }]}>
                     {opt === "Newest"
-                      ? t("newest")
+                      ? "Newest"
                       : opt === "Near Me"
-                        ? t("nearYou")
+                        ? "Near You"
                       : opt === "Price: Low to High"
-                        ? t("priceLowHigh")
+                        ? "Price: Low to High"
                         : opt === "Price: High to Low"
-                          ? t("priceHighLow")
+                          ? "Price: High to Low"
                           : opt}
                   </Text>
                 </Pressable>
@@ -284,7 +284,7 @@ export default function BrowseScreen() {
           </View>
           
           <View style={[styles.filterGroup, { marginTop: 15 }]}>
-            <Text style={[styles.filterTitle, { color: colors.textSecondary }]}>{t("condition")}</Text>
+            <Text style={[styles.filterTitle, { color: colors.textSecondary }]}>Condition</Text>
             <View style={styles.filterOptions}>
               <Pressable 
                 style={[styles.optChip, { borderColor: colors.border }, isSoftcopy && { backgroundColor: colors.accent, borderColor: colors.accent }]}

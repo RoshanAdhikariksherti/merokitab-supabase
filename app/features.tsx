@@ -140,7 +140,7 @@ function formatRemaining(untilMs: number) {
 
 export default function FeaturesScreen() {
     const insets = useSafeAreaInsets();
-    const { colors, t } = useSessionState();
+    const { colors } = useSessionState();
     const [unlocks, setUnlocks] = useState<Partial<Record<PremiumFeatureKey, number>>>({});
     const [adLoadingFeature, setAdLoadingFeature] = useState<FeatureModule | null>(null);
     const [adLoadingText, setAdLoadingText] = useState("Loading rewarded ad...");
@@ -226,27 +226,27 @@ export default function FeaturesScreen() {
                             </Pressable>
                         )}
                         <View style={{ flex: 1 }}>
-                            <Text style={styles.headerTitle}>{t("ourFeature")}</Text>
-                            <Text style={styles.headerSub}>{t("adMarketingEarning")}</Text>
+                            <Text style={styles.headerTitle}>Earn Point</Text>
+                            <Text style={styles.headerSub}>Collect points</Text>
                         </View>
                     </View>
                     <View style={styles.headerStats}>
                         <View style={styles.statBox}>
                             <Text style={styles.statValue}>{FEATURE_MODULES.length}</Text>
-                            <Text style={styles.statLabel}>{t("totalModules")}</Text>
+                            <Text style={styles.statLabel}>Total Modules</Text>
                         </View>
                         <View style={styles.statDivider} />
                         <View style={styles.statBox}>
                             <Text style={styles.statValue}>{activeCount}</Text>
-                            <Text style={styles.statLabel}>{t("activeFeatures")}</Text>
+                            <Text style={styles.statLabel}>Active Features</Text>
                         </View>
                     </View>
                 </LinearGradient>
 
                 <View style={styles.content}>
-                    <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{t("featureGrid")}</Text>
+                    <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Earn Point or Collect points</Text>
                     <Text style={[styles.sectionSub, { color: colors.textSecondary }]}>
-                        {t("featureDescription")}
+                        Watch ad to earn or collect points
                     </Text>
                     <AdBanner size="medium" />
 
@@ -286,15 +286,15 @@ export default function FeaturesScreen() {
 
                                     <Text style={[styles.stateText, { color: active ? colors.success : colors.warning }]}>
                                         {active
-                                            ? `${t("active")} - ${formatRemaining(remaining)}`
-                                            : t("watchAdToActivate")}
+                                            ? `Active - ${formatRemaining(remaining)}`
+                                            : "Watch ad to activate"}
                                     </Text>
 
                                     <Pressable
                                         style={[styles.actionBtn, { backgroundColor: active ? colors.success : feature.color }]}
                                         onPress={() => handleFeaturePress(feature)}
                                     >
-                                        <Text style={styles.actionBtnText}>{active ? t("active") : t("watchAd")}</Text>
+                                        <Text style={styles.actionBtnText}>{active ? "Active" : "Watch Ad"}</Text>
                                     </Pressable>
                                 </View>
                             );
@@ -309,7 +309,7 @@ export default function FeaturesScreen() {
                         <View style={[styles.modalIconWrap, { backgroundColor: colors.primary + "18" }]}>
                             <ActivityIndicator size="large" color={colors.primary} />
                         </View>
-                        <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>{t("preparingAd")}</Text>
+                        <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Preparing Ad...</Text>
                         <Text style={[styles.modalSub, { color: colors.textSecondary }]} numberOfLines={2}>
                             {adLoadingFeature?.title}
                         </Text>

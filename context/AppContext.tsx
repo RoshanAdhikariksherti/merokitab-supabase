@@ -7,7 +7,6 @@ import { router } from "expo-router";
 import * as AuthSession from "expo-auth-session";
 
 export * from "./types";
-export * from "./translations";
 
 import * as Google from "expo-auth-session/providers/google";
 import Constants from "expo-constants";
@@ -83,7 +82,6 @@ const GOOGLE_AUTH_PENDING_KEY = "mk_google_auth_pending";
 
 export type BookCondition = "Like New" | "Good" | "Fair" | "Used";
 export type BookCategory = "Fiction" | "Science" | "Education" | "Technology" | "Literature" | "Children" | "History" | "Self-Help" | "Softcopy";
-export type AppLanguage = "en";
 
 export interface Book {
   id: string;
@@ -182,172 +180,17 @@ export interface ChatThread {
   unreadCount: number;
 }
 
-// ═══════════════════════════════════════
-// Full translations — EN + NE (Upgraded)
-// ═══════════════════════════════════════
-const translations: Record<AppLanguage, Record<string, string>> = {
-  en: {
-    home: "Home", browse: "Browse", sell: "Sell", cart: "Cart", profile: "Profile",
-    settings: "Settings", search: "Search books, authors...",
-    nearMeSearch: "Search Near Me",
-    softcopy: "Softcopy/Digital", premiumUi: "Material Premium Interface",
-    namaste: "Namaste,",
-    browseByCategory: "Browse by Category", likeNewBooks: "Like New Books",
-    seeAll: "See All", newArrivals: "New Arrivals", nearYou: "Near You",
-    topSellers: "Top Sellers", cheapestBooks: "Cheapest Books",
-    brokerFree: "BROKER-FREE", buyAndSell: "Buy & Sell Books",
-    sellABook: "+ Sell a Book", booksListed: "Books Listed",
-    categories: "Categories", paymentMethods: "Payment Methods",
-    addToCart: "Add to Cart", viewCart: "View Cart",
-    chatWithSeller: "Chat with Seller", warning: "Warning",
-    purchaseWarning: "Please verify the book condition and seller details before purchasing. Mero Kitab is not responsible for disputes after delivery.",
-    continuePurchase: "Continue", cancel: "Cancel",
-    editProfile: "Edit Profile", save: "Save",
-    noActiveListings: "No active listings", noOrders: "No orders yet",
-    myListings: "My Listings", orders: "Orders",
-    appearance: "Appearance", theme: "Theme", language: "Language",
-    notifications: "Notifications", account: "Account", support: "Support",
-    about: "About Mero Kitab", version: "Mero Kitab v1.1.0 (Sustainable)",
-    madeInNepal: "Made with 💚 in Nepal",
-    listed: "Listed", sold: "Sold",
-    turnOldBooks: "Turn your old books into someone's new story.",
-    all: "All", booksFound: "books found", clearFilters: "Clear filters",
-    condition: "Condition", sortBy: "Sort By", newest: "Newest",
-    priceLowHigh: "Price: Low to High", priceHighLow: "Price: High to Low",
-    noBooksFound: "No books found", adjustSearch: "Try adjusting your search or filters",
-    bookTitle: "Book Title", author: "Author", price: "Price",
-    originalPrice: "Original Price", description: "Description",
-    category: "Category", bookPhoto: "Book Photo", addBookPhoto: "Add Book Photo",
-    tapToUpload: "Tap to upload book cover", bookDetails: "Book Details",
-    contactInfo: "Contact Info", yourName: "Your Name", phoneNumber: "Phone Number",
-    location: "Location", listMyBook: "List My Book",
-    priceNegotiable: "Price Negotiable",
-    sellerInfo: "Seller Info",
-    checkout: "Checkout", orderSummary: "Order Summary",
-    total: "Total", selectPayment: "Select Payment Method",
-    payNow: "Pay Now", totalAmount: "Total Amount",
-    orderPlaced: "Order Placed!", paymentSuccess: "Your payment was successful",
-    backToHome: "Back to Home", viewMyOrders: "View My Orders",
-    loginRequired: "Login Required", pleaseLoginFirst: "Please login to continue.",
-    phoneRequired: "Phone Required", pleaseAddPhone: "Please add your phone number before listing a book. You can still buy books without a phone number.",
-    verifyPhone: "Verify Phone", enterCode: "Enter the 6-digit code sent to",
-    verify: "Verify", resendCode: "Resend Code",
-    invalidCode: "Invalid code. Please try again.",
-    phoneVerified: "Phone Verified!", phoneVerifiedMsg: "Your phone number has been verified successfully.",
-    changePassword: "Change Password", wallet: "Wallet",
-    orderHistory: "Order History", logout: "Logout",
-    helpFaq: "Help & FAQ", termsOfService: "Terms of Service",
-    privacyPolicy: "Privacy Policy",
-    sellerDetails: "Seller Details", booksBy: "Books by",
-    bookCondition: "Book Condition", negotiable: "Negotiable",
-    items: "items", item: "item", empty: "Empty",
-    yourCartEmpty: "Your cart is empty",
-    browseBooks: "Browse books and add them to your cart",
-    proceedCheckout: "Proceed to Checkout",
-    verifyBeforePurchase: "Verify book details and seller info before purchase.",
-    youSave: "You save", onThisOrder: "on this order!",
-    pushNotifications: "Push Notifications",
-    getAlerts: "Get alerts for messages & updates",
-    walletBalance: "Your balance: Rs. 0",
-    comingSoon: "Coming Soon",
-    passwordChangeComingSoon: "Password change feature is coming soon!",
-    loggedOut: "You have been logged out.",
-    contactUs: "Contact us: support@merokitab.com",
-    termsText: "Mero Kitab Terms of Service v1.0",
-    privacyText: "Your data is safe with Mero Kitab.",
-    bookPhotoRequired: "Book Photo Required",
-    invalidBookImage: "Invalid Book Image",
-    imageNotBook: "The uploaded image doesn't appear to be a book. Please upload a clear photo of the book cover.",
-    googleLogin: "Continue with Google",
-    signupGoogle: "Sign up with Google",
-    loading: "Loading Mero Kitab...",
-    softcopyBadge: "SOFTCOPY",
-    hardcopyBadge: "PHYSICAL",
-    viewSellerProfile: "View Seller Profile",
-    active: "Active", soldStatus: "Sold", rating: "Rating", partiallySold: "Partially Sold",
-    missingFields: "Missing fields",
-    bookTitleRequired: "Book title is required.",
-    priceRequired: "Price is required.",
-    selectOneCategory: "Please select at least one category.",
-    selectBookCondition: "Please select book condition.",
-    descriptionRequired20: "Description must be at least 20 words.",
-    pdfRequired: "PDF Required",
-    uploadPdfSoftcopy: "Please upload a PDF for softcopy.",
-    invalidPrice: "Invalid price",
-    softcopyPriceRangeMsg: "Softcopy price must be Free (1) or between Rs. 9 and Rs. 29.",
-    listingFailed: "Listing Failed",
-    listingFailedMsg: "Something went wrong while listing your book. Please try again.",
-    listedTitle: "Book Listed! 🎉",
-    listedLiveMsg: "Your book is now live and visible to buyers near you.",
-    current: "Current",
-    pdfAttached: "PDF Attached",
-    pdfPickFailed: "Failed to pick PDF.",
-    allowPhotoAccess: "Allow photo library access.",
-    photoUploadedOptimized: "Photo uploaded and optimized.",
-    photoProcessFailed: "Failed to process image.",
-    uploadPdfFile: "Upload PDF File",
-    digitalCoverAuto: "A digital cover image will be generated automatically.",
-    selectedCount: "selected",
-    Fiction: "Fiction", Science: "Science", Education: "Education", Technology: "Technology", Literature: "Literature", Children: "Children", History: "History", "Self-Help": "Self-Help", Softcopy: "Softcopy",
-    ourFeature: "Earn Point", adMarketingEarning: "Collect points",
-    totalModules: "Total Modules", activeFeatures: "Active Features",
-    featureGrid: "Earn Point or Collect points", featureDescription: "Includes Video Ads, Marketing Ads, Google Ads, Custom Ads, and extra earning channels.",
-    watchAdToActivate: "Watch ad to activate", demoAdSupported: "Demo ad supported",
-    manage: "Manage", preparingAd: "Preparing Ad",
-    standardThemes: "Standard Themes", premiumAetherThemes: "Premium Aether Themes",
-    allNotifications: "All Notifications", orderUpdates: "Order Updates",
-    newMessages: "New Messages", accountActivity: "Account & Activity",
-    unlockPremiumFeature: "Collect & Grab points", transactionHistory: "Transaction History",
-    printStatement: "Print Statement", supportLegal: "Support & Legal",
-    contactUsHelp: "Contact Us / Help", meroKitabSupport: "Mero Kitab Support",
-    chatbotAssistant: "Chatbot Assistant", typeYourQuestion: "Type your question...",
-    discoverRareGems: "Discover Rare Gems",
-    browseRareGemsDesc: "Browse thousands of second-hand books from local sellers. Find bestsellers at 70% off.",
-    ecoFriendlyReading: "Eco-Friendly Reading",
-    ecoFriendlyDesc: "Give old books a new home and help the environment. Save money while saving the planet.",
-    secureSimple: "Secure & Simple",
-    secureSimpleDesc: "Verified sellers, secure payments, and easy chat. Buying and selling books has never been easier.",
-    getStarted: "Get Started", next: "Next", skipIntro: "Skip Intro",
-    allAds: "All Notifications",
-    imageUploadLocked: "Image Upload Locked",
-    imageUploadLock: "When you once upload image you cannot re-upload or edit option.",
-    beforeUploading: "Before Uploading",
-    imageFormats: "JPG, JPEG, PNG, WebP (Max 10MB)",
-    pdfFormats: "Max size: 5 MB · PDF only",
-    changePdf: "Change PDF",
-    optimized: "Optimized",
-    detectedTitle: "Detected title:",
-    secondaryLocationRequired: "Secondary Location Required",
-    invalidPriceMsg: "Please enter a valid price.",
-    yesCancel: "Yes, Cancel",
-    noContinue: "No, Continue",
-    processCancelled: "Process cancelled",
-    words: "words",
-    sellerLocation: "Seller Location",
-    exactLocationAuto: "Exact Location (auto-detected)",
-    detectExactLocation: "Detect Exact Location",
-    secondaryPickupAddress: "Secondary Pickup Address",
-    secondaryPickupRequired: "Required when exact location is unavailable",
-    secondaryPlaceholder: "e.g. House no., landmark, tole",
-    originalPriceLabel: "Original Price",
-    negotiableLabel: "Negotiable",
-    softcopyLabel: "Softcopy",
-    chatbotGreeting: "Namaste! I am Mero Kitab Support Bot. Ask me about second-hand books, softcopy/PDF, buying, selling, reporting, and account help.",
-  },
-};
+
 
 interface SessionStateValue {
   profile: UserProfile;
   theme: ThemeName;
   colors: ThemeColors;
-  language: AppLanguage;
-  t: (key: string) => string;
   isLoggedIn: boolean;
   isLoading: boolean;
   isGoogleAuthInProgress: boolean;
   hasSeenOnboarding: boolean;
   setTheme: (t: ThemeName) => Promise<void>;
-  setLanguage: (l: AppLanguage) => Promise<void>;
   setHasSeenOnboarding: (v: boolean) => Promise<void>;
   login: (email: string, password: string) => Promise<boolean>;
   signup: (name: string, email: string, password: string) => Promise<boolean>;
@@ -957,7 +800,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [typingByChat, setTypingByChat] = useState<Record<string, string>>({});
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [theme, setThemeState] = useState<ThemeName>("light");
-  const [language, setLanguageState] = useState<AppLanguage>("en");
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isGoogleAuthInProgress, setIsGoogleAuthInProgress] = useState(false);
   const [hasSeenOnboarding, setHasSeenOnboardingState] = useState(false);
@@ -1234,10 +1076,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [googleResponse, isLoggedIn]);
 
   const colors = themes[theme];
-
-  function t(key: string): string {
-    return translations[language]?.[key] || translations.en[key] || key;
-  }
 
   function disconnectRealtime() {
     if (!socketRef.current) return;
@@ -1813,15 +1651,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   async function loadData() {
     try {
-      const [savedTheme, savedLang, savedOnboarding, token] = await Promise.all([
+      const [savedTheme, savedOnboarding, token] = await Promise.all([
         AsyncStorage.getItem("mk_theme"),
-        AsyncStorage.getItem("mk_lang"),
         AsyncStorage.getItem("mk_onboarding"),
         getStoredAuthToken(),
       ]);
 
       if (savedTheme && savedTheme in themes) setThemeState(savedTheme as ThemeName);
-      if (savedLang === "en") setLanguageState("en");
       if (savedOnboarding === "true") setHasSeenOnboardingState(true);
 
       if (token) {
@@ -1906,10 +1742,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   async function setTheme(t: ThemeName) {
     setThemeState(t);
     await AsyncStorage.setItem("mk_theme", t);
-  }
-  async function setLanguage(l: AppLanguage) {
-    setLanguageState(l);
-    await AsyncStorage.setItem("mk_lang", l);
   }
   async function setHasSeenOnboarding(v: boolean) {
     setHasSeenOnboardingState(v);
@@ -2839,14 +2671,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     profile,
     theme,
     colors,
-    language,
-    t,
     isLoggedIn,
     isLoading,
     isGoogleAuthInProgress,
     hasSeenOnboarding,
     setTheme,
-    setLanguage,
     setHasSeenOnboarding,
     login,
     signup,
@@ -2868,14 +2697,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     profile,
     theme,
     colors,
-    language,
-    t,
     isLoggedIn,
     isLoading,
     isGoogleAuthInProgress,
     hasSeenOnboarding,
     setTheme,
-    setLanguage,
     setHasSeenOnboarding,
     login,
     signup,

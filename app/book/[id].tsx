@@ -32,7 +32,7 @@ export default function BookDetailScreen() {
   const { books, updateBook } = useBooksState();
   const { cart, addToCart } = useCartState();
   const { startChat, sendMessage, chats } = useChatsState();
-  const { colors, t, profile } = useSessionState();
+  const { colors, profile } = useSessionState();
   const { showWarning, showSuccess, showToast } = useMUI();
   const [adding, setAdding] = useState(false);
   const [showChat, setShowChat] = useState(false);
@@ -134,7 +134,7 @@ export default function BookDetailScreen() {
     if (currentBook.isSold) return;
     showWarning(
       "Purchase Warning",
-      t("purchaseWarning"),
+      "Verify book details and seller info before purchase.",
       async () => {
         setAdding(true);
         try {
@@ -630,7 +630,7 @@ export default function BookDetailScreen() {
                 onPress={handleStartChat}
               >
                 <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.primary} />
-                <Text style={[styles.chatWithSellerText, { color: colors.primary }]}>{t("chatWithSeller")}</Text>
+                <Text style={[styles.chatWithSellerText, { color: colors.primary }]}>Chat with Seller</Text>
               </Pressable>
             )}
             <Pressable
@@ -649,7 +649,7 @@ export default function BookDetailScreen() {
               }}
             >
               <Ionicons name="person-circle-outline" size={20} color="#fff" />
-              <Text style={[styles.chatWithSellerText, { color: "#fff" }]}>{t("viewSellerProfile")}</Text>
+              <Text style={[styles.chatWithSellerText, { color: "#fff" }]}>View Seller Profile</Text>
             </Pressable>
           </View>
 
@@ -703,12 +703,12 @@ export default function BookDetailScreen() {
           ) : inCart ? (
             <Pressable style={[styles.cartBtn, { backgroundColor: colors.primary }]} onPress={() => router.push("/cart")}>
               <Ionicons name="cart" size={18} color="#fff" />
-              <Text style={styles.cartBtnText}>{t("viewCart")}</Text>
+              <Text style={styles.cartBtnText}>View Cart</Text>
             </Pressable>
           ) : (
             <Pressable style={({ pressed }) => [styles.cartBtn, { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 }]} onPress={handleAddToCart} disabled={adding}>
               <Ionicons name="cart-outline" size={18} color="#fff" />
-              <Text style={styles.cartBtnText}>{t("addToCart")}</Text>
+              <Text style={styles.cartBtnText}>Add to Cart</Text>
             </Pressable>
           )}
         </View>

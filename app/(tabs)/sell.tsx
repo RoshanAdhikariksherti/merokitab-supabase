@@ -93,7 +93,7 @@ function formatLocationForDisplay(locationName: string): string {
 export default function SellScreen() {
   const insets = useSafeAreaInsets();
   const { addBook } = useBooksState();
-  const { profile, colors, t, isLoggedIn } = useSessionState();
+  const { profile, colors, isLoggedIn } = useSessionState();
   const { showSuccess, showToast, showWarning, showAlert } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const tabBarHeight = 56 + insets.bottom;
@@ -190,16 +190,15 @@ export default function SellScreen() {
 
   const isSoftcopyActive = isSoftcopy || selectedCategories.includes("Softcopy");
   const selectedCategoryText = selectedCategories.length
-    ? selectedCategories.map((category) => t(category)).join(", ")
+    ? selectedCategories.join(", ")
     : "Select one or more categories";
   const filteredCategories = useMemo(() => {
     const query = categorySearchText.trim().toLowerCase();
     if (!query) return CATEGORIES;
     return CATEGORIES.filter((category) => {
-      const translated = t(category).toLowerCase();
-      return category.toLowerCase().includes(query) || translated.includes(query);
+      return category.toLowerCase().includes(query);
     });
-  }, [categorySearchText, t]);
+  }, [categorySearchText]);
 
   function toggleCategoryDropdown() {
     setShowCategoryDropdown((prev) => {
@@ -259,7 +258,7 @@ export default function SellScreen() {
 
   async function pickPdfFile() {
     if (!isLoggedIn) {
-      showWarning(t("loginRequired"), t("pleaseLoginFirst"));
+      showWarning("Login Required", "Please login to continue.");
       return;
     }
 
@@ -283,7 +282,7 @@ export default function SellScreen() {
       const originalSize = asset.size ?? optimizedPdf.originalSize;
       const fileSize = optimizedPdf.compressedSize || originalSize;
       if (fileSize > maxBytes) {
-        showToast("PDF is over 5MB. Suggestion: compress it or remove extra pages, then upload again.", "warning", 4200, t("warning"));
+        showToast("PDF is over 5MB. Suggestion: compress it or remove extra pages, then upload again.", "warning", 4200, "Warning");
         return;
       }
 
@@ -314,10 +313,10 @@ export default function SellScreen() {
         `${optimizedPdf.name} (${originalMb}MB -> ${optimizedMb}MB / 5MB max)`,
         "success",
         3200,
-        t("pdfAttached"),
+        "PDF Attached",
       );
     } catch {
-      showToast(t("pdfPickFailed"), "error");
+      showToast("Failed to pick PDF.", "error");
     } finally {
       setPickingPdf(false);
     }
@@ -325,7 +324,7 @@ export default function SellScreen() {
 
   async function pickImageInternal() {
     if (!isLoggedIn) {
-      showWarning(t("loginRequired"), t("pleaseLoginFirst"));
+      showWarning("Login Required", "Please login to continue.");
       return;
     }
     if (isSoftcopyActive) return;
@@ -341,7 +340,7 @@ export default function SellScreen() {
 
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      showWarning(t("warning"), t("allowPhotoAccess"));
+      showWarning("Warning", "Allow photo library access.");
       return;
     }
 
@@ -374,9 +373,9 @@ export default function SellScreen() {
       const detection = await detectBookImageApi(optimizedImage.uri, abortControllerRef.current.signal);
       if (!detection.isBook) {
         const rejectMessage = detection.message || "Verify your book cover picture and upload a clear image.";
-        showToast(rejectMessage, "error", 3200, t("invalidBookImage"));
+        showToast(rejectMessage, "error", 3200, "Invalid Book Image");
         showAlert({
-          title: t("invalidBookImage"),
+          title: "Invalid Book Image",
           message: "Verify your book cover picture.",
           type: "error",
           confirmText: "OK",
@@ -395,7 +394,7 @@ export default function SellScreen() {
 
       setImageUri(optimizedImage.uri);
       showToast(
-        t("photoUploadedOptimized"),
+        "Photo uploaded and optimized.",
         "success",
         2200,
         "Ready",
@@ -406,11 +405,11 @@ export default function SellScreen() {
       }
       const message = error instanceof Error ? error.message : "";
       if (message) {
-        showToast(message, "error", 3200, t("invalidBookImage"));
+        showToast(message, "error", 3200, "Invalid Book Image");
       } else {
-        showToast(t("photoProcessFailed"), "error");
+        showToast("Failed to process image.", "error");
       }
-      showWarning(t("invalidBookImage"), "Verify your book cover picture.");
+      showWarning("Invalid Book Image", "Verify your book cover picture.");
     } finally {
       setVerifyingImage(false);
     }
@@ -479,44 +478,44 @@ export default function SellScreen() {
 
   async function handleSubmit() {
     if (!isLoggedIn) {
-      showWarning(t("loginRequired"), t("pleaseLoginFirst"));
+      showWarning("Login Required", "Please login to continue.");
       return;
     }
 
     if (!form.title.trim()) {
-      showWarning(t("missingFields"), t("bookTitleRequired"));
+      showWarning("Missing fields", "Book title is required.");
       return;
     }
     if (form.title.trim().length < 2) {
-      showWarning(t("missingFields"), "Book title must be at least 2 characters.");
+      showWarning("Missing fields", "Book title must be at least 2 characters.");
       return;
     }
 
     const isFreeSoftcopy = isSoftcopyActive && form.price.trim() === String(SOFTCOPY_FREE_PRICE);
 
     if (!form.price.trim()) {
-      showWarning(t("missingFields"), t("priceRequired"));
+      showWarning("Missing fields", "Price is required.");
       return;
     }
 
     if (!selectedCategories.length) {
-      showWarning(t("missingFields"), t("selectOneCategory"));
+      showWarning("Missing fields", "Please select at least one category.");
       return;
     }
 
     if (!isSoftcopyActive && !form.condition) {
-      showWarning(t("missingFields"), t("selectBookCondition"));
+      showWarning("Missing fields", "Please select book condition.");
       return;
     }
 
     const wordCount = countWords(form.description);
     if (wordCount < 20) {
-      showWarning(t("description"), `${t("descriptionRequired20")} ${t("current") || "Current"}: ${wordCount} words.`);
+      showWarning("Description", `Description must be at least 20 words. Current: ${wordCount} words.`);
       return;
     }
 
     if (!form.sellerPhone.trim()) {
-      showWarning(t("phoneRequired"), t("pleaseAddPhone"));
+      showWarning("Phone Required", "Please add your phone number before listing a book. You can still buy books without a phone number.");
       return;
     }
 
@@ -536,23 +535,23 @@ export default function SellScreen() {
     }
 
     if (isSoftcopyActive && !pdfFile) {
-      showWarning(t("pdfRequired"), t("uploadPdfSoftcopy"));
+      showWarning("PDF Required", "Please upload a PDF for softcopy.");
       return;
     }
 
     const parsedPrice = Number.parseInt(form.price, 10);
     if (Number.isNaN(parsedPrice)) {
-      showWarning(t("invalidPrice"), "Please enter a valid price.");
+      showWarning("Invalid price", "Please enter a valid price.");
       return;
     }
 
     if (!isSoftcopyActive && parsedPrice <= 0) {
-      showWarning(t("invalidPrice"), "Please enter a valid price.");
+      showWarning("Invalid price", "Please enter a valid price.");
       return;
     }
 
     if (isSoftcopyActive && !isFreeSoftcopy && (parsedPrice < SOFTCOPY_MIN_PRICE || parsedPrice > SOFTCOPY_MAX_PRICE)) {
-      showWarning(t("invalidPrice"), t("softcopyPriceRangeMsg"));
+      showWarning("Invalid price", "Softcopy price must be Free (1) or between Rs. 9 and Rs. 29.");
       return;
     }
 
@@ -615,14 +614,14 @@ export default function SellScreen() {
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
 
-      showSuccess(t("listedTitle"), t("listedLiveMsg"), resetForm);
+      showSuccess("Book Listed! 🎉", "Your book is now live and visible to buyers near you.", resetForm);
     } catch (error: any) {
       if (error.name === "AbortError") {
         console.log("Listing submission aborted by user.");
         return;
       }
-      const message = error instanceof Error ? error.message : t("listingFailedMsg");
-      showToast(message, "error", 3200, t("listingFailed"));
+      const message = error instanceof Error ? error.message : "Something went wrong while listing your book...";
+      showToast(message, "error", 3200, "Listing Failed");
     } finally {
       setSubmitting(false);
     }
@@ -634,8 +633,8 @@ export default function SellScreen() {
       title: "Before Uploading",
       message: "When you once upload image you cannot re-upload or edit option.",
       type: "warning",
-      confirmText: "Continue",
-      cancelText: t("cancel"),
+        confirmText: "Continue",
+        cancelText: "Cancel",
       onConfirm: () => {
         void handleSubmit();
       },
@@ -667,12 +666,12 @@ export default function SellScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.headerArea}>
-          <Text style={[styles.title, { color: colors.textPrimary }]}>{t("sell")}</Text>
-          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{t("turnOldBooks")}</Text>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>Sell</Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Turn your old books into someone's new story.</Text>
         </View>
 
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{t("bookPhoto")}</Text>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Book Photo</Text>
           {isSoftcopyActive ? (
             <View>
               <Pressable
@@ -712,14 +711,14 @@ export default function SellScreen() {
                     <View style={[styles.pdfIconWrap, { backgroundColor: "#FEE2E2" }]}>
                       <Ionicons name="document-attach-outline" size={44} color={colors.error} />
                     </View>
-                    <Text style={[styles.placeholderText, { color: colors.primary }]}>{t("uploadPdfFile")}</Text>
+                    <Text style={[styles.placeholderText, { color: colors.primary }]}>Upload PDF File</Text>
                     <Text style={[styles.placeholderSub, { color: colors.textTertiary }]}>Max size: 5 MB · PDF only</Text>
                   </View>
                 )}
               </Pressable>
               <View style={[styles.pdfNote, { backgroundColor: colors.tag }]}>
                 <Ionicons name="information-circle-outline" size={14} color={colors.primary} />
-                <Text style={[styles.pdfNoteText, { color: colors.primary }]}>{t("digitalCoverAuto")}</Text>
+                <Text style={[styles.pdfNoteText, { color: colors.primary }]}>A digital cover image will be generated automatically.</Text>
               </View>
             </View>
           ) : (
@@ -751,7 +750,7 @@ export default function SellScreen() {
               ) : (
                 <View style={styles.placeholder}>
                   <Ionicons name="cloud-upload-outline" size={40} color={colors.primary} />
-                  <Text style={[styles.placeholderText, { color: colors.primary }]}>{t("tapToUpload")}</Text>
+                  <Text style={[styles.placeholderText, { color: colors.primary }]}>Tap to upload book cover</Text>
                   <Text style={[styles.placeholderSub, { color: colors.textTertiary }]}>JPG, JPEG, PNG, WebP (Max 10MB)</Text>
                 </View>
               )}
@@ -760,17 +759,17 @@ export default function SellScreen() {
         </View>
 
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{t("bookDetails")}</Text>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Book Details</Text>
           <View style={[styles.formCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
             <CustomField
-              label={`${t("bookTitle")} *`}
+              label="Book Title *"
               value={form.title}
               placeholder="e.g. Muna Madan"
               color={colors}
               onChange={(value) => setForm((f) => ({ ...f, title: value }))}
             />
             <CustomField
-              label={`${t("author")} (optional)`}
+              label="Author (optional)"
               value={form.author}
               placeholder="e.g. Laxmi Prasad"
               color={colors}
@@ -780,7 +779,7 @@ export default function SellScreen() {
             <View style={styles.row}>
               <View style={{ flex: 1 }}>
                 <CustomField
-                  label={`${t("price")}${isFreeSoftcopySelected ? "" : " *"}${isSoftcopyActive ? " (Free or Rs. 9-29)" : ""}`}
+                  label={`Price${isFreeSoftcopySelected ? "" : " *"}${isSoftcopyActive ? " (Free or Rs. 9-29)" : ""}`}
                   value={form.price}
                   placeholder={isSoftcopyActive ? "1 (Free) or 9-29" : "200"}
                   color={colors}
@@ -849,7 +848,7 @@ export default function SellScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <CustomField
-                  label={t("originalPrice")}
+                  label="Original Price"
                   value={isFreeSoftcopySelected ? String(SOFTCOPY_FREE_PRICE) : form.originalPrice}
                   placeholder="400"
                   color={colors}
@@ -863,13 +862,13 @@ export default function SellScreen() {
             <View style={[styles.toggleRow, { borderTopColor: colors.border }]}>
               <View style={styles.toggleItem}>
                 <Ionicons name="cash-outline" size={20} color={colors.primary} />
-                <Text style={[styles.toggleLabel, { color: colors.textPrimary }]}>{t("negotiable")}</Text>
+                <Text style={[styles.toggleLabel, { color: colors.textPrimary }]}>Negotiable</Text>
                 <Switch value={negotiable} onValueChange={setNegotiable} trackColor={{ false: colors.border, true: colors.primary }} />
               </View>
               <View style={[styles.toggleItem, { marginTop: 15 }]}>
                 <Ionicons name="document-text-outline" size={20} color={colors.primary} />
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.toggleLabel, { color: colors.textPrimary }]}>{t("softcopy")}</Text>
+                  <Text style={[styles.toggleLabel, { color: colors.textPrimary }]}>Softcopy</Text>
                   {isSoftcopyActive && (
                     <Text style={{ fontSize: 10, fontFamily: "Poppins_600SemiBold", color: "#E65100", marginTop: 2 }}>
                       PDF file · Free (1) or Rs. 9-29
@@ -883,7 +882,7 @@ export default function SellScreen() {
             <View style={{ marginTop: 4 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 6 }}>
                 <Text style={[{ fontSize: 12, fontFamily: "Poppins_600SemiBold" }, { color: colors.textSecondary }]}>
-                  {t("description")} * <Text style={{ fontFamily: "Poppins_400Regular", fontSize: 11 }}>(min. 20 words)</Text>
+                  Description * <Text style={{ fontFamily: "Poppins_400Regular", fontSize: 11 }}>(min. 20 words)</Text>
                 </Text>
                 <Text style={{ fontSize: 11, fontFamily: "Poppins_600SemiBold", color: descWordCount >= 20 ? "#16A34A" : colors.error }}>
                   {descWordCount}/20 words
@@ -912,8 +911,8 @@ export default function SellScreen() {
 
         <View style={styles.section}>
           <View style={styles.categoryHead}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary, paddingHorizontal: 0, marginBottom: 0 }]}>{t("category")} *</Text>
-            <Text style={[styles.categoryCount, { color: colors.textSecondary }]}>{selectedCategories.length} {t("selectedCount")}</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary, paddingHorizontal: 0, marginBottom: 0 }]}>Category *</Text>
+            <Text style={[styles.categoryCount, { color: colors.textSecondary }]}>{selectedCategories.length} selected</Text>
           </View>
           <Pressable
             style={[styles.categoryDropdownInput, { backgroundColor: colors.card, borderColor: colors.border }]}
@@ -977,7 +976,7 @@ export default function SellScreen() {
                     >
                       <View style={styles.categoryOptionTextWrap}>
                         <Text style={[styles.categoryOptionLabel, { color: colors.textPrimary }]}>
-                          {t(category)}
+                          {category}
                         </Text>
                         {locked && (
                           <Text style={[styles.categoryOptionSub, { color: colors.textSecondary }]}>
@@ -1000,7 +999,7 @@ export default function SellScreen() {
 
         {!isSoftcopyActive && (
           <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{t("condition")} *</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Condition *</Text>
             <View style={styles.conditionRow}>
               {CONDITIONS.map((condition) => (
                 <Pressable
@@ -1068,7 +1067,7 @@ export default function SellScreen() {
           <View style={[styles.phoneHint, { borderColor: colors.error + "55", backgroundColor: colors.error + "12" }]}>
             <Ionicons name="alert-circle-outline" size={16} color={colors.error} />
             <Text style={[styles.phoneHintText, { color: colors.error }]}>
-              {t("pleaseAddPhone")}
+              Please add your phone number before listing a book. You can still buy books without a phone number.
             </Text>
           </View>
         )}
@@ -1091,7 +1090,7 @@ export default function SellScreen() {
             onPress={handleCancel}
           >
             <Ionicons name="close-circle-outline" size={20} color={colors.textSecondary} />
-            <Text style={[styles.cancelBtnText, { color: colors.textSecondary }]}>{t("cancel")}</Text>
+            <Text style={[styles.cancelBtnText, { color: colors.textSecondary }]}>Cancel</Text>
           </Pressable>
 
           <Pressable

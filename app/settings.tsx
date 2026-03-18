@@ -37,7 +37,7 @@ const PREMIUM_THEMES: { key: ThemeName; label: string; color: string; icon: stri
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
-  const { colors, theme, setTheme, language, setLanguage, profile, logout, t } = useSessionState();
+  const { colors, theme, setTheme, profile, logout } = useSessionState();
   const { showAlert, showLogoutConfirm, showToast } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const [notifs, setNotifs] = useState(true);
@@ -51,7 +51,7 @@ export default function SettingsScreen() {
   const [chatbotSuggestions, setChatbotSuggestions] = useState<string[]>([]);
   const [showAccountInfoModal, setShowAccountInfoModal] = useState(false);
   const [chatbotMessages, setChatbotMessages] = useState<{ role: "user" | "bot"; text: string }[]>([
-    { role: "bot", text: t("chatbotGreeting") || "Namaste! I am Mero Kitab Support Bot. Ask me about second-hand books, softcopy/PDF, buying, selling, reporting, and account help." }
+    { role: "bot", text: "Namaste! I am Mero Kitab Support Bot. Ask me about second-hand books, softcopy/PDF, buying, selling, reporting, and account help." }
   ]);
 
   useEffect(() => {
@@ -69,7 +69,7 @@ export default function SettingsScreen() {
 
   async function unlockTheme(key: string) {
     setAdLoading(true);
-    showToast(t("preparingAd") || "Preparing Ad...", "info", 1500);
+    showToast("Preparing Ad...", "info", 1500);
     try {
       const result = await runRewardedAd();
       if (result === true) {
@@ -189,7 +189,7 @@ export default function SettingsScreen() {
             <Pressable onPress={() => router.back()} style={styles.backBtn}>
               <Ionicons name="arrow-back" size={24} color="#fff" />
             </Pressable>
-            <Text style={styles.headerTitle}>{t("settings")}</Text>
+            <Text style={styles.headerTitle}>Settings</Text>
             <View style={{ width: 44 }} />
           </View>
 
@@ -213,80 +213,67 @@ export default function SettingsScreen() {
 
         <View style={styles.content}>
           {/* Appearance */}
-          <SectionTitle title={t("appearance")} icon="color-palette-outline" colors={colors} />
+          <SectionTitle title="Appearance" icon="color-palette-outline" colors={colors} />
           <View style={[styles.card, { backgroundColor: colors.card }]}>
-            <Text style={[styles.cardSub, { color: colors.textTertiary }]}>{t("standardThemes")}</Text>
+            <Text style={[styles.cardSub, { color: colors.textTertiary }]}>Standard Themes</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.themeRow}>
               {THEME_OPTIONS.map(opt => (
                 <ThemeButton key={opt.key} opt={opt} currentTheme={theme} onPress={handleThemeChange} colors={colors} />
               ))}
             </ScrollView>
 
-            <Text style={[styles.cardSub, { color: colors.textTertiary, marginTop: 20 }]}>{t("premiumAetherThemes")}</Text>
+            <Text style={[styles.cardSub, { color: colors.textTertiary, marginTop: 20 }]}>Premium Aether Themes</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.themeRow}>
               {PREMIUM_THEMES.map(opt => (
                 <ThemeButton key={opt.key} opt={opt} currentTheme={theme} onPress={handleThemeChange} colors={colors} />
               ))}
             </ScrollView>
 
-            <View style={[styles.divider, { backgroundColor: colors.border }]} />
-
-            <View style={styles.settingRow}>
-              <View style={styles.settingLeft}>
-                <Ionicons name="language" size={18} color={colors.primary} />
-                <Text style={[styles.settingLabel, { color: colors.textPrimary }]}>{t("language")}</Text>
-              </View>
-              <View style={styles.langToggle}>
-                <Pressable onPress={() => setLanguage("en")} style={[styles.langBtn, language === "en" && { backgroundColor: colors.primary }]}>
-                  <Text style={[styles.langBtnText, { color: language === "en" ? "#fff" : colors.textTertiary }]}>EN</Text>
-                </Pressable>
-
-              </View>
-            </View>
+            <View style={styles.divider} />
           </View>
 
           {/* Notifications */}
-          <SectionTitle title={t("notifications")} icon="notifications-outline" colors={colors} />
+          <SectionTitle title="Notifications" icon="notifications-outline" colors={colors} />
           <View style={[styles.card, { backgroundColor: colors.card }]}>
-            <SettingRow icon="notifications-outline" label={t("allNotifications")} colors={colors}
+            <SettingRow icon="notifications-outline" label="All Notifications" colors={colors}
               right={<Switch value={notifs} onValueChange={setNotifs} trackColor={{ false: colors.border, true: colors.primary }} thumbColor="#fff" />} />
-            <SettingRow icon="bag-outline" label={t("orderUpdates")} colors={colors}
+            <SettingRow icon="bag-outline" label="Order Updates" colors={colors}
               right={<Switch value={orderNotifs} onValueChange={setOrderNotifs} trackColor={{ false: colors.border, true: colors.primary }} thumbColor="#fff" />} />
-            <SettingRow icon="chatbubble-outline" label={t("newMessages")} colors={colors} last
+            <SettingRow icon="chatbubble-outline" label="New Messages" colors={colors} last
               right={<Switch value={chatNotifs} onValueChange={setChatNotifs} trackColor={{ false: colors.border, true: colors.primary }} thumbColor="#fff" />} />
           </View>
 
           {/* Account */}
-          <SectionTitle title={t("accountActivity")} icon="person-outline" colors={colors} />
+          <SectionTitle title="Account & Activity" icon="person-outline" colors={colors} />
           <View style={[styles.card, { backgroundColor: colors.card }]}>
             <SettingRow icon="information-circle-outline" label="Account Info" colors={colors}
               onPress={() => setShowAccountInfoModal(true)} />
-            <SettingRow icon="create-outline" label={t("editProfile")} colors={colors}
+            <SettingRow icon="create-outline" label="Edit Profile" colors={colors}
               onPress={() => router.push("/edit-profile")} />
-            <SettingRow icon="disc-outline" label={t("unlockPremiumFeature")} colors={colors}
+            <SettingRow icon="disc-outline" label="Collect & Grab points" colors={colors}
               onPress={() => router.push("/features" as any)} />
-            <SettingRow icon="receipt-outline" label={t("transactionHistory")} colors={colors}
+            <SettingRow icon="receipt-outline" label="Transaction History" colors={colors}
               onPress={() => router.push("/transactions")} />
-            <SettingRow icon="document-text-outline" label={t("printStatement")} colors={colors}
+            <SettingRow icon="document-text-outline" label="Print Statement" colors={colors}
               onPress={() => router.push("/transactions")} />
-            <SettingRow icon="wallet-outline" label={t("wallet")} colors={colors}
+            <SettingRow icon="wallet-outline" label="Wallet" colors={colors}
               onPress={() => router.push("/wallet")} />
-            <SettingRow icon="shield-checkmark-outline" label={t("privacyPolicy")} colors={colors}
-              onPress={() => showAlert({ title: t("privacyPolicy"), message: "We respect your privacy. Your data is secure.", type: "info", confirmText: "OK" })} last />
+            <SettingRow icon="shield-checkmark-outline" label="Privacy Policy" colors={colors}
+              onPress={() => showAlert({ title: "Privacy Policy", message: "We respect your privacy. Your data is secure.", type: "info", confirmText: "OK" })} last />
           </View>
 
           {/* Support */}
-          <SectionTitle title={t("supportLegal")} icon="help-circle-outline" colors={colors} />
+          <SectionTitle title="Support & Legal" icon="help-circle-outline" colors={colors} />
           <View style={[styles.card, { backgroundColor: colors.card }]}>
-            <SettingRow icon="chatbubbles-outline" label={t("contactUsHelp")} colors={colors}
+            <SettingRow icon="chatbubbles-outline" label="Contact Us / Help" colors={colors}
               onPress={() => setShowChatbot(true)} />
-            <SettingRow icon="information-circle-outline" label={t("about")} colors={colors}
-              onPress={() => showAlert({ title: t("aboutMeroKitab"), message: "Mero Kitab v1.1.0 — Sustainable Second-hand Book Store", type: "info", confirmText: "OK" })} />
-            <SettingRow icon="document-outline" label={t("termsOfService")} colors={colors}
-              onPress={() => showAlert({ title: t("terms"), message: "By using the app you agree to our terms of service.", type: "info", confirmText: "OK" })} />
-            <SettingRow icon="star-outline" label={t("rateOurApp")} colors={colors}
+            <SettingRow icon="information-circle-outline" label="About Mero Kitab" colors={colors}
+              onPress={() => showAlert({ title: "About Mero Kitab", message: "Mero Kitab v1.1.0 — Sustainable Second-hand Book Store", type: "info", confirmText: "OK" })} />
+            <SettingRow icon="document-outline" label="Terms of Service" colors={colors}
+              onPress={() => showAlert({ title: "Terms of Service", message: "By using the app you agree to our terms of service.", type: "info", confirmText: "OK" })} />
+            <SettingRow icon="star-outline" label="Rate Our App" colors={colors}
               onPress={handleRateApp} />
-            <SettingRow icon="log-out-outline" label={t("logout")} colors={colors} color={colors.error} last
+            <SettingRow icon="log-out-outline" label="Logout" colors={colors} color={colors.error} last
               onPress={handleLogout} />
           </View>
 
@@ -297,8 +284,8 @@ export default function SettingsScreen() {
                 <View style={[styles.chatbotContainer, { backgroundColor: colors.background }]}>
                   <View style={[styles.chatbotHeader, { backgroundColor: colors.primary }]}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.chatbotTitle}>{t("meroKitabSupport")}</Text>
-                      <Text style={styles.chatbotSubtitle}>{t("chatbotAssistant")}</Text>
+                      <Text style={styles.chatbotTitle}>Mero Kitab Support</Text>
+                      <Text style={styles.chatbotSubtitle}>Chatbot Assistant</Text>
                     </View>
                     <Pressable onPress={() => setShowChatbot(false)} style={styles.chatbotClose}>
                       <Ionicons name="close" size={22} color="#fff" />
@@ -338,7 +325,7 @@ export default function SettingsScreen() {
                   <View style={[styles.chatbotInputRow, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
                     <TextInput
                       style={[styles.chatbotInput, { backgroundColor: colors.inputBg, color: colors.textPrimary, borderColor: colors.border }]}
-                      placeholder={t("typeYourQuestion")}
+                      placeholder="Type your question..."
                       placeholderTextColor={colors.textTertiary}
                       value={chatbotInput}
                       onChangeText={setChatbotInput}
@@ -394,7 +381,7 @@ export default function SettingsScreen() {
             <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", alignItems: "center", zIndex: 1000, borderRadius: 20 }]}>
               <ActivityIndicator size={"large"} color={colors.primary} />
               <Text style={{ marginTop: 12, color: "#fff", fontFamily: "Poppins_600SemiBold" }}>
-                {t("preparingAd") || "Preparing Ad..."}
+                Preparing Ad...
               </Text>
             </View>
           )}

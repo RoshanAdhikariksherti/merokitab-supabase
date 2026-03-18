@@ -81,7 +81,7 @@ export default function CartScreen() {
   const insets = useSafeAreaInsets();
   const { books } = useBooksState();
   const { cart, cartTotal, cartCount, removeFromCart, setHasSeenCart } = useCartState();
-  const { colors, t, isLoggedIn } = useSessionState();
+  const { colors, isLoggedIn } = useSessionState();
   const { width } = useWindowDimensions();
   const { showWarning, showAlert, showToast } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
@@ -135,15 +135,15 @@ export default function CartScreen() {
     if (!isLoggedIn) {
       showAlert({
         title: "Login Required",
-        message: t("pleaseLoginFirst"),
+        message: "Please login to continue.",
         type: "warning",
         confirmText: "Login",
-        cancelText: t("cancel"),
+        cancelText: "Cancel",
         onConfirm: () => router.push("/login"),
       });
       return;
     }
-    showWarning(t("warning"), t("purchaseWarning"), () => router.push("/checkout"));
+    showWarning("Warning", "Please verify the book condition and seller details before purchasing. Mero Kitab is not responsible for disputes after delivery.", () => router.push("/checkout"));
   }
 
   const totalSavings = useMemo(
@@ -157,11 +157,11 @@ export default function CartScreen() {
         <View style={[styles.emptyIconWrap, { backgroundColor: colors.gradientLight }]}>
           <Ionicons name="cart-outline" size={56} color={colors.primary} />
         </View>
-        <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>{t("yourCartEmpty")}</Text>
-        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>{t("browseBooks")}</Text>
+        <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>Your cart is empty</Text>
+        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>Browse books and add them to your cart</Text>
         <Pressable style={[styles.browseBtn, { backgroundColor: colors.primary }]} onPress={() => router.push("/browse")}>
           <Ionicons name="search" size={18} color="#fff" />
-          <Text style={styles.browseBtnText}>{t("browse")}</Text>
+          <Text style={styles.browseBtnText}>Browse</Text>
         </Pressable>
       </View>
     );
@@ -179,8 +179,8 @@ export default function CartScreen() {
           transform: [{ translateY: headerY }], opacity: headerOp }
       ]}>
         <View>
-          <Text style={[styles.title, { color: colors.textPrimary }]}>{t("cart")}</Text>
-          <Text style={[styles.itemCount, { color: colors.textSecondary }]}>{cartCount} {cartCount === 1 ? t("item") : t("items")}</Text>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>Cart</Text>
+          <Text style={[styles.itemCount, { color: colors.textSecondary }]}>{cartCount} {cartCount === 1 ? "item" : "items"}</Text>
         </View>
         <View style={[styles.totalChip, { backgroundColor: colors.primary + "18" }]}>
           <Text style={[styles.totalChipText, { color: colors.primary }]}>{displayCartTotal}</Text>
@@ -209,7 +209,7 @@ export default function CartScreen() {
 
         <View style={styles.warningBox}>
           <Ionicons name="alert-circle" size={16} color="#D97706" />
-          <Text style={styles.warningText}>{t("verifyBeforePurchase")}</Text>
+          <Text style={styles.warningText}>Verify book details and seller info before purchase.</Text>
         </View>
 
         <AdBanner size="banner" style={{ marginBottom: 16 }} />
@@ -217,7 +217,7 @@ export default function CartScreen() {
         <View style={[styles.summaryCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
           <View style={styles.summaryHeader}>
             <Ionicons name="receipt-outline" size={18} color={colors.primary} />
-            <Text style={[styles.summaryTitle, { color: colors.textPrimary }]}>{t("orderSummary")}</Text>
+            <Text style={[styles.summaryTitle, { color: colors.textPrimary }]}>Order Summary</Text>
           </View>
           {cartItems.map(({ book, bookId, quantity }, idx) => (
             <View key={`summary-${bookId || book?.id || "item"}-${idx}`} style={styles.summaryRow}>
@@ -229,13 +229,13 @@ export default function CartScreen() {
           ))}
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
           <View style={styles.summaryRow}>
-            <Text style={[styles.summaryTotal, { color: colors.textPrimary }]}>{t("totalAmount")}</Text>
+            <Text style={[styles.summaryTotal, { color: colors.textPrimary }]}>Total Amount</Text>
             <Text style={[styles.summaryTotalPrice, { color: colors.primary }]}>{displayCartTotal}</Text>
           </View>
           {totalSavings > 0 && (
             <View style={styles.savingsRow}>
               <Ionicons name="pricetag" size={13} color="#16A34A" />
-              <Text style={styles.savingsText}>{t("youSave")} Rs. {totalSavings} {t("onThisOrder")}</Text>
+              <Text style={styles.savingsText}>You save Rs. {totalSavings} on this order!</Text>
             </View>
           )}
         </View>

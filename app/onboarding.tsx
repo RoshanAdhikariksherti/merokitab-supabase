@@ -12,31 +12,31 @@ const { width, height } = Dimensions.get("window");
 
 export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
-  const { setHasSeenOnboarding, isLoggedIn, colors, t } = useSessionState();
+  const { setHasSeenOnboarding, isLoggedIn, colors } = useSessionState();
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
 
   const slides = [
     {
       id: "1",
-      title: t("discoverRareGems"),
-      desc: t("browseRareGemsDesc"),
+      title: "Discover Rare Gems",
+      desc: "Find unique pre-loved books from sellers near you.",
       icon: "library",
       color1: colors.primary,
       color2: colors.primaryDark,
     },
     {
       id: "2",
-      title: t("ecoFriendlyReading"),
-      desc: t("ecoFriendlyDesc"),
+      title: "Eco-Friendly Reading",
+      desc: "Give books a second life and help the environment.",
       icon: "leaf",
       color1: colors.success,
       color2: colors.primaryDark,
     },
     {
       id: "3",
-      title: t("secureSimple"),
-      desc: t("secureSimpleDesc"),
+      title: "Secure & Simple",
+      desc: "Safe transactions with verified sellers and easy payments.",
       icon: "shield-checkmark",
       color1: colors.accent,
       color2: colors.primary,
@@ -107,13 +107,13 @@ export default function OnboardingScreen() {
           onPress={handleNext}
         >
           <Text style={styles.btnText}>
-            {activeIndex === slides.length - 1 ? t("getStarted") : t("next")}
+            {activeIndex === slides.length - 1 ? "Get Started" : "Next"}
           </Text>
           <Ionicons name="arrow-forward" size={18} color="#fff" />
         </Pressable>
 
         <Pressable style={styles.skipBtn} onPress={handleComplete}>
-          <Text style={[styles.skipTitle, { color: colors.textTertiary }]}>{t("skipIntro")}</Text>
+          <Text style={[styles.skipTitle, { color: colors.textTertiary }]}>Skip</Text>
         </Pressable>
       </View>
     </View>

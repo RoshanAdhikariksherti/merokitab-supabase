@@ -31,7 +31,7 @@ function Field({ icon, placeholder, value, onChangeText, secureTextEntry, keyboa
 }
 
 export default function LoginScreen() {
-  const { login, googleLogin, colors, t } = useSessionState();
+  const { login, googleLogin, colors } = useSessionState();
   const { showToast } = useMUI();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -89,7 +89,7 @@ export default function LoginScreen() {
               <Image source={require("../assets/images/icon.png")} style={s.appLogo} contentFit="contain" />
             </View>
             <Text style={s.logoTitle}>Mero Kitab</Text>
-            <Text style={s.logoSub}>{t("buyAndSell")}</Text>
+            <Text style={s.logoSub}>Buy & Sell Books</Text>
           </LinearGradient>
 
           <View style={s.form}>

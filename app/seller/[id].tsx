@@ -45,7 +45,7 @@ export default function SellerProfileScreen() {
   const insets = useSafeAreaInsets();
   const { books } = useBooksState();
   const { startChat } = useChatsState();
-  const { colors, t, profile } = useSessionState();
+  const { colors, profile } = useSessionState();
   const { showToast, showAlert } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const bottomInset = Platform.OS === "web" ? 34 : insets.bottom;
@@ -223,12 +223,12 @@ export default function SellerProfileScreen() {
             <View style={styles.statsRow}>
               <View style={styles.stat}>
                 <Text style={styles.statValue}>{sellerBooks.length}</Text>
-                <Text style={styles.statLabel}>{t("active")}</Text>
+                <Text style={styles.statLabel}>Active</Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.stat}>
                 <Text style={styles.statValue}>{soldBooks.length}</Text>
-                <Text style={styles.statLabel}>{t("sold")}</Text>
+                <Text style={styles.statLabel}>Sold</Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.stat}>
@@ -247,7 +247,7 @@ export default function SellerProfileScreen() {
                 onPress={handleChat}
               >
                 <Ionicons name="chatbubble-ellipses" size={20} color="#fff" />
-                <Text style={styles.chatBtnText}>{t("chatWithSeller")}</Text>
+                <Text style={styles.chatBtnText}>Chat with Seller</Text>
               </Pressable>
             )}
             <View style={styles.feedbackReportRow}>
@@ -271,7 +271,7 @@ export default function SellerProfileScreen() {
             </View>
           </View>
 
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{t("booksBy")} {sellerInfo.name}</Text>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Books by {sellerInfo.name}</Text>
 
           <View style={styles.booksGrid}>
             {sellerBooks.map((book) => (
@@ -283,7 +283,7 @@ export default function SellerProfileScreen() {
 
           {soldBooks.length > 0 && (
             <>
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary, marginTop: 20 }]}>{t("partiallySold")}</Text>
+              <Text style={[styles.sectionTitle, { color: colors.textSecondary, marginTop: 20 }]}>Partially Sold</Text>
               <View style={styles.booksGrid}>
                 {soldBooks.map((book) => (
                   <View key={book.id} style={[styles.bookCardWrap, { opacity: 0.6 }]}>
