@@ -1,0 +1,123 @@
+/**
+ * @module middleware
+ * Shared Express middleware for authentication and authorization.
+ */
+import type { Request, Response, NextFunction } from "express";
+import jwt from "jsonwebtoken";
+import { db } from "../database";
+import { asBooleanDbFlag } from "./helpers";
+import { getCache, setCache } from "../redis";
+
+declare module "express-serve-static-core" {
+  interface Request {
+    userId?: string;
+  }
+}
+
+
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
+const MIN_JWT_SECRET_LENGTH = 32;
+
+let JWT_SECRET = process.env.JWT_SECRET?.trim() || "";
+if (!JWT_SECRET && !IS_PRODUCTION) {
+  JWT_SECRET = "mk-dev-insecure-jwt-secret-change-me";
+}
+if (!JWT_SECRET) {
+  throw new Error(`FATAL: JWT_SECRET environment variable is required in production. Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`);
+}
+if (IS_PRODUCTION && JWT_SECRET.length < MIN_JWT_SECRET_LENGTH) {
+  throw new Error(`FATAL: JWT_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters in production`);
+}
+
+export { JWT_SECRET, IS_PRODUCTION };
+
+/**
+ * Requires a valid JWT token. Sets `req.userId` on success.
+ */
+export function authMiddleware(req: Request, res: Response, next: NextFunction) {
+  const token = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.token;
+  if (!token) return res.status(401).json({ error: "Not authenticated" });
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
+    req.userId = decoded.userId as string;
+    next();
+  } catch {
+    return res.status(401).json({ error: "Invalid token" });
+  }
+}
+
+/**
+ * Requires a valid JWT token AND admin privileges.
+ */
+export async function adminMiddleware(req: Request, res: Response, next: NextFunction) {
+  const token = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.token;
+  if (!token) return res.status(401).json({ error: "Not authenticated" });
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
+    const userId = decoded.userId as string;
+
+    const user = await db.prepare("SELECT is_admin FROM users WHERE id = ?").get(userId);
+    if (!user || !asBooleanDbFlag(user.is_admin)) {
+      return res.status(403).json({ error: "Admin access required" });
+    }
+
+    req.userId = userId;
+    next();
+  } catch {
+    return res.status(401).json({ error: "Invalid token" });
+  }
+}
+
+/**
+ * Optionally extracts userId from JWT if present (does not require auth).
+ */
+export function optionalAuth(req: Request, _res: Response, next: NextFunction) {
+  const token = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.token;
+  if (token) {
+    try {
+      const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
+      req.userId = decoded.userId as string;
+    } catch {
+      // Token invalid; continue as unauthenticated
+    }
+  }
+  next();
+}
+
+/**
+ * Generic caching middleware for GET endpoints.
+ * Uses req.originalUrl and req.userId (if present) to generate a unique cache key.
+ */
+export function cacheMiddleware(ttlSeconds: number) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== "GET") {
+      return next();
+    }
+    
+    // Generate cache key
+    const prefix = "cache:";
+    const userSuffix = req.userId ? `:${req.userId}` : "";
+    const key = `${prefix}${req.originalUrl}${userSuffix}`;
+
+    try {
+      const cachedResponse = await getCache<any>(key);
+      if (cachedResponse) {
+        return res.json(cachedResponse);
+      }
+
+      // Hijack res.json to cache the output before sending
+      const originalJson = res.json.bind(res);
+      res.json = (body: any) => {
+        // Prevent caching error responses implicitly (optional, but good practice). Or just let it do it if that's intended.
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+           void setCache(key, body, ttlSeconds);
+        }
+        return originalJson(body);
+      };
+
+      next();
+    } catch (err) {
+      next();
+    }
+  };
+}

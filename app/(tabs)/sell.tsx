@@ -667,7 +667,7 @@ export default function SellScreen() {
       >
         <View style={styles.headerArea}>
           <Text style={[styles.title, { color: colors.textPrimary }]}>Sell</Text>
-          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Turn your old books into someone's new story.</Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Turn your old books into someone&apos;s new story.</Text>
         </View>
 
         <View style={styles.section}>

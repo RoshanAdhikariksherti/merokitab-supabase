@@ -5,20 +5,6 @@ import React, { useEffect, useState } from "react";
 import { View, StyleSheet, Text, Pressable, Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Feather, Ionicons } from "@expo/vector-icons";
-
-// Conditionally import KeyboardProvider — it uses native modules that are
-// unavailable in Expo Go and on web. Fall back to a plain View wrapper.
-let KeyboardProviderWrapper: React.ComponentType<{ children: React.ReactNode }>;
-if (Platform.OS !== "web") {
-  try {
-    const mod = require("react-native-keyboard-controller");
-    KeyboardProviderWrapper = mod.KeyboardProvider;
-  } catch {
-    KeyboardProviderWrapper = ({ children }: { children: React.ReactNode }) => <>{children}</>;
-  }
-} else {
-  KeyboardProviderWrapper = ({ children }: { children: React.ReactNode }) => <>{children}</>;
-}
 import { useFonts } from "expo-font";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppProvider, useSessionState } from "@/context/AppContext";
@@ -29,6 +15,24 @@ import {
   NotoSansDevanagari_400Regular,
   NotoSansDevanagari_700Bold,
 } from "@expo-google-fonts/noto-sans-devanagari";
+
+// Conditionally import KeyboardProvider — it uses native modules that are
+// unavailable in Expo Go and on web. Fall back to a plain View wrapper.
+let KeyboardProviderWrapper: React.ComponentType<{ children: React.ReactNode }>;
+if (Platform.OS !== "web") {
+  try {
+    const mod = require("react-native-keyboard-controller");
+    KeyboardProviderWrapper = mod.KeyboardProvider;
+  } catch {
+    KeyboardProviderWrapper = function KeyboardProviderFallback({ children }: { children: React.ReactNode }) {
+      return <>{children}</>;
+    };
+  }
+} else {
+  KeyboardProviderWrapper = function KeyboardProviderWeb({ children }: { children: React.ReactNode }) {
+    return <>{children}</>;
+  };
+}
 
 const PUBLIC_ROUTES = new Set(["", "login", "signup", "reset-password", "onboarding", "oauthredirect"]);
 const OAUTH_QUERY_KEYS = ["code", "id_token", "access_token", "error", "error_description"] as const;
@@ -119,7 +123,6 @@ function RootLayoutNav() {
         animation: "slide_from_right",
         headerShown: false,
         freezeOnBlur: true,
-        lazy: true,
       }}
     >
       <Stack.Screen name="onboarding" />
@@ -127,7 +130,7 @@ function RootLayoutNav() {
       <Stack.Screen name="signup" />
       <Stack.Screen name="reset-password" />
       <Stack.Screen name="oauthredirect" />
-      <Stack.Screen name="(tabs)" options={{ lazy: false }} />
+      <Stack.Screen name="(tabs)" />
       <Stack.Screen name="book/[id]" />
       <Stack.Screen name="categories" />
       <Stack.Screen name="checkout" />

@@ -4,14 +4,14 @@ import {
   KeyboardAvoidingView, ScrollView, ActivityIndicator, Animated,
 } from "react-native";
 import { Image } from "expo-image";
-
-const NATIVE_DRIVER = Platform.OS !== "web";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { resendVerificationApi, verifyEmailApi } from "@/lib/mobile-api";
+
+const NATIVE_DRIVER = Platform.OS !== "web";
 
 function Field({ icon, placeholder, value, onChangeText, secureTextEntry, keyboardType, autoCapitalize, rightIcon, onRightIcon, colors }: any) {
   return (

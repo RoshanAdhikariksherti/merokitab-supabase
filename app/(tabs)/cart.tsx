@@ -2,8 +2,6 @@ import React, { useEffect, useMemo, useRef } from "react";
 import {
   View, Text, StyleSheet, ScrollView, Pressable, Platform, Image, Animated, useWindowDimensions,
 } from "react-native";
-
-const NATIVE_DRIVER = Platform.OS !== "web";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -17,6 +15,8 @@ import {
 import { useMUI } from "@/components/MaterialUI";
 import { formatBookPriceLabel, isFreeSoftcopyPrice } from "@/lib/book-price";
 import { AdBanner } from "@/components/AdBanner";
+
+const NATIVE_DRIVER = Platform.OS !== "web";
 
 function AnimatedCartItem({ book, bookId, quantity, onRemove, onPress, colors, index }: any) {
   const slideX = useRef(new Animated.Value(60)).current;

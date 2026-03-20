@@ -10,11 +10,11 @@ import {
   View, Text, StyleSheet, Modal, Pressable, Animated, Easing,
   Dimensions, Platform, ScrollView, Image,
 } from "react-native";
-
-const NATIVE_DRIVER = Platform.OS !== "web";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
+
+const NATIVE_DRIVER = Platform.OS !== "web";
 
 const { width: SW } = Dimensions.get("window");
 const TOAST_WIDTH = Math.min(SW - 24, 420);

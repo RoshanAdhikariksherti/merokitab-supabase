@@ -89,7 +89,8 @@ async function fetchJson<T>(url: string, init?: any): Promise<T> {
     fetchOptions = { ...fetchOptions, agent };
   }
   
-  const response = await nodeFetch(fetchUrl, fetchOptions as any);
+  const fetchFn = (global as any).__mockNodeFetch || nodeFetch;
+  const response = await fetchFn(fetchUrl, fetchOptions as any);
   const text = await response.text();
   let json: unknown = {};
 

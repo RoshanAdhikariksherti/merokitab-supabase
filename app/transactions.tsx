@@ -2,8 +2,6 @@ import React, { useMemo, useState, useRef, useEffect } from "react";
 import {
   View, Text, StyleSheet, ScrollView, Pressable, Modal, Animated, ActivityIndicator,
 } from "react-native";
-
-const NATIVE_DRIVER = true;
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -13,6 +11,8 @@ import * as Sharing from "expo-sharing";
 import { useCartState, useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { formatBookPriceLabel } from "@/lib/book-price";
+
+const NATIVE_DRIVER = true;
 
 export default function TransactionHistoryScreen() {
   const insets = useSafeAreaInsets();

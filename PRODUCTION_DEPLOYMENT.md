@@ -10,7 +10,7 @@ Create `.env.production` and set at least:
 
 ```env
 NODE_ENV=production
-PORT=5000
+PORT=10000
 
 JWT_SECRET=<32+ char strong secret>
 CORS_ORIGINS=https://app.yourdomain.com

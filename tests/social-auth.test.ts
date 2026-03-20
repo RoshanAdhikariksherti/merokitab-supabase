@@ -53,25 +53,25 @@ test("verifySocialIdentity requires real tokens in production", async () => {
 test("verifySocialIdentity accepts Google access tokens when idToken is unavailable", async () => {
   const previousNodeEnv = process.env.NODE_ENV;
   const previousFallback = process.env.ALLOW_SOCIAL_DEV_LOGIN;
-  const previousFetch = global.fetch;
 
   try {
     process.env.NODE_ENV = "production";
     process.env.ALLOW_SOCIAL_DEV_LOGIN = "false";
 
-    global.fetch = async (input: string | URL | Request) => {
+    (global as any).__mockNodeFetch = async (input: any) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       assert.match(url, /userinfo/i);
-      return new Response(JSON.stringify({
-        sub: "google-user-123",
-        email: "verified.user@example.com",
-        email_verified: true,
-        name: "Verified User",
-        picture: "https://example.com/avatar.jpg",
-      }), {
+      return {
+        ok: true,
+        text: async () => JSON.stringify({
+          sub: "google-user-123",
+          email: "verified.user@example.com",
+          email_verified: true,
+          name: "Verified User",
+          picture: "https://example.com/avatar.jpg",
+        }),
         status: 200,
-        headers: { "content-type": "application/json" },
-      });
+      };
     };
 
     const profile = await verifySocialIdentity({
@@ -86,6 +86,6 @@ test("verifySocialIdentity accepts Google access tokens when idToken is unavaila
   } finally {
     process.env.NODE_ENV = previousNodeEnv;
     process.env.ALLOW_SOCIAL_DEV_LOGIN = previousFallback;
-    global.fetch = previousFetch;
+    delete (global as any).__mockNodeFetch;
   }
 });

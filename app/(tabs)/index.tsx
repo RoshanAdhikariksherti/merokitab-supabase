@@ -446,7 +446,7 @@ export default function HomeScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.bannerTag}>Material Premium Interface</Text>
               <Text style={styles.bannerTitle}>Buy & Sell Books</Text>
-              <Text style={styles.bannerSub}>Turn your old books into someone's new story.</Text>
+              <Text style={styles.bannerSub}>Turn your old books into someone&apos;s new story.</Text>
               <Pressable style={styles.bannerBtn} onPress={() => router.push("/sell")}>
                 <Text style={[styles.bannerBtnText, { color: colors.primary }]}>+ Sell a Book</Text>
               </Pressable>

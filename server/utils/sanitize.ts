@@ -26,7 +26,7 @@ function unescapeHtml(str: string): string {
 
 export function sanitizeInput(input: unknown): unknown {
   if (typeof input === "string") {
-    return escapeHtml(input.trim());
+    return input.trim();
   }
   
   if (Array.isArray(input)) {

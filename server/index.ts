@@ -5,11 +5,13 @@ import cookieParser from "cookie-parser";
 import compression from "compression";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
+import RedisStore from "rate-limit-redis";
 import * as Sentry from "@sentry/node";
 import { createLogger, format, transports } from "winston";
 import * as fs from "fs";
 import * as path from "path";
 import { registerRoutes } from "./routes";
+import { redisClient } from "./redis";
 
 const app = express();
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
@@ -71,6 +73,9 @@ function setupSecurityMiddleware(appInstance: express.Application) {
   }) =>
     rateLimit({
       ...options,
+      store: new RedisStore({
+        sendCommand: (...args: string[]) => redisClient.call(...args),
+      }),
       standardHeaders: true,
       legacyHeaders: false,
       handler: (_req, res) => {
@@ -219,6 +224,9 @@ function setupCors(appInstance: express.Application) {
   const origins = parseOrigins();
   const localhostAllowed =
     !IS_PRODUCTION || process.env.ALLOW_LOCALHOST_CORS === "true";
+  if (IS_PRODUCTION && localhostAllowed) {
+    console.warn("⚠️  SECURITY: Localhost CORS allowed in production via ALLOW_LOCALHOST_CORS=true");
+  }
 
   const isPrivateIpv4 = (host: string) =>
     /^10\./.test(host) ||
@@ -288,42 +296,6 @@ function setupBodyParsing(appInstance: express.Application) {
   );
 
   appInstance.use(express.urlencoded({ extended: false, limit: "2mb" }));
-
-  appInstance.use((req, res, next) => {
-    if (req.body && typeof req.body === "object") {
-      req.body = sanitizeRequestBody(req.body);
-    }
-    next();
-  });
-}
-
-function sanitizeRequestBody(body: unknown): unknown {
-  if (typeof body === "string") {
-    return body.replace(/[<>\"'&]/g, (char) => {
-      const escapes: Record<string, string> = {
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#x27;",
-        "&": "&amp;",
-      };
-      return escapes[char] || char;
-    });
-  }
-  
-  if (Array.isArray(body)) {
-    return body.map((item) => sanitizeRequestBody(item));
-  }
-  
-  if (body && typeof body === "object") {
-    const sanitized: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(body)) {
-      sanitized[key] = sanitizeRequestBody(value);
-    }
-    return sanitized;
-  }
-  
-  return body;
 }
 
 function setupRequestLogging(appInstance: express.Application) {

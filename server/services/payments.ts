@@ -85,8 +85,13 @@ function formatAmount(value: number) {
   return Number(value).toFixed(2);
 }
 
+const EXTERNAL_API_TIMEOUT_MS = 15_000;
+
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
+  const response = await fetch(url, {
+    ...init,
+    signal: AbortSignal.timeout(EXTERNAL_API_TIMEOUT_MS),
+  });
   const text = await response.text();
   const json = text ? (JSON.parse(text) as T) : ({} as T);
 

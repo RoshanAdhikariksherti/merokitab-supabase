@@ -6,11 +6,11 @@ import { router } from "expo-router";
 import { useBooksState, useSessionState } from "@/context/AppContext";
 import type { BookCategory } from "@/context/AppContext";
 
-const CATEGORY_CARDS: Array<{
+const CATEGORY_CARDS: {
   label: BookCategory;
   icon: keyof typeof Ionicons.glyphMap;
   description: string;
-}> = [
+}[] = [
   { label: "Fiction", icon: "book-outline", description: "Stories, novels, and classics" },
   { label: "Science", icon: "flask-outline", description: "Science and research books" },
   { label: "Education", icon: "school-outline", description: "Academic and entrance books" },

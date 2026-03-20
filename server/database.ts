@@ -90,7 +90,7 @@ if (!databaseUrl) {
 
 const pool = new Pool({
   connectionString: databaseUrl,
-  max: Math.max(8, Number(process.env.PG_POOL_MAX || 40)),
+  max: Math.max(2, Number(process.env.PG_POOL_MAX || 10)),
   idleTimeoutMillis: Math.max(1_000, Number(process.env.PG_IDLE_TIMEOUT_MS || 30_000)),
   connectionTimeoutMillis: Math.max(1_000, Number(process.env.PG_CONNECT_TIMEOUT_MS || 10_000)),
   ssl: process.env.PG_SSL === "false" ? false : undefined,
@@ -395,6 +395,17 @@ async function ensureCoreSchema() {
       longitude DOUBLE PRECISION NOT NULL,
       location_name TEXT NOT NULL DEFAULT '',
       source TEXT NOT NULL DEFAULT 'app',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS refresh_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      revoked_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
@@ -718,6 +729,17 @@ export async function initDatabase() {
   await pool.query("CREATE INDEX IF NOT EXISTS idx_orders_buyer_created_at ON orders(buyer_id, created_at DESC)");
   await pool.query("CREATE INDEX IF NOT EXISTS idx_orders_seller_created_at ON orders(seller_id, created_at DESC)");
   await pool.query("CREATE INDEX IF NOT EXISTS idx_orders_payment_status_created_at ON orders(payment_status, created_at DESC)");
+  // Additional indexes for commonly queried columns
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_messages_sender_id ON messages(sender_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_order_items_book_id ON order_items(book_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_transactions_user_type ON transactions(user_id, type, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_reviews_reviewed_user ON reviews(reviewed_user_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_social_accounts_user ON social_accounts(user_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON refresh_tokens(user_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_refresh_tokens_token_hash ON refresh_tokens(token_hash)");
+  // Add updated_at to messages if missing
+  await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ");
   await migrateLegacyTextTimestampColumns();
   await seedDefaultAccounts();
 }
@@ -784,7 +806,7 @@ async function migrateLegacyTextTimestampColumns() {
   await pool.query("DROP FUNCTION IF EXISTS mk_safe_timestamptz(TEXT)");
 }
 
-export function createDatabaseBackup(options?: { directory?: string; prefix?: string }) {
+export async function createDatabaseBackup(options?: { directory?: string; prefix?: string }) {
   return {
     mode: "managed-postgres",
     provider: process.env.RENDER ? "render-postgres" : "external-postgres",
@@ -797,7 +819,7 @@ export function createDatabaseBackup(options?: { directory?: string; prefix?: st
   };
 }
 
-export function pruneOldBackups(_options?: { directory?: string; retentionDays?: number }) {
+export async function pruneOldBackups(_options?: { directory?: string; retentionDays?: number }) {
   return {
     mode: "managed-postgres",
     deleted: 0,
@@ -806,9 +828,14 @@ export function pruneOldBackups(_options?: { directory?: string; retentionDays?:
 }
 
 async function seedDefaultAccounts() {
-  // Use dynamic import for bcryptjs to avoid top-level dependency
   const bcryptjs = await import("bcryptjs");
-  const passwordHash = bcryptjs.hashSync("test1234", 12);
+  const IS_PROD = process.env.NODE_ENV === "production";
+  const seedPwd = process.env.DEFAULT_SEED_PASSWORD?.trim() || (IS_PROD ? "" : "test1234");
+  if (IS_PROD && !seedPwd) {
+    console.warn("Skipping seed accounts: DEFAULT_SEED_PASSWORD not set in production");
+    return;
+  }
+  const passwordHash = bcryptjs.hashSync(seedPwd, 12);
 
   const accounts = [
     {

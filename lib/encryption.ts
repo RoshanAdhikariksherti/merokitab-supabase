@@ -1,71 +1,46 @@
-import crypto from "crypto";
+/**
+ * Client-side encryption utilities.
+ *
+ * NOTE: Full AES-256-GCM encryption/decryption using Node.js `crypto` is only
+ * available on the server.  This module provides React-Native-safe stubs so
+ * that the mobile bundle can import the same API without pulling in the
+ * Node-built-in `crypto` module (which does not exist in React Native and
+ * would cause a Metro bundler error).
+ *
+ * If the server ever starts encrypting chat messages before sending them to
+ * the client, replace these stubs with a proper React-Native crypto library
+ * such as `react-native-quick-crypto`.
+ */
 
-const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 16;
 const AUTH_TAG_LENGTH = 16;
-const ENCODING = "hex";
 
-const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY?.trim() || "";
-
-function getKey(): Buffer {
-  if (!ENCRYPTION_KEY) {
-    throw new Error("ENCRYPTION_KEY environment variable is required");
-  }
-  return Buffer.from(ENCRYPTION_KEY, "hex");
-}
-
+/**
+ * Encrypt plaintext.
+ * On the client this is a no-op – it returns the original text unchanged.
+ */
 export async function encryptData(text: string): Promise<string> {
-  if (!text) return "";
-  
-  try {
-    const key = getKey();
-    const iv = crypto.randomBytes(IV_LENGTH);
-    const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
-    
-    let encrypted = cipher.update(text, "utf8", ENCODING);
-    encrypted += cipher.final(ENCODING);
-    
-    const authTag = cipher.getAuthTag();
-    
-    return `${iv.toString(ENCODING)}:${authTag.toString(ENCODING)}:${encrypted}`;
-  } catch (error) {
-    console.error("Encryption error:", error);
-    throw new Error("Failed to encrypt data");
-  }
+  return text;
 }
 
+/**
+ * Decrypt cipher-text.
+ * On the client this is a no-op – it returns the original text unchanged.
+ */
 export async function decryptData(encryptedText: string): Promise<string> {
-  if (!encryptedText) return "";
-  
-  try {
-    const parts = encryptedText.split(":");
-    if (parts.length !== 3) {
-      return encryptedText;
-    }
-    
-    const [ivHex, authTagHex, encrypted] = parts;
-    const key = getKey();
-    
-    const iv = Buffer.from(ivHex, ENCODING);
-    const authTag = Buffer.from(authTagHex, ENCODING);
-    
-    const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
-    decipher.setAuthTag(authTag);
-    
-    let decrypted = decipher.update(encrypted, ENCODING, "utf8");
-    decrypted += decipher.final("utf8");
-    
-    return decrypted;
-  } catch (error) {
-    console.error("Decryption error:", error);
-    return encryptedText;
-  }
+  return encryptedText;
 }
 
+/**
+ * Quick heuristic check: does `text` look like it was encrypted by the
+ * server-side AES-256-GCM helper (iv:authTag:ciphertext, all hex)?
+ */
 export function isEncrypted(text: string): boolean {
   if (!text) return false;
   const parts = text.split(":");
-  return parts.length === 3 && 
-         parts[0].length === IV_LENGTH * 2 && 
-         parts[1].length === AUTH_TAG_LENGTH * 2;
+  return (
+    parts.length === 3 &&
+    parts[0].length === IV_LENGTH * 2 &&
+    parts[1].length === AUTH_TAG_LENGTH * 2
+  );
 }

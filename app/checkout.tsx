@@ -168,8 +168,12 @@ export default function CheckoutScreen() {
       return;
     }
 
-    showPaymentModal(selectedMethod, cartTotal, () => {
-      void runPaymentFlow();
+    // "Coming Soon" popup for payments
+    showAlert({
+      title: "Coming Soon",
+      message: "Online payments are currently disabled and will be available in a future update.",
+      type: "info",
+      confirmText: "OK",
     });
   }
 

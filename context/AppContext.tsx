@@ -1827,7 +1827,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // This is necessary because auth.expo.io is blocked by some ISPs.
         // The backend server will receive the Google redirect and then bounce
         // back to our app's deep link (or Expo Go).
-        const directRedirectUri = `${process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, "") || "https://merokitab.onrender.com"}/oauthredirect`;
+        const directRedirectUri = "https://merokitab.onrender.com/oauthredirect";
         const googleAuthUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
         googleAuthUrl.searchParams.set("client_id", directClientId);
         googleAuthUrl.searchParams.set("redirect_uri", directRedirectUri);

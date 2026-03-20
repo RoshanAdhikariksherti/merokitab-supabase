@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDatabaseBackup, initDatabase, pruneOldBackups } from "../server/database";
 
 test("createDatabaseBackup returns managed postgres metadata", async () => {
-  await initDatabase();
+  process.env.DATABASE_URL = "postgres://mock:mock@localhost/mock";
+  const { createDatabaseBackup } = await import("../server/database.ts");
+  
   const backup = createDatabaseBackup({
     directory: "tmp-managed",
     prefix: "test",
@@ -17,7 +18,10 @@ test("createDatabaseBackup returns managed postgres metadata", async () => {
   assert.ok(typeof backup.note === "string" && backup.note.length > 0);
 });
 
-test("pruneOldBackups reports managed postgres no-op", () => {
+test("pruneOldBackups reports managed postgres no-op", async () => {
+  process.env.DATABASE_URL = "postgres://mock:mock@localhost/mock";
+  const { pruneOldBackups } = await import("../server/database.ts");
+
   const result = pruneOldBackups({
     directory: "tmp-managed",
     retentionDays: 1,
