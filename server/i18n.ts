@@ -46,7 +46,6 @@ const messages = {
   "auth.avatar_updated": "Avatar updated! Next change available in 60 days.",
   "auth.account_deleted": "Account anonymized and personal data removed",
   "auth.user_not_found": "User not found",
-  "auth.captcha_failed": "CAPTCHA verification failed. Please try again.",
   "auth.refresh_invalid": "Invalid or expired refresh token",
   "auth.logged_out": "Logged out successfully",
 
