@@ -14,12 +14,17 @@ services:
         fromDatabase:
           name: merokitab-postgres
           property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: merokitab-redis
+          property: connectionString
       - key: DB_CLIENT
         value: postgres
       - key: PORT
         value: "10000"
       - key: JWT_SECRET
-        value: 9a84243f06f7c4b036e63edfed0e7d68abd2be3d352d63d4ef8900a0332c9d47
+        sync: false
       - key: CORS_ORIGINS
         value: https://merokitab.onrender.com
       - key: EXPO_PUBLIC_API_URL
@@ -39,7 +44,7 @@ services:
       - key: GOOGLE_OAUTH_CLIENT_IDS
         value: 662441050610-cq3902of8hhs46jeump8arscgfa3a3l2.apps.googleusercontent.com,662441050610-hksufea7pr3q8k6h7l86hrjkk88hpnpl.apps.googleusercontent.com,662441050610-ndkq46jfh3t9evcreid88r6hf5qaps17.apps.googleusercontent.com
       - key: GOOGLE_WEB_CLIENT_SECRET
-        value: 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
+        sync: false
       - key: EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID
         value: 662441050610-cq3902of8hhs46jeump8arscgfa3a3l2.apps.googleusercontent.com
       - key: EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID
@@ -55,25 +60,29 @@ services:
       - key: SMTP_SECURE
         value: "false"
       - key: SMTP_USER
-        value: infowebsys2021@gmail.com
+        sync: false
       - key: SMTP_PASS
-        value: gawk lewi hcyi oatm
+        sync: false
       - key: SMTP_FROM
-        value: BookStore App <infowebsys2021@gmail.com>
+        sync: false
       - key: RESET_PASSWORD_BASE_URL
         value: merokitab://reset-password
       - key: EMAIL_VERIFICATION_BASE_URL
         value: merokitab://signup?step=verify
       - key: PAYMENT_RECONCILE_TOKEN
-        value: dev-token-12345
+        sync: false
       - key: AUTO_CONFIRM_PAYMENTS_IN_DEV
         value: "false"
       - key: EXPOSE_DEV_TOKENS
         value: "false"
+      - key: REQUIRE_FIREBASE_PUSH
+        value: "true"
+      - key: REQUIRE_AZURE_BLOB
+        value: "true"
       - key: AUTH_PROXY_URL
         value: ""  # Set your proxy URL here (e.g., https://your-proxy.workers.dev) or leave empty to use direct connection
       # Optional: Uncomment and configure these for full functionality
-      # - key: FIREBASE_SERVER_KEY
+      # - key: FIREBASE_SERVICE_ACCOUNT_BASE64
       #   sync: false
       # - key: AZURE_STORAGE_CONNECTION_STRING
       #   sync: false
@@ -85,8 +94,22 @@ services:
       #   sync: false
       # - key: KHALTI_SECRET_KEY
       #   sync: false
-      # - key: KHALTI_WEBHOOK_SECRET
-      #   sync: false
+      - key: AZURE_STORAGE_CONNECTION_STRING
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_BASE64
+        sync: false
+      - key: ESEWA_PRODUCT_CODE
+        sync: false
+      - key: ESEWA_SECRET_KEY
+        sync: false
+      - key: KHALTI_SECRET_KEY
+        sync: false
+      - key: KHALTI_WEBHOOK_SECRET
+        sync: false
+  - type: redis
+    name: merokitab-redis
+    ipAllowList: []
+    plan: starter
 
 databases:
   - name: merokitab-postgres

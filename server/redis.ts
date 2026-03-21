@@ -1,11 +1,22 @@
 import Redis from "ioredis";
 import logger from "./utils/logger";
 
-const REDIS_URL = process.env.REDIS_URL || "redis://127.0.0.1:6379";
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
+const configuredRedisUrl = process.env.REDIS_URL?.trim() || "";
+
+if (!configuredRedisUrl && IS_PRODUCTION) {
+  throw new Error("REDIS_URL is required in production");
+}
+
+const REDIS_URL = configuredRedisUrl || "redis://127.0.0.1:6379";
 
 export const redisClient = new Redis(REDIS_URL, {
-  maxRetriesPerRequest: 3,
+  lazyConnect: !IS_PRODUCTION,
+  maxRetriesPerRequest: IS_PRODUCTION ? 3 : null,
   retryStrategy(times) {
+    if (!IS_PRODUCTION && times > 3) {
+      return null;
+    }
     const delay = Math.min(times * 50, 2000);
     return delay;
   },
@@ -23,6 +34,7 @@ redisClient.on("connect", () => {
  * Get a value from the cache.
  */
 export async function getCache<T>(key: string): Promise<T | null> {
+  if (!IS_PRODUCTION && redisClient.status !== "ready") return null;
   try {
     const data = await redisClient.get(key);
     if (!data) return null;
@@ -37,6 +49,7 @@ export async function getCache<T>(key: string): Promise<T | null> {
  * Set a value in the cache with an expiration (in seconds).
  */
 export async function setCache(key: string, value: any, ttlSeconds: number): Promise<void> {
+  if (!IS_PRODUCTION && redisClient.status !== "ready") return;
   try {
     const stringValue = JSON.stringify(value);
     if (ttlSeconds > 0) {

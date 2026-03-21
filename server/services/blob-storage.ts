@@ -8,6 +8,10 @@ const publicBaseUrl = process.env.AZURE_STORAGE_PUBLIC_BASE_URL?.trim() || "";
 
 let blobServiceClient: BlobServiceClient | null = null;
 
+export function isBlobStorageConfigured() {
+  return Boolean(conn || (accountName && accountKey));
+}
+
 function getBlobServiceClient() {
   if (blobServiceClient) return blobServiceClient;
 

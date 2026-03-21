@@ -30,7 +30,6 @@ import bcrypt from "bcryptjs";
 import { v4 as uuidv4 } from "uuid";
 import { db } from "../database";
 import { verifySocialIdentity } from "../services/social-auth";
-import { verifyCaptcha } from "../services/captcha";
 import {
   createTokenPair,
   refreshAccessToken,
@@ -74,12 +73,6 @@ export function registerAuthRoutes(app: Express) {
   app.post("/api/auth/signup", async (req, res) => {
     const input = parseBody(signupSchema, req.body, res);
     if (!input) return;
-
-    // CAPTCHA verification
-    const captchaResult = await verifyCaptcha((input as any).captchaToken, req.ip);
-    if (!captchaResult.success) {
-      return res.status(403).json({ error: t("auth.captcha_failed") });
-    }
 
     try {
       const existing = await db.prepare("SELECT id FROM users WHERE email = ?").get(input.email);
@@ -217,12 +210,6 @@ export function registerAuthRoutes(app: Express) {
   app.post("/api/auth/login", async (req, res) => {
     const input = parseBody(loginSchema, req.body, res);
     if (!input) return;
-
-    // CAPTCHA verification
-    const captchaResult = await verifyCaptcha((input as any).captchaToken, req.ip);
-    if (!captchaResult.success) {
-      return res.status(403).json({ error: t("auth.captcha_failed") });
-    }
 
     try {
       const user = await db.prepare("SELECT * FROM users WHERE email = ?").get(input.email);

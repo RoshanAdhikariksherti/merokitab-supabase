@@ -11,9 +11,11 @@ import path from "path";
 import fs from "fs";
 import { v4 as uuidv4 } from "uuid";
 import { PDFDocument } from "pdf-lib";
-import { uploadBuffer } from "../services/blob-storage";
+import { isBlobStorageConfigured, uploadBuffer } from "../services/blob-storage";
 import logger from "../utils/logger";
 import admin from "firebase-admin";
+
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
 
 // Re-export payment service functions so route modules can import from helpers
 export {
@@ -50,26 +52,94 @@ export const EXTERNAL_API_TIMEOUT_MS = 15_000;
 
 // ─── Firebase Admin SDK Initialization ─────────────────────────────────────────
 let firebaseAdminInitialized = false;
+let firebaseConfigSource: "none" | "env_json" | "env_base64" | "file" | "invalid" = "none";
+
+function resolveFirebaseServiceAccount() {
+  const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (rawJson) {
+    try {
+      firebaseConfigSource = "env_json";
+      return JSON.parse(rawJson);
+    } catch (error) {
+      firebaseConfigSource = "invalid";
+      logger.error("Invalid FIREBASE_SERVICE_ACCOUNT_JSON", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  }
+
+  const rawBase64 = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64?.trim();
+  if (rawBase64) {
+    try {
+      firebaseConfigSource = "env_base64";
+      const decoded = Buffer.from(rawBase64, "base64").toString("utf8");
+      return JSON.parse(decoded);
+    } catch (error) {
+      firebaseConfigSource = "invalid";
+      logger.error("Invalid FIREBASE_SERVICE_ACCOUNT_BASE64", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  }
+
+  const credentialsPath = path.resolve(process.cwd(), "credentials.json");
+  if (!IS_PRODUCTION && fs.existsSync(credentialsPath)) {
+    try {
+      firebaseConfigSource = "file";
+      return JSON.parse(fs.readFileSync(credentialsPath, "utf-8"));
+    } catch (error) {
+      firebaseConfigSource = "invalid";
+      logger.error("Invalid credentials.json for Firebase Admin SDK", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  }
+
+  firebaseConfigSource = "none";
+  return null;
+}
+
+export function getFirebasePushHealthStatus() {
+  if (!firebaseAdminInitialized && firebaseConfigSource === "none") {
+    resolveFirebaseServiceAccount();
+  }
+  const configured = firebaseConfigSource !== "none" && firebaseConfigSource !== "invalid";
+  return {
+    configured,
+    initialized: firebaseAdminInitialized && admin.apps.length > 0,
+    source: firebaseConfigSource,
+  };
+}
 
 function getFirebaseAdmin() {
   if (firebaseAdminInitialized) return admin;
-  
-  const credentialsPath = path.resolve(process.cwd(), "credentials.json");
-  if (fs.existsSync(credentialsPath)) {
-    try {
-      const serviceAccount = JSON.parse(fs.readFileSync(credentialsPath, "utf-8"));
+
+  const serviceAccount = resolveFirebaseServiceAccount();
+  if (!serviceAccount) {
+    logger.warn("Firebase credentials not configured; push notifications are disabled", {
+      source: firebaseConfigSource,
+    });
+    return admin;
+  }
+
+  try {
+    if (!admin.apps.length) {
       admin.initializeApp({
         credential: admin.credential.cert(serviceAccount),
       });
-      firebaseAdminInitialized = true;
-      logger.info("Firebase Admin SDK initialized with credentials.json");
-    } catch (error) {
-      logger.error("Failed to initialize Firebase Admin SDK", { error });
     }
-  } else {
-    logger.warn("credentials.json not found, Firebase push notifications will not work");
+    firebaseAdminInitialized = true;
+    logger.info("Firebase Admin SDK initialized", { source: firebaseConfigSource });
+  } catch (error) {
+    logger.error("Failed to initialize Firebase Admin SDK", {
+      source: firebaseConfigSource,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
-  
+
   return admin;
 }
 
@@ -302,6 +372,9 @@ export async function uploadToBlob(buffer: Buffer, subdir: string, filename: str
     buffer: chosen.buffer,
     contentType: chosen.contentType,
   });
+  if (!cloudUrl && process.env.NODE_ENV === "production" && !isBlobStorageConfigured()) {
+    throw new Error("Azure Blob Storage is required in production. Configure AZURE_STORAGE_CONNECTION_STRING or account credentials.");
+  }
   if (!cloudUrl) {
     const outputPath = path.join(UPLOAD_DIR, subdir, finalFilename);
     await fs.promises.writeFile(outputPath, chosen.buffer);
@@ -325,6 +398,9 @@ export async function uploadFile(options: { buffer: Buffer; subdir: string; file
     buffer: options.buffer,
     contentType: options.contentType,
   });
+  if (!cloudUrl && process.env.NODE_ENV === "production" && !isBlobStorageConfigured()) {
+    throw new Error("Azure Blob Storage is required in production. Configure AZURE_STORAGE_CONNECTION_STRING or account credentials.");
+  }
   if (cloudUrl) return cloudUrl;
   const outputPath = path.join(UPLOAD_DIR, options.subdir, options.filename);
   await fs.promises.writeFile(outputPath, options.buffer);
@@ -339,6 +415,9 @@ export async function saveUploadBuffer(options: { buffer: Buffer; subdir: string
     buffer: options.buffer,
     contentType: options.contentType,
   });
+  if (!cloudUrl && process.env.NODE_ENV === "production" && !isBlobStorageConfigured()) {
+    throw new Error("Azure Blob Storage is required in production. Configure AZURE_STORAGE_CONNECTION_STRING or account credentials.");
+  }
   if (cloudUrl) return cloudUrl;
   const outputPath = path.join(UPLOAD_DIR, options.subdir, options.filename);
   await fs.promises.writeFile(outputPath, options.buffer);

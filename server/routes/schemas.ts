@@ -14,14 +14,12 @@ export const signupSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: emailSchema,
   password: passwordSchema,
-  captchaToken: z.string().trim().min(1).optional(),
 });
 
 export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1),
   twoFactorCode: z.string().trim().length(6).optional(),
-  captchaToken: z.string().trim().min(1).optional(),
 });
 
 export const socialLoginSchema = z.object({

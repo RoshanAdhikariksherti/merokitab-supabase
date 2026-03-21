@@ -6,8 +6,13 @@ expo-env.d.ts
 # @end expo-cli
 
 # Secrets and local credentials
+.env
+.env.*
+!.env.example
 .env.local
 .env.*.local
+.env.development
+.env.production
 *.pem
 *.p12
 *.p8

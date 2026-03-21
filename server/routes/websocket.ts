@@ -8,6 +8,7 @@
  */
 import { createServer } from "http";
 import { Server as SocketIOServer } from "socket.io";
+import { createAdapter } from "@socket.io/redis-adapter";
 import jwt from "jsonwebtoken";
 import { v4 as uuidv4 } from "uuid";
 import type { Express } from "express";
@@ -19,6 +20,60 @@ import logger from "../utils/logger";
 import { redisClient } from "../redis";
 
 const WS_CHAT_RATE_LIMIT_PER_10S = Math.max(1, Number(process.env.WS_CHAT_RATE_LIMIT_PER_10S || 15));
+const ONLINE_USER_SOCKETS_PREFIX = "online_user_sockets:";
+
+function parseSocketCorsOrigins(): Set<string> {
+  const origins = new Set<string>();
+  if (process.env.CORS_ORIGINS) {
+    process.env.CORS_ORIGINS.split(",").forEach((originValue) => {
+      const rawOrigin = originValue.trim();
+      if (!rawOrigin) return;
+      const normalized = /^https?:\/\//i.test(rawOrigin)
+        ? rawOrigin
+        : `https://${rawOrigin}`;
+      origins.add(normalized);
+    });
+  }
+  return origins;
+}
+
+function buildSocketCorsOriginChecker() {
+  const allowedOrigins = parseSocketCorsOrigins();
+  const localhostAllowed = !IS_PRODUCTION || process.env.ALLOW_LOCALHOST_CORS === "true";
+
+  const isPrivateIpv4 = (host: string) =>
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host);
+
+  const isLocalDevOrigin = (origin: string) => {
+    try {
+      const parsed = new URL(origin);
+      const host = parsed.hostname || "";
+      return (
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        (host === "localhost" ||
+          host === "127.0.0.1" ||
+          host === "::1" ||
+          isPrivateIpv4(host))
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  return (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+    if (!origin) {
+      callback(null, true);
+      return;
+    }
+    if (allowedOrigins.has(origin) || (localhostAllowed && isLocalDevOrigin(origin))) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error("Socket origin is not allowed by CORS policy"));
+  };
+}
 
 /**
  * Set up the HTTP server, Socket.IO, and WebSocket event handlers.
@@ -28,9 +83,22 @@ export function setupWebSocket(app: Express) {
   const httpServer = createServer(app);
   const io = new SocketIOServer(httpServer, {
     path: "/socket.io",
-    cors: { origin: true, credentials: true },
+    cors: { origin: buildSocketCorsOriginChecker(), credentials: true },
     transports: ["websocket", "polling"],
   });
+
+  // Use Redis adapter for cross-instance event propagation.
+if (IS_PRODUCTION) {
+      const redisPubClient = redisClient.duplicate();
+      const redisSubClient = redisClient.duplicate();
+      io.adapter(createAdapter(redisPubClient, redisSubClient));
+      redisPubClient.on("error", (err) => {
+        logger.error("Socket.IO Redis adapter pub client error", { error: err.message });
+      });
+      redisSubClient.on("error", (err) => {
+        logger.error("Socket.IO Redis adapter sub client error", { error: err.message });
+      });
+    }
 
   const ioUserSockets = new Map<string, Set<string>>();
   const ioSocketToUser = new Map<string, string>();
@@ -66,10 +134,7 @@ export function setupWebSocket(app: Express) {
     // Join a user-specific room for scalable broadcasting
     socket.join(userId);
 
-    if (sockets.size === 1) {
-      void redisClient.sadd("online_users", userId);
-      void emitUserPresence(userId, true);
-    }
+    void markUserSocketOnline(userId, socket.id);
 
     socket.on("disconnect", () => {
       const mappedUserId = ioSocketToUser.get(socket.id);
@@ -80,11 +145,9 @@ export function setupWebSocket(app: Express) {
           if (!userSockets.size) {
             ioUserSockets.delete(mappedUserId);
             wsMessageRate.delete(mappedUserId);
-            void redisClient.srem("online_users", mappedUserId);
-            void db.prepare("UPDATE users SET last_seen_at = NOW(), updated_at = NOW() WHERE id = ?").run(mappedUserId);
-            void emitUserPresence(mappedUserId, false);
           }
         }
+        void markUserSocketOffline(mappedUserId, socket.id);
         ioSocketToUser.delete(socket.id);
       }
     });
@@ -124,6 +187,42 @@ export function setupWebSocket(app: Express) {
         userId,
         isOnline: Boolean(isOnline),
         lastSeenAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  async function markUserSocketOnline(userId: string, socketId: string) {
+    try {
+      const socketsKey = `${ONLINE_USER_SOCKETS_PREFIX}${userId}`;
+      await redisClient.sadd(socketsKey, socketId);
+      const socketCount = await redisClient.scard(socketsKey);
+      if (socketCount === 1) {
+        await redisClient.sadd("online_users", userId);
+        await emitUserPresence(userId, true);
+      }
+    } catch (error) {
+      logger.warn("Failed to mark user online in Redis", {
+        userId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  async function markUserSocketOffline(userId: string, socketId: string) {
+    try {
+      const socketsKey = `${ONLINE_USER_SOCKETS_PREFIX}${userId}`;
+      await redisClient.srem(socketsKey, socketId);
+      const socketCount = await redisClient.scard(socketsKey);
+      if (socketCount <= 0) {
+        await redisClient.del(socketsKey);
+        await redisClient.srem("online_users", userId);
+        await db.prepare("UPDATE users SET last_seen_at = NOW(), updated_at = NOW() WHERE id = ?").run(userId);
+        await emitUserPresence(userId, false);
+      }
+    } catch (error) {
+      logger.warn("Failed to mark user offline in Redis", {
+        userId,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   }

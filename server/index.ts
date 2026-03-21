@@ -11,7 +11,9 @@ import { createLogger, format, transports } from "winston";
 import * as fs from "fs";
 import * as path from "path";
 import { registerRoutes } from "./routes";
+import { getFirebasePushHealthStatus } from "./routes/helpers";
 import { redisClient } from "./redis";
+import { isBlobStorageConfigured } from "./services/blob-storage";
 
 const app = express();
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
@@ -73,9 +75,11 @@ function setupSecurityMiddleware(appInstance: express.Application) {
   }) =>
     rateLimit({
       ...options,
-      store: new RedisStore({
-        sendCommand: (...args: string[]) => redisClient.call(...args),
-      }),
+      ...(IS_PRODUCTION ? {
+        store: new RedisStore({
+          sendCommand: (...args: string[]) => redisClient.call(...args),
+        })
+      } : {}),
       standardHeaders: true,
       legacyHeaders: false,
       handler: (_req, res) => {
@@ -486,7 +490,37 @@ function setupErrorHandler(appInstance: express.Application) {
 
   // Quick liveness probe — responds before any heavy middleware
   app.get("/healthz", (_req, res) => res.status(200).json({ status: "ok" }));
-  app.get("/readyz", (_req, res) => res.status(200).json({ status: "ok" }));
+  app.get("/readyz", async (_req, res) => {
+    const pushHealth = getFirebasePushHealthStatus();
+    const redisReady = redisClient.status === "ready" || redisClient.status === "connect";
+    const pushRequired = process.env.REQUIRE_FIREBASE_PUSH === "true";
+    const azureRequired = process.env.REQUIRE_AZURE_BLOB === "true";
+    if (pushRequired && !pushHealth.initialized) {
+      return res.status(503).json({
+        status: "degraded",
+        reason: "firebase_push_not_ready",
+        pushHealth,
+      });
+    }
+    if (azureRequired && !isBlobStorageConfigured()) {
+      return res.status(503).json({
+        status: "degraded",
+        reason: "azure_blob_not_configured",
+      });
+    }
+    if (!redisReady) {
+      return res.status(503).json({
+        status: "degraded",
+        reason: "redis_not_ready",
+        redisStatus: redisClient.status,
+      });
+    }
+    return res.status(200).json({
+      status: "ok",
+      redisStatus: redisClient.status,
+      pushHealth,
+    });
+  });
 
   configureExpoAndLanding(app);
 

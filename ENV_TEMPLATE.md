@@ -86,6 +86,40 @@ merokitab/
 └── .gitignore           # Ensure .env* are ignored
 ```
 
+## Render Production Secret Strategy (Required)
+
+Do not store secrets in `render.yaml` plaintext. Use `sync: false` variables and set values in Render Dashboard.
+
+Required production secrets:
+
+```bash
+JWT_SECRET=<strong-random-secret>
+REDIS_URL=<managed-by-render-service-link>
+AZURE_STORAGE_CONNECTION_STRING=<azure-connection-string>
+FIREBASE_SERVICE_ACCOUNT_BASE64=<base64-encoded-service-account-json>
+GOOGLE_WEB_CLIENT_SECRET=<google-web-client-secret>
+SMTP_USER=<smtp-username>
+SMTP_PASS=<smtp-password>
+SMTP_FROM=<from-address>
+PAYMENT_RECONCILE_TOKEN=<strong-random-token>
+ESEWA_SECRET_KEY=<esewa-secret>
+KHALTI_SECRET_KEY=<khalti-secret>
+KHALTI_WEBHOOK_SECRET=<khalti-webhook-secret>
+```
+
+Recommended production flags:
+
+```bash
+REQUIRE_FIREBASE_PUSH=true
+REQUIRE_AZURE_BLOB=true
+```
+
+Readiness behavior:
+
+- `/readyz` returns `503` if Redis is unavailable
+- `/readyz` returns `503` if `REQUIRE_FIREBASE_PUSH=true` and Firebase is not initialized
+- `/readyz` returns `503` if `REQUIRE_AZURE_BLOB=true` and Azure storage is not configured
+
 ### .gitignore should include:
 
 ```
