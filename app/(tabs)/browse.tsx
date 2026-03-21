@@ -1,12 +1,10 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, TextInput, Pressable, FlatList, Platform, useWindowDimensions, ActivityIndicator,
+  View, Text, StyleSheet, ScrollView, TextInput, Pressable, FlatList, Platform, useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams } from "expo-router";
-import * as Haptics from "expo-haptics";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useBooksState, useSessionState } from "@/context/AppContext";
 import { BookCard } from "@/components/BookCard";
 import { AdBanner } from "@/components/AdBanner";
@@ -69,7 +67,7 @@ export default function BrowseScreen() {
   useEffect(() => {
     // Mark browse badge as seen when user opens browse
     if (markBrowseSeen) markBrowseSeen();
-  }, []);
+  }, [markBrowseSeen]);
 
   useEffect(() => {
     if (params.q) setSearch(params.q);
@@ -155,7 +153,7 @@ export default function BrowseScreen() {
     }
     
     return result;
-  }, [availableBooks, deferredSearch, selectedCategory, selectedCondition, isSoftcopy, sortBy, profile.id, profile.userId, profile.phone]);
+  }, [availableBooks, deferredSearch, selectedCategory, selectedCondition, isSoftcopy, sortBy, isOwnListingBook]);
 
   const clearAllFilters = useCallback(() => {
     setSearch("");

@@ -3,7 +3,6 @@ import {
   View, Text, StyleSheet, FlatList, Pressable, Dimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSessionState } from "@/context/AppContext";
@@ -12,7 +11,7 @@ const { width, height } = Dimensions.get("window");
 
 export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
-  const { setHasSeenOnboarding, isLoggedIn, colors } = useSessionState();
+  const { setHasSeenOnboarding, colors } = useSessionState();
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
 

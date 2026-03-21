@@ -181,7 +181,7 @@ export default function EditProfileScreen() {
 
   useEffect(() => {
     detectCurrentLocation(false);
-  }, []);
+  }, [detectCurrentLocation]);
 
   function toggleInterest(item: string) {
     setInterests(prev => prev.includes(item) ? prev.filter(i => i !== item) : [...prev, item]);

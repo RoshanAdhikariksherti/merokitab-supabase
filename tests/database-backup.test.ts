@@ -5,7 +5,7 @@ test("createDatabaseBackup returns managed postgres metadata", async () => {
   process.env.DATABASE_URL = "postgres://mock:mock@localhost/mock";
   const { createDatabaseBackup } = await import("../server/database.ts");
   
-  const backup = createDatabaseBackup({
+  const backup = await createDatabaseBackup({
     directory: "tmp-managed",
     prefix: "test",
   });
@@ -22,7 +22,7 @@ test("pruneOldBackups reports managed postgres no-op", async () => {
   process.env.DATABASE_URL = "postgres://mock:mock@localhost/mock";
   const { pruneOldBackups } = await import("../server/database.ts");
 
-  const result = pruneOldBackups({
+  const result = await pruneOldBackups({
     directory: "tmp-managed",
     retentionDays: 1,
   });

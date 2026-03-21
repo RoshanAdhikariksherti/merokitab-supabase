@@ -8,11 +8,10 @@ import React, {
 } from "react";
 import {
   View, Text, StyleSheet, Modal, Pressable, Animated, Easing,
-  Dimensions, Platform, ScrollView, Image,
+  Dimensions, Platform, ScrollView,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { BlurView } from "expo-blur";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
 
@@ -84,7 +83,7 @@ function Overlay({ opacity, onPress }: { opacity: Animated.Value; onPress?: () =
 }
 
 // ─── Toast ─────────────────────────────────────────────────────────────────────
-function ToastItem({ item, onDone }: { item: ToastItem; onDone: () => void }) {
+function ToastComponent({ item, onDone }: { item: ToastItem; onDone: () => void }) {
   const slideY = useRef(new Animated.Value(-90)).current;
   const opacity = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(0.82)).current;
@@ -687,7 +686,7 @@ export function MUIProvider({ children }: { children: React.ReactNode }) {
       {/* Toasts */}
       <View style={[s.toastContainer, { pointerEvents: "box-none" }]}>
         {toasts.map(item => (
-          <ToastItem key={item.id} item={item} onDone={() => removeToast(item.id)} />
+          <ToastComponent key={item.id} item={item} onDone={() => removeToast(item.id)} />
         ))}
       </View>
 

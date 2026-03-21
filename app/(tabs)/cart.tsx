@@ -24,13 +24,12 @@ function AnimatedCartItem({ book, bookId, quantity, onRemove, onPress, colors, i
   const scale = useRef(new Animated.Value(0.95)).current;
 
   useEffect(() => {
-    const delay = index * 80;
     Animated.parallel([
       Animated.spring(slideX, { toValue: 0, useNativeDriver: NATIVE_DRIVER, tension: 60, friction: 9 } as any),
       Animated.timing(opacity, { toValue: 1, duration: 300, useNativeDriver: NATIVE_DRIVER }),
       Animated.spring(scale, { toValue: 1, useNativeDriver: NATIVE_DRIVER, tension: 60, friction: 9 } as any),
     ]).start();
-  }, []);
+  }, [index, opacity, scale, slideX]);
 
   const isFreeSoftcopy = isFreeSoftcopyPrice(book.price, book.isSoftcopy);
   const displayPrice = formatBookPriceLabel(book.price, book.isSoftcopy);
@@ -98,7 +97,7 @@ export default function CartScreen() {
       Animated.spring(headerY, { toValue: 0, useNativeDriver: NATIVE_DRIVER, tension: 60, friction: 9 }),
       Animated.timing(headerOp, { toValue: 1, duration: 300, useNativeDriver: NATIVE_DRIVER }),
     ]).start();
-  }, []);
+  }, [headerOp, headerY, setHasSeenCart]);
 
   const booksById = useMemo(() => {
     const map = new Map<string, any>();

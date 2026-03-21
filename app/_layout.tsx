@@ -21,6 +21,7 @@ import {
 let KeyboardProviderWrapper: React.ComponentType<{ children: React.ReactNode }>;
 if (Platform.OS !== "web") {
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require("react-native-keyboard-controller");
     KeyboardProviderWrapper = mod.KeyboardProvider;
   } catch {

@@ -186,7 +186,7 @@ export default function SellScreen() {
     return () => {
       abortControllerRef.current?.abort();
     };
-  }, []);
+  }, [detectExactLocation]);
 
   const isSoftcopyActive = isSoftcopy || selectedCategories.includes("Softcopy");
   const selectedCategoryText = selectedCategories.length
@@ -617,7 +617,6 @@ export default function SellScreen() {
       showSuccess("Book Listed! 🎉", "Your book is now live and visible to buyers near you.", resetForm);
     } catch (error: any) {
       if (error.name === "AbortError") {
-        console.log("Listing submission aborted by user.");
         return;
       }
       const message = error instanceof Error ? error.message : "Something went wrong while listing your book...";

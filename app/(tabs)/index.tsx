@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image, FlatList,
 } from "react-native";
@@ -14,7 +14,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BookCard } from "@/components/BookCard";
 import { AdBanner } from "@/components/AdBanner";
-import type { BookCategory, Book } from "@/context/AppContext";
+import type { BookCategory } from "@/context/AppContext";
 
 const CATEGORIES: { label: BookCategory; icon: string }[] = [
   { label: "Fiction", icon: "book" },

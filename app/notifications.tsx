@@ -33,7 +33,7 @@ export default function NotificationsScreen() {
       setNotifications(prev => prev.map(n => ({ ...n, read: true })));
     }, 1500);
     return () => clearTimeout(timer);
-  }, []);
+  }, [setNotifications]);
 
   function markAllRead() {
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));

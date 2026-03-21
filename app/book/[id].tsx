@@ -74,7 +74,7 @@ export default function BookDetailScreen() {
       void openEditListing();
       setAutoEditHandled(true);
     }
-  }, [edit, preIsOwnListing, autoEditHandled, book?.id]);
+  }, [edit, preIsOwnListing, autoEditHandled, book, openEditListing]);
 
   useEffect(() => {
     let active = true;
@@ -89,7 +89,7 @@ export default function BookDetailScreen() {
     return () => {
       active = false;
     };
-  }, [book?.id, book?.isSoftcopy, book?.price]);
+  }, [book, book?.id, book?.isSoftcopy, book?.price]);
 
   if (!book) {
     return (

@@ -5,7 +5,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useBooksState, useCartState, useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
@@ -30,7 +29,7 @@ export default function CheckoutScreen() {
   const { books } = useBooksState();
   const { cart, cartTotal, placeOrder } = useCartState();
   const { profile, colors } = useSessionState();
-  const { showAlert, showPaymentModal, showToast } = useMUI();
+  const { showAlert, showToast } = useMUI();
   const booksById = useMemo(() => {
     const map = new Map<string, any>();
     for (const book of books) map.set(book.id, book);
@@ -111,50 +110,6 @@ export default function CheckoutScreen() {
     await reconcilePaymentsApi();
     status = await fetchOrderStatus(orderId);
     return status;
-  }
-
-  async function runPaymentFlow() {
-    const method = selectedMethod;
-    if (!method) {
-      setStep("review");
-      return;
-    }
-
-    try {
-      setStep("processing");
-      setProcessing(true);
-      if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-
-      const order = await placeOrder(method);
-      let finalStatus: OrderStatus = order.status;
-
-      if (order.status === "pending") {
-        finalStatus = await runGatewayPayment(method, order.id);
-      }
-
-      setOrderId(order.id);
-      setOrderStatus(finalStatus);
-      setStep("success");
-
-      if (Platform.OS !== "web") {
-        await Haptics.notificationAsync(
-          finalStatus === "pending"
-            ? Haptics.NotificationFeedbackType.Warning
-            : Haptics.NotificationFeedbackType.Success,
-        );
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Unable to complete payment";
-      showAlert({
-        title: "Payment Issue",
-        message,
-        type: "error",
-        confirmText: "Try Again",
-      });
-      setStep("review");
-    } finally {
-      setProcessing(false);
-    }
   }
 
   function handlePayment() {

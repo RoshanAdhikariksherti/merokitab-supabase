@@ -5,10 +5,12 @@ import { getAdMobBannerUnitId } from "@/lib/ad-config";
 
 function getGoogleAdsModule() {
     try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { NativeModules } = require("react-native");
         if (!NativeModules.RNGoogleMobileAdsModule && !NativeModules.RNGoogleMobileAdsRewardedModule) {
             return null;
         }
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
         return require("react-native-google-mobile-ads");
     } catch {
         return null;

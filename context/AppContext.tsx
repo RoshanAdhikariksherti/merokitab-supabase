@@ -850,13 +850,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         scheme: "merokitab",
         path: "oauthredirect",
       });
-      console.log("[OAuth] Using native scheme redirect:", uri);
       return uri;
     }
 
     // For web, use the web redirect
     const uri = AuthSession.makeRedirectUri({ path: "oauthredirect" });
-    console.log("[OAuth] Web redirect URI:", uri);
     return uri;
   }, [isWeb]);
 
