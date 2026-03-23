@@ -145,6 +145,10 @@ function getFirebaseAdmin() {
 
 export const ALLOWED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
 export const ALLOWED_BOOK_MIME_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"]);
+export const ALLOWED_AD_MIME_TYPES = new Set([
+  "image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif",
+  "video/mp4", "video/webm", "video/quicktime"
+]);
 
 export const BOOK_CATEGORIES = [
   "Fiction", "Science", "Education", "Technology", "Literature",
@@ -875,6 +879,16 @@ export const bookUpload = multer({
     const mime = file.mimetype.toLowerCase();
     if (ALLOWED_BOOK_MIME_TYPES.has(mime)) cb(null, true);
     else cb(new Error("Only image and PDF files allowed"));
+  },
+});
+
+export const adUpload = multer({
+  storage,
+  limits: { fileSize: 25 * 1024 * 1024, files: 1 }, // 25MB for videos/gifs
+  fileFilter: (_req, file, cb) => {
+    const mime = file.mimetype.toLowerCase();
+    if (ALLOWED_AD_MIME_TYPES.has(mime)) cb(null, true);
+    else cb(new Error("Invalid ad media format. Supported: JPG, PNG, WEBP, GIF, MP4, WEBM, MOV"));
   },
 });
 

@@ -111,7 +111,7 @@ const messages = {
   "chat.rate_limited": "Too many chat messages. Please slow down.",
 
   // ─── Reviews ───────────────────────────────────────────────────────
-  "reviews.rating_invalid": "Rating must be exactly 5 stars",
+  "reviews.rating_invalid": "Rating must be between 1 and 5 stars",
   "reviews.self_review": "You cannot review yourself.",
   "reviews.updated": "Review updated!",
   "reviews.posted": "Review posted!",

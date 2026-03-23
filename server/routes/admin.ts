@@ -11,11 +11,39 @@
  */
 import type { Express } from "express";
 import { db } from "../database";
+import { v4 as uuidv4 } from "uuid";
 import { adminMiddleware } from "./middleware";
-import { anonymizeUserData } from "./helpers";
+import { anonymizeUserData, parseBody, adUpload, saveUploadBuffer } from "./helpers";
+import { createCategorySchema } from "./schemas";
 import t from "../i18n";
 
 export function registerAdminRoutes(app: Express) {
+    /** @route POST /api/admin/ads/upload — Upload ad media to Azure (admin only) */
+    app.post("/api/admin/ads/upload", adminMiddleware, adUpload.single("media"), async (req, res) => {
+        try {
+            if (!req.file) return res.status(400).json({ error: "No file uploaded" });
+            
+            const filename = `ad-${uuidv4()}-${Date.now()}.${req.file.originalname.split('.').pop()}`;
+            const subdir = "ads";
+            
+            const url = await saveUploadBuffer({
+                buffer: req.file.buffer,
+                subdir,
+                filename,
+                contentType: req.file.mimetype
+            });
+            
+            res.json({ 
+                url, 
+                filename,
+                size: req.file.size,
+                mimetype: req.file.mimetype 
+            });
+        } catch (e: any) {
+            res.status(500).json({ error: e.message });
+        }
+    });
+
   /** @route GET /api/admin/users — List all users (admin only) */
   app.get("/api/admin/users", adminMiddleware, async (_req, res) => {
     try {
@@ -111,6 +139,41 @@ export function registerAdminRoutes(app: Express) {
         ORDER BY r.created_at DESC
       `).all();
       res.json({ reports });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  /** @route GET /api/admin/categories — List all categories */
+  app.get("/api/admin/categories", adminMiddleware, async (_req, res) => {
+    try {
+      const categories = await db.prepare("SELECT * FROM categories ORDER BY name ASC").all();
+      res.json({ categories });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  /** @route POST /api/admin/categories — Create a new category */
+  app.post("/api/admin/categories", adminMiddleware, async (req, res) => {
+    const input = parseBody(createCategorySchema, req.body, res);
+    if (!input) return;
+    try {
+      const id = uuidv4();
+      await db.prepare("INSERT INTO categories (id, name, description, icon, status) VALUES (?, ?, ?, ?, ?)").run(
+        id, input.name, input.description || "", input.icon || "", input.status || "active"
+      );
+      res.status(201).json({ id, message: "Category created successfully" });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  /** @route DELETE /api/admin/categories/:id — Delete a category */
+  app.delete("/api/admin/categories/:id", adminMiddleware, async (req, res) => {
+    try {
+      await db.prepare("DELETE FROM categories WHERE id = ?").run(req.params.id);
+      res.json({ message: "Category deleted successfully" });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }

@@ -29,7 +29,7 @@ export function registerReviewRoutes(app: Express) {
   app.post("/api/reviews", authMiddleware, async (req, res) => {
     const { bookId, rating, comment } = req.body;
     const ratingValue = Number(rating);
-    if (!Number.isFinite(ratingValue) || ratingValue !== 5) {
+    if (!Number.isFinite(ratingValue) || ratingValue < 1 || ratingValue > 5) {
       return res.status(400).json({ error: t("reviews.rating_invalid") });
     }
     const targetSellerId = String(req.body.userId || "");
@@ -52,7 +52,7 @@ export function registerReviewRoutes(app: Express) {
   app.put("/api/reviews/:id", authMiddleware, async (req, res) => {
     const { rating, comment } = req.body;
     const ratingValue = Number(rating);
-    if (!Number.isFinite(ratingValue) || ratingValue !== 5) {
+    if (!Number.isFinite(ratingValue) || ratingValue < 1 || ratingValue > 5) {
       return res.status(400).json({ error: t("reviews.rating_invalid") });
     }
     const existing = await db.prepare("SELECT reviewed_user_id FROM reviews WHERE id = ? AND reviewer_id = ?").get(req.params.id, req.userId);

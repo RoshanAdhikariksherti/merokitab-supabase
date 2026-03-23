@@ -148,3 +148,10 @@ export const toggleTwoFactorSchema = z.object({
 export const refreshTokenSchema = z.object({
   refreshToken: z.string().trim().min(1),
 });
+
+export const createCategorySchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  description: z.string().trim().max(500).optional(),
+  icon: z.string().trim().max(100).optional(),
+  status: z.enum(["active", "inactive"]).optional(),
+});
