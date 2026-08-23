@@ -10,6 +10,8 @@ import * as Sentry from "@sentry/node";
 import { createLogger, format, transports } from "winston";
 import * as fs from "fs";
 import * as path from "path";
+import swaggerUi from "swagger-ui-express";
+import swaggerJsdoc from "swagger-jsdoc";
 import { registerRoutes } from "./routes";
 import { getFirebasePushHealthStatus } from "./routes/helpers";
 import { redisClient } from "./redis";
@@ -89,25 +91,25 @@ function setupSecurityMiddleware(appInstance: express.Application) {
 
   const signupLimiter = buildLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 5,
+    max: 3,
     message: "Too many signup attempts, please try again later",
   });
 
   const loginLimiter = buildLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 10,
+    max: 5,
     message: "Too many login attempts, please try again later",
   });
 
   const forgotPasswordLimiter = buildLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 5,
+    max: 3,
     message: "Too many reset attempts, please try again later",
   });
 
   const paymentLimiter = buildLimiter({
-    windowMs: 5 * 60 * 1000,
-    max: 30,
+    windowMs: 15 * 60 * 1000,
+    max: 10,
     message: "Too many payment requests, please wait and retry",
   });
 
@@ -158,6 +160,7 @@ function setupSecurityMiddleware(appInstance: express.Application) {
   appInstance.post("/api/auth/resend-verification", forgotPasswordLimiter);
 
   appInstance.use("/api/payments", paymentLimiter);
+  appInstance.use("/api/wallet", paymentLimiter);
   appInstance.use("/api/chats", chatLimiter);
   appInstance.post("/api/books", bookCreateLimiter);
   appInstance.post("/api/books/detect", uploadLimiter);
@@ -287,6 +290,38 @@ function setupCors(appInstance: express.Application) {
 
     return next();
   });
+}
+
+function setupSwagger(appInstance: express.Application) {
+  const swaggerOptions = {
+    swaggerDefinition: {
+      openapi: '3.0.0',
+      info: {
+        title: 'Mero Kitab API',
+        version: '1.0.0',
+        description: 'API Documentation for Mero Kitab Platform',
+      },
+      servers: [
+        {
+          url: '/api',
+          description: 'API Base URL',
+        },
+      ],
+      components: {
+        securitySchemes: {
+          bearerAuth: {
+            type: 'http',
+            scheme: 'bearer',
+            bearerFormat: 'JWT',
+          }
+        }
+      }
+    },
+    apis: ['./server/routes/*.ts'], // Process decorators within routes
+  };
+
+  const swaggerDocs = swaggerJsdoc(swaggerOptions);
+  appInstance.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocs));
 }
 
 function setupBodyParsing(appInstance: express.Application) {

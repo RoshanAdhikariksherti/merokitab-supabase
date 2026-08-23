@@ -15,7 +15,7 @@ import { resolveUserId } from "./helpers";
 import t from "../i18n";
 
 /** Recalculate a seller's aggregate rating and review count */
-async function refreshSellerReviewStats(userId: string) {
+export async function refreshSellerReviewStats(userId: string) {
   const avg = await db.prepare("SELECT AVG(rating) as avg_rating, COUNT(*) as count FROM reviews WHERE reviewed_user_id = ?").get(userId);
   await db.prepare("UPDATE users SET rating = ?, review_count = ? WHERE id = ?").run(
     avg?.count ? Math.round((avg.avg_rating || 0) * 10) / 10 : 0,

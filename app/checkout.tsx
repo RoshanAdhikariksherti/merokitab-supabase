@@ -10,11 +10,14 @@ import { useBooksState, useCartState, useSessionState } from "@/context/AppConte
 import { useMUI } from "@/components/MaterialUI";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
+import * as FileSystem from "expo-file-system";
+import * as Sharing from "expo-sharing";
 import {
   initiateEsewaPaymentApi,
   initiateKhaltiPaymentApi,
   reconcilePaymentsApi,
   verifyPaymentApi,
+  validateCouponApi, // Added line
 } from "@/lib/mobile-api";
 import { getApiUrl } from "@/lib/query-client";
 import { isFreeSoftcopyPrice } from "@/lib/book-price";
@@ -27,7 +30,7 @@ WebBrowser.maybeCompleteAuthSession();
 export default function CheckoutScreen() {
   const insets = useSafeAreaInsets();
   const { books } = useBooksState();
-  const { cart, cartTotal, placeOrder } = useCartState();
+  const { cart, cartTotal } = useCartState();
   const { profile, colors } = useSessionState();
   const { showAlert, showToast } = useMUI();
   const booksById = useMemo(() => {
@@ -51,9 +54,9 @@ export default function CheckoutScreen() {
   const hasSoftcopy = softcopyItems.length > 0;
   const [selectedMethod, setSelectedMethod] = useState<PayMethod>(null);
   const [processing, setProcessing] = useState(false);
-  const [step, setStep] = useState<"review" | "payment" | "processing" | "success">("review");
-  const [orderId, setOrderId] = useState("");
-  const [orderStatus, setOrderStatus] = useState<"pending" | "confirmed" | "delivered">("pending");
+  const [step] = useState<"review" | "payment" | "processing" | "success">("review");
+  const [orderId] = useState("");
+  const [orderStatus] = useState<"pending" | "confirmed" | "delivered">("pending");
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const bottomInset = Platform.OS === "web" ? 34 : insets.bottom;
 
@@ -73,43 +76,6 @@ export default function CheckoutScreen() {
     if (paymentStatus !== "completed") return "pending";
     if (deliveryStatus === "delivered") return "delivered";
     return "confirmed";
-  }
-
-  async function runGatewayPayment(method: "esewa" | "khalti", orderId: string): Promise<OrderStatus> {
-    const callbackBase = Linking.createURL("payment-callback");
-
-    if (method === "esewa") {
-      const successUrl = `${callbackBase}?provider=esewa&orderId=${encodeURIComponent(orderId)}&status=success`;
-      const failureUrl = `${callbackBase}?provider=esewa&orderId=${encodeURIComponent(orderId)}&status=failure`;
-      const initiated = await initiateEsewaPaymentApi(orderId, successUrl, failureUrl);
-
-      await WebBrowser.openAuthSessionAsync(initiated.checkoutUrl || initiated.paymentUrl, callbackBase);
-      await verifyPaymentApi({ orderId, transactionUuid: orderId });
-    } else {
-      const returnUrl = `${callbackBase}?provider=khalti&orderId=${encodeURIComponent(orderId)}`;
-      const websiteUrl = getApiUrl();
-      const initiated = await initiateKhaltiPaymentApi(orderId, returnUrl, websiteUrl);
-      const authResult = await WebBrowser.openAuthSessionAsync(initiated.paymentUrl, callbackBase);
-
-      let pidx = initiated.pidx;
-      if (authResult.type === "success") {
-        try {
-          const parsed = new URL(authResult.url);
-          pidx = parsed.searchParams.get("pidx") || pidx;
-        } catch {
-          // Keep initiated pidx if callback parsing fails.
-        }
-      }
-
-      await verifyPaymentApi({ orderId, pidx });
-    }
-
-    let status = await fetchOrderStatus(orderId);
-    if (status !== "pending") return status;
-
-    await reconcilePaymentsApi();
-    status = await fetchOrderStatus(orderId);
-    return status;
   }
 
   function handlePayment() {
@@ -196,8 +162,35 @@ export default function CheckoutScreen() {
             {(softcopyItems as any[]).map((book: any, idx: number) => (
               <Pressable
                 key={`softcopy-${book.id || "item"}-${idx}`}
-                style={[styles.downloadBtn, { backgroundColor: "#7C3AED" }]}
-                onPress={() => showToast(`Downloading "${book.title}" PDF to your device.`, "info", 2600, "Download Started")}
+                style={[styles.downloadBtn, { backgroundColor: "#7C3AED", opacity: processing ? 0.7 : 1 }]}
+                disabled={processing}
+                onPress={async () => {
+                  try {
+                    showToast(`Downloading "${book.title}"...`, "info");
+                    setProcessing(true);
+                    let pdfUrl = book.pdfUri || book.pdf_url;
+                    if (!pdfUrl) {
+                      showToast("No digital file available for this book.", "error");
+                      return;
+                    }
+                    if (pdfUrl.startsWith('/api/')) {
+                       pdfUrl = getApiUrl() + pdfUrl;
+                    }
+                    const downloadRes = await FileSystem.downloadAsync(
+                      pdfUrl,
+                      (FileSystem as any).documentDirectory + `book_${book.id}.pdf`
+                    );
+                    if (await Sharing.isAvailableAsync()) {
+                      await Sharing.shareAsync(downloadRes.uri);
+                    } else {
+                      showToast(`Saved to ${downloadRes.uri}`, "success");
+                    }
+                  } catch {
+                    showToast("Failed to download PDF", "error");
+                  } finally {
+                    setProcessing(false);
+                  }
+                }}
               >
                 <Ionicons name="document-attach" size={16} color="#fff" />
                 <Text style={styles.downloadBtnText}>Download: {book.title}</Text>

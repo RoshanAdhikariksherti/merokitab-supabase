@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View, Text, StyleSheet, TextInput, Pressable, Platform,
   KeyboardAvoidingView, ScrollView, ActivityIndicator,
@@ -9,12 +9,14 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
+import { trackButtonClick, trackFunnelStep } from "@/lib/analytics";
 
-function Field({ icon, placeholder, value, onChangeText, secureTextEntry, keyboardType, autoCapitalize, rightIcon, onRightIcon, colors }: any) {
+function Field({ icon, placeholder, value, onChangeText, secureTextEntry, keyboardType, autoCapitalize, rightIcon, onRightIcon, colors, inputTestID }: any) {
   return (
     <View style={[fld.wrap, { backgroundColor: colors.inputBg, borderColor: colors.border }]}>
       <Ionicons name={icon} size={18} color={colors.primary} />
       <TextInput
+        testID={inputTestID}
         style={[fld.input, { color: colors.textPrimary }]}
         placeholder={placeholder} placeholderTextColor={colors.textTertiary}
         value={value} onChangeText={onChangeText}
@@ -38,13 +40,29 @@ export default function LoginScreen() {
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [gLoading, setGLoading] = useState(false);
+  const loginCompletedRef = useRef(false);
+
+  useEffect(() => {
+    void trackFunnelStep("login", "screen_enter", { screenName: "/login" });
+    return () => {
+      if (!loginCompletedRef.current) {
+        void trackFunnelStep("login", "drop_off", { reason: "left_login_screen" });
+      }
+    };
+  }, []);
 
   async function handleLogin() {
-    if (!email.trim() || !password.trim()) { showToast("Please enter email and password.", "warning"); return; }
+    void trackButtonClick("login_submit_tap", { screenName: "/login" });
+    if (!email.trim() || !password.trim()) {
+      void trackFunnelStep("login", "validation_failed_ui", { reason: "missing_credentials" });
+      showToast("Please enter email and password.", "warning");
+      return;
+    }
     setLoading(true);
     try {
       const ok = await login(email.trim(), password);
       if (ok) {
+        loginCompletedRef.current = true;
         router.replace("/(tabs)");
         return;
       }
@@ -63,10 +81,12 @@ export default function LoginScreen() {
   }
 
   async function handleGoogle() {
+    void trackButtonClick("login_google_tap", { screenName: "/login" });
     setGLoading(true);
     try {
       const ok = await googleLogin();
       if (ok) {
+        loginCompletedRef.current = true;
         router.replace("/(tabs)");
         return;
       }
@@ -79,7 +99,7 @@ export default function LoginScreen() {
     }
   }
   return (
-    <View style={[s.container, { backgroundColor: colors.background }]}>
+    <View testID="login-screen" style={[s.container, { backgroundColor: colors.background }]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
 
@@ -98,18 +118,25 @@ export default function LoginScreen() {
 
             <Text style={[s.label, { color: colors.textSecondary }]}>Email</Text>
             <Field icon="mail-outline" placeholder="name@email.com" value={email} onChangeText={setEmail}
-              keyboardType="email-address" autoCapitalize="none" colors={colors} />
+              keyboardType="email-address" autoCapitalize="none" colors={colors} inputTestID="login-email-input" />
 
             <Text style={[s.label, { color: colors.textSecondary }]}>Password</Text>
             <Field icon="lock-closed-outline" placeholder="Min. 6 characters" value={password} onChangeText={setPassword}
               secureTextEntry={!showPw} rightIcon={showPw ? "eye-off-outline" : "eye-outline"}
-              onRightIcon={() => setShowPw(v => !v)} colors={colors} />
+              onRightIcon={() => setShowPw(v => !v)} colors={colors} inputTestID="login-password-input" />
 
-            <Pressable onPress={() => router.push("/reset-password")} style={s.forgotRow}>
+            <Pressable
+              onPress={() => {
+                void trackButtonClick("login_forgot_password", { screenName: "/login" });
+                router.push("/reset-password");
+              }}
+              style={s.forgotRow}
+            >
               <Text style={[s.forgotText, { color: colors.primary }]}>Forgot Password?</Text>
             </Pressable>
 
             <Pressable
+              testID="login-submit-button"
               style={({ pressed }) => [s.btn, { backgroundColor: colors.primary, opacity: loading || pressed ? 0.85 : 1 }]}
               onPress={handleLogin} disabled={loading}
             >
@@ -125,6 +152,7 @@ export default function LoginScreen() {
             {/* Social Login Section */}
             <View style={s.socialRow}>
               <Pressable
+                testID="login-google-button"
                 style={({ pressed }) => [
                   s.socialBtn,
                   {
@@ -145,7 +173,13 @@ export default function LoginScreen() {
 
             <View style={s.signupRow}>
               <Text style={[s.signupLabel, { color: colors.textSecondary }]}>Don&apos;t have an account? </Text>
-              <Pressable onPress={() => router.push("/signup")}>
+              <Pressable
+                testID="login-go-signup-button"
+                onPress={() => {
+                  void trackButtonClick("login_go_signup", { screenName: "/login" });
+                  router.push("/signup");
+                }}
+              >
                 <Text style={[s.signupLink, { color: colors.primary }]}>Create Account</Text>
               </Pressable>
             </View>

@@ -274,7 +274,7 @@ export default function SellScreen() {
       }
 
       const asset = result.assets[0];
-      const maxBytes = 5 * 1024 * 1024;
+      const maxBytes = 50 * 1024 * 1024;
       const optimizedPdf = await optimizePdfForUpload({
         uri: asset.uri,
         name: asset.name || `book-${Date.now()}.pdf`,
@@ -282,7 +282,7 @@ export default function SellScreen() {
       const originalSize = asset.size ?? optimizedPdf.originalSize;
       const fileSize = optimizedPdf.compressedSize || originalSize;
       if (fileSize > maxBytes) {
-        showToast("PDF is over 5MB. Suggestion: compress it or remove extra pages, then upload again.", "warning", 4200, "Warning");
+        showToast("PDF is over 50MB. Suggestion: compress it or remove extra pages, then upload again.", "warning", 4200, "Warning");
         return;
       }
 
@@ -698,7 +698,7 @@ export default function SellScreen() {
                       Original: {(pdfFile.originalSize / 1024 / 1024).toFixed(2)} MB
                     </Text>
                     <Text style={[styles.pdfFileSize, { color: colors.textSecondary }]}>
-                      Compressed: {(pdfFile.compressedSize / 1024 / 1024).toFixed(2)} MB / 5 MB max
+                      Compressed: {(pdfFile.compressedSize / 1024 / 1024).toFixed(2)} MB / 50 MB max
                     </Text>
                     <View style={[styles.pdfChangeTap, { backgroundColor: colors.primary }]}>
                       <Ionicons name="swap-horizontal" size={14} color="#fff" />
@@ -711,7 +711,7 @@ export default function SellScreen() {
                       <Ionicons name="document-attach-outline" size={44} color={colors.error} />
                     </View>
                     <Text style={[styles.placeholderText, { color: colors.primary }]}>Upload PDF File</Text>
-                    <Text style={[styles.placeholderSub, { color: colors.textTertiary }]}>Max size: 5 MB · PDF only</Text>
+                    <Text style={[styles.placeholderSub, { color: colors.textTertiary }]}>Max size: 50 MB · PDF only</Text>
                   </View>
                 )}
               </Pressable>

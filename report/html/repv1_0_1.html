@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mero Kitab - Detailed Feature Audit Report v1.0.1</title>
+    <style>
+        :root {
+            --primary-color: #0f172a;
+            --accent-complete: #10b981;
+            --accent-partial: #f59e0b;
+            --accent-incomplete: #ef4444;
+            --bg-color: #f8fafc;
+            --card-bg: #ffffff;
+            --text-main: #1e293b;
+            --text-muted: #64748b;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            line-height: 1.6;
+            margin: 0;
+            padding: 2rem;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        header {
+            background: var(--primary-color);
+            color: white;
+            padding: 3rem;
+            border-radius: 1rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            text-align: center;
+        }
+
+        header h1 { margin: 0; font-size: 2.5rem; letter-spacing: -0.02em; }
+        header p { opacity: 0.8; margin-top: 0.5rem; font-size: 1.1rem; }
+
+        .status-badge {
+            padding: 0.5rem 1rem;
+            border-radius: 2rem;
+            font-weight: 700;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            display: inline-block;
+        }
+
+        .complete { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+        .partial { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+        .incomplete { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+
+        .section {
+            background: var(--card-bg);
+            padding: 2.5rem;
+            border-radius: 1rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        .section-title {
+            font-size: 1.5rem;
+            font-weight: 800;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            color: var(--primary-color);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 1rem;
+        }
+
+        th, td {
+            text-align: left;
+            padding: 1.25rem 1rem;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        th {
+            background: #f1f5f9;
+            font-weight: 700;
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            text-transform: uppercase;
+        }
+
+        .recommendation-box {
+            background: #eff6ff;
+            border-left: 5px solid #3b82f6;
+            padding: 1.5rem;
+            margin-top: 2rem;
+            border-radius: 0.5rem;
+        }
+
+        .recommendation-box h3 { margin-top: 0; color: #1e40af; }
+
+        footer {
+            text-align: center;
+            margin-top: 3rem;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Mero Kitab - Feature Audit Report</h1>
+            <p>Project Implementation Status & Credential Compliance Audit | v1.0.1</p>
+        </header>
+
+        <!-- Complete Section -->
+        <div class="section">
+            <div class="section-title">
+                <span class="status-badge complete">Complete</span>
+                Production-Ready Features
+            </div>
+            <p>The following features represent the stable core of the platform, with verified logic and full implementation.</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Feature Area</th>
+                        <th>Implementation Highlights</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Database Architecture</strong></td>
+                        <td>37 relational tables in PostgreSQL 16 with active connection pooling and migrations.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Auth & Security</strong></td>
+                        <td>Multi-role JWT rotation, device-aware sessions, and field-level AES-256-GCM encryption.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Google OAuth</strong></td>
+                        <td><span class="status-badge complete">Verified</span> Client IDs and Secret are correctly configured in <code>.env.production</code>.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Email Service (SMTP)</strong></td>
+                        <td><span class="status-badge complete">Verified</span> Production Gmail SMTP credentials are configured and active in <code>.env.production</code>.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Marketplace Core</strong></td>
+                        <td>Listing lifecycle, GIN-indexed search, seller leveling, and automatic category normalization.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Intelligence Layer</strong></td>
+                        <td>4-algorithm hybrid recommendation engine (Behavioral, Collaborative, Geospatial, Trending).</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Verification Engine</strong></td>
+                        <td>Sharp-based edge density and grayscale heuristics for automated book cover validation.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Real-time Engine</strong></td>
+                        <td>Socket.io 4.8 with Redis Pub/Sub adapter for seamless horizontal scalability.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Partial Section -->
+        <div class="section">
+            <div class="section-title">
+                <span class="status-badge partial">Partial</span>
+                Features with Fallbacks/Gaps
+            </div>
+            <p>These features are functional but currently rely on environment-specific fallbacks or simplified logic.</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status & Current Gap</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Advanced Analytics</strong></td>
+                        <td>Uptime and some retention metrics are currently hardcoded or heuristic-based.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Cloud Storage</strong></td>
+                        <td>Integrated with Azure Blob Storage but defaults to local disk if keys are missing.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Push Notifications</strong></td>
+                        <td>Firebase logic is complete but requires production <code>credentials.json</code> setup.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Incomplete Section -->
+        <div class="section">
+            <div class="section-title">
+                <span class="status-badge incomplete">Incomplete</span>
+                Missing Credentials & Setup
+            </div>
+            <p>These components require sensitive production credentials to be added to the <code>.env</code> file.</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Component</th>
+                        <th>Missing Information</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Payment Gateways</strong></td>
+                        <td>Production API keys for eSewa and Khalti are missing.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Monitoring</strong></td>
+                        <td>Sentry DSN is missing, limiting production error tracking.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Ad Monetization</strong></td>
+                        <td>AdMob and AdSense IDs are missing for revenue features.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="recommendation-box">
+            <h3>🛠️ Critical Recommendations</h3>
+            <ul>
+                <li><strong>Credential Lockdown</strong>: Move remaining payment secrets to a vault before production deployment.</li>
+                <li><strong>Metric Persistence</strong>: Replace hardcoded 99.9% uptime with real heartbeat monitoring.</li>
+                <li><strong>Security Hardening</strong>: Disable dev fallbacks in the production build profile.</li>
+                <li><strong>Facebook Cleanup</strong>: Support for Facebook Auth has been deprecated and removed per project requirements.</li>
+            </ul>
+        </div>
+
+        <footer>
+            <p><strong>Mero Kitab Audit Report v1.0.1</strong> | Proprietary & Confidential</p>
+            <p>Generated on March 24, 2026</p>
+        </footer>
+    </div>
+</body>
+</html>

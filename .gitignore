@@ -34,3 +34,30 @@ attached_assets/
 *.err
 tmpclaude-*
 .tmp_*_pid
+
+# IDE
+.idea/
+.vscode/
+
+# Debug & temp files
+gradle-error.txt
+expo-debug*.txt
+expo-config-output.txt
+expo-test*.json
+expo-no-ads.json
+expo-config.json
+
+# Backup files
+*.backup
+
+# Build output
+build/
+dist/
+
+# Misc
+npx
+doc.html
+latest.html
+appinfo.txt
+opencode.json
+eas

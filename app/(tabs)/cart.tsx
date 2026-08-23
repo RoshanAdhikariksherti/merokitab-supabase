@@ -82,7 +82,7 @@ export default function CartScreen() {
   const { cart, cartTotal, cartCount, removeFromCart, setHasSeenCart } = useCartState();
   const { colors, isLoggedIn } = useSessionState();
   const { width } = useWindowDimensions();
-  const { showWarning, showAlert, showToast } = useMUI();
+  const { showAlert, showToast } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const tabBarHeight = 84;
   const bottomInset = Platform.OS === "web" ? 34 : insets.bottom;
@@ -124,6 +124,33 @@ export default function CartScreen() {
   );
   const displayCartTotal = isAllFreeSoftcopyCart ? "Free" : `Rs. ${cartTotal}`;
 
+  // Multi-seller detection: group cart items by seller
+  const sellerInfo = useMemo(() => {
+    const sellerMap = new Map<string, { name: string; count: number; bookIds: string[] }>();
+    for (const { book, bookId } of cartItems) {
+      if (!book) continue;
+      const sellerId = String(book.seller_id || book.sellerId || "").trim();
+      if (!sellerId) continue;
+      const existing = sellerMap.get(sellerId);
+      if (existing) {
+        existing.count++;
+        existing.bookIds.push(bookId);
+      } else {
+        sellerMap.set(sellerId, {
+          name: String(book.seller_name || book.sellerName || "Seller"),
+          count: 1,
+          bookIds: [bookId],
+        });
+      }
+    }
+    return {
+      sellers: Array.from(sellerMap.entries()).map(([id, info]) => ({ id, ...info })),
+      isMultiSeller: sellerMap.size > 1,
+      sellerCount: sellerMap.size,
+    };
+  }, [cartItems]);
+  const { isMultiSeller, sellers: uniqueSellers } = sellerInfo;
+
   async function handleRemove(bookId: string) {
     if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     await removeFromCart(bookId);
@@ -142,7 +169,16 @@ export default function CartScreen() {
       });
       return;
     }
-    showWarning("Warning", "Please verify the book condition and seller details before purchasing. Mero Kitab is not responsible for disputes after delivery.", () => router.push("/checkout"));
+    if (isMultiSeller) {
+      showAlert({
+        title: "Multiple Sellers",
+        message: "Your cart has items from different sellers. Please keep items from only one seller to proceed.",
+        type: "warning",
+        confirmText: "OK",
+      });
+      return;
+    }
+    router.push("/checkout");
   }
 
   const totalSavings = useMemo(
@@ -206,6 +242,27 @@ export default function CartScreen() {
           />
         )})}
 
+        {isMultiSeller && (
+          <View style={styles.multiSellerWarning}>
+            <View style={styles.multiSellerHeader}>
+              <Ionicons name="warning" size={20} color="#DC2626" />
+              <Text style={styles.multiSellerTitle}>Multiple Sellers Detected</Text>
+            </View>
+            <Text style={styles.multiSellerDesc}>
+              You can only checkout items from one seller at a time. Remove items so all remaining items are from the same seller.
+            </Text>
+            <View style={styles.multiSellerList}>
+              {uniqueSellers.map((seller) => (
+                <View key={seller.id} style={styles.multiSellerRow}>
+                  <View style={styles.multiSellerDot} />
+                  <Text style={styles.multiSellerName}>{seller.name}</Text>
+                  <Text style={styles.multiSellerCount}>{seller.count} {seller.count === 1 ? "item" : "items"}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
         <View style={styles.warningBox}>
           <Ionicons name="alert-circle" size={16} color="#D97706" />
           <Text style={styles.warningText}>Verify book details and seller info before purchase.</Text>
@@ -242,10 +299,11 @@ export default function CartScreen() {
 
       <View style={[styles.checkoutBar, { bottom: tabBarHeight, backgroundColor: colors.surface, borderTopColor: colors.border, left: isCompact ? 8 : 10, right: isCompact ? 8 : 10 }]}>
         <Pressable
-          style={({ pressed }) => [styles.checkoutBtn, { backgroundColor: colors.primary, opacity: pressed ? 0.9 : 1 }]}
+          style={({ pressed }) => [styles.checkoutBtn, { backgroundColor: isMultiSeller ? "#9CA3AF" : colors.primary, opacity: pressed ? 0.9 : 1 }]}
           onPress={handleCheckout}
+          disabled={isMultiSeller}
         >
-          <Text style={styles.checkoutBtnText}>Proceed to checkout</Text>
+          <Text style={styles.checkoutBtnText}>{isMultiSeller ? "Remove items to checkout" : "Proceed to checkout"}</Text>
         </Pressable>
       </View>
     </View>
@@ -280,6 +338,15 @@ const styles = StyleSheet.create({
   strikePrice: { fontSize: 11, color: "#9CA3AF", textDecorationLine: "line-through" },
   itemQty: { fontSize: 12, fontFamily: "Poppins_500Medium" },
   removeBtn: { padding: 6, marginLeft: 4 },
+  multiSellerWarning: { backgroundColor: "#FEF2F2", borderWidth: 1.5, borderColor: "#FCA5A5", borderRadius: 16, padding: 16, marginBottom: 14, gap: 10 },
+  multiSellerHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+  multiSellerTitle: { fontSize: 15, fontFamily: "Poppins_700Bold", color: "#DC2626" },
+  multiSellerDesc: { fontSize: 12, fontFamily: "Poppins_400Regular", color: "#7F1D1D", lineHeight: 18 },
+  multiSellerList: { gap: 6, marginTop: 4 },
+  multiSellerRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  multiSellerDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#EF4444" },
+  multiSellerName: { flex: 1, fontSize: 13, fontFamily: "Poppins_600SemiBold", color: "#991B1B" },
+  multiSellerCount: { fontSize: 12, fontFamily: "Poppins_400Regular", color: "#B91C1C" },
   warningBox: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderRadius: 14, marginBottom: 12, backgroundColor: "#FEF3C7", borderWidth: 1, borderColor: "#FCD34D" },
   warningText: { flex: 1, fontSize: 12, fontFamily: "Poppins_500Medium", color: "#92400E", lineHeight: 17 },
   summaryCard: {

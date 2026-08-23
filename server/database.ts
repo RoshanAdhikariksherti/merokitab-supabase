@@ -88,13 +88,22 @@ if (!databaseUrl) {
   throw new Error("DATABASE_URL is required. SQLite runtime has been removed.");
 }
 
-const pool = new Pool({
-  connectionString: databaseUrl,
+const poolOptions = {
   max: Math.max(2, Number(process.env.PG_POOL_MAX || 10)),
   idleTimeoutMillis: Math.max(1_000, Number(process.env.PG_IDLE_TIMEOUT_MS || 30_000)),
   connectionTimeoutMillis: Math.max(1_000, Number(process.env.PG_CONNECT_TIMEOUT_MS || 10_000)),
   ssl: process.env.PG_SSL === "false" ? false : undefined,
+};
+
+const pool = new Pool({
+  connectionString: databaseUrl,
+  ...poolOptions
 });
+
+const databaseReadUrl = process.env.DATABASE_READ_URL?.trim() || "";
+const readPool = (databaseReadUrl && databaseReadUrl !== databaseUrl) 
+  ? new Pool({ connectionString: databaseReadUrl, ...poolOptions }) 
+  : pool;
 
 const txStorage = new AsyncLocalStorage<PgDatabase>();
 
@@ -121,6 +130,7 @@ async function ensureCoreSchema() {
       push_token_updated_at TIMESTAMPTZ,
       language TEXT NOT NULL DEFAULT 'en',
       theme TEXT NOT NULL DEFAULT 'system',
+      token_version INTEGER NOT NULL DEFAULT 0,
       location_name TEXT NOT NULL DEFAULT '',
       latitude DOUBLE PRECISION,
       longitude DOUBLE PRECISION,
@@ -463,6 +473,8 @@ async function ensureCoreSchema() {
       status TEXT NOT NULL DEFAULT 'pending',
       reviewer_id TEXT,
       notes TEXT NOT NULL DEFAULT '',
+      review_deadline TIMESTAMPTZ,
+      rejection_reason TEXT NOT NULL DEFAULT '',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
@@ -541,6 +553,120 @@ async function ensureCoreSchema() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS analytics_events (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      session_id TEXT NOT NULL,
+      event_name TEXT NOT NULL,
+      screen_name TEXT NOT NULL DEFAULT '',
+      button_name TEXT NOT NULL DEFAULT '',
+      funnel_name TEXT NOT NULL DEFAULT '',
+      funnel_step TEXT NOT NULL DEFAULT '',
+      properties_json TEXT NOT NULL DEFAULT '{}',
+      platform TEXT NOT NULL DEFAULT '',
+      app_version TEXT NOT NULL DEFAULT '',
+      device_os TEXT NOT NULL DEFAULT '',
+      network_state TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS app_errors (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      session_id TEXT NOT NULL,
+      error_name TEXT NOT NULL,
+      error_message TEXT NOT NULL,
+      error_stack TEXT NOT NULL DEFAULT '',
+      screen_name TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT 'js',
+      severity TEXT NOT NULL DEFAULT 'error',
+      context_json TEXT NOT NULL DEFAULT '{}',
+      platform TEXT NOT NULL DEFAULT '',
+      app_version TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS app_performance_metrics (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      session_id TEXT NOT NULL,
+      metric_name TEXT NOT NULL,
+      duration_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
+      screen_name TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'app',
+      context_json TEXT NOT NULL DEFAULT '{}',
+      platform TEXT NOT NULL DEFAULT '',
+      app_version TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS analytics_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      session_id TEXT NOT NULL,
+      log_type TEXT NOT NULL,
+      event_name TEXT NOT NULL DEFAULT '',
+      screen_name TEXT NOT NULL DEFAULT '',
+      button_name TEXT NOT NULL DEFAULT '',
+      funnel_name TEXT NOT NULL DEFAULT '',
+      funnel_step TEXT NOT NULL DEFAULT '',
+      error_name TEXT NOT NULL DEFAULT '',
+      error_message TEXT NOT NULL DEFAULT '',
+      error_stack TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT '',
+      severity TEXT NOT NULL DEFAULT '',
+      metric_name TEXT NOT NULL DEFAULT '',
+      duration_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
+      category TEXT NOT NULL DEFAULT '',
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      platform TEXT NOT NULL DEFAULT '',
+      app_version TEXT NOT NULL DEFAULT '',
+      device_os TEXT NOT NULL DEFAULT '',
+      network_state TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS user_preferences (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      location TEXT NOT NULL DEFAULT '',
+      preferred_categories TEXT NOT NULL DEFAULT '[]',
+      preferred_price_min INTEGER NOT NULL DEFAULT 0,
+      preferred_price_max INTEGER NOT NULL DEFAULT 10000,
+      preferred_conditions TEXT NOT NULL DEFAULT '[]',
+      recommendation_enabled SMALLINT NOT NULL DEFAULT 1,
+      analytics_enabled SMALLINT NOT NULL DEFAULT 1,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS user_behavior_metrics (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      metric_type TEXT NOT NULL,
+      metric_value DOUBLE PRECISION NOT NULL,
+      time_window TEXT NOT NULL,
+      calculated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS recommendation_interactions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+      recommendation_type TEXT NOT NULL,
+      interaction_type TEXT NOT NULL,
+      similarity_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
 }
 
 async function ensureLegacyColumns() {
@@ -560,6 +686,7 @@ async function ensureLegacyColumns() {
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS push_token_updated_at TIMESTAMPTZ",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS language TEXT DEFAULT 'en'",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS theme TEXT DEFAULT 'system'",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 0",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS location_name TEXT DEFAULT ''",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION",
@@ -635,6 +762,9 @@ async function ensureLegacyColumns() {
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS buyer_longitude DOUBLE PRECISION",
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()",
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()",
+
+    "ALTER TABLE pdf_reviews ADD COLUMN IF NOT EXISTS review_deadline TIMESTAMPTZ",
+    "ALTER TABLE pdf_reviews ADD COLUMN IF NOT EXISTS rejection_reason TEXT DEFAULT ''",
   ];
 
   for (const statement of statements) {
@@ -668,7 +798,9 @@ const db: DBLike = {
   prepare(sqlText: string) {
     const txDb = txStorage.getStore();
     if (txDb) return txDb.prepare(sqlText);
-    return new PgDatabase(pool).prepare(sqlText);
+    const isRead = /^\s*(SELECT|EXPLAIN)\b/i.test(sqlText);
+    const executor = isRead ? readPool : pool;
+    return new PgDatabase(executor).prepare(sqlText);
   },
   exec(sqlText: string) {
     const txDb = txStorage.getStore();
@@ -738,6 +870,26 @@ export async function initDatabase() {
   await pool.query("CREATE INDEX IF NOT EXISTS idx_social_accounts_user ON social_accounts(user_id)");
   await pool.query("CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON refresh_tokens(user_id)");
   await pool.query("CREATE INDEX IF NOT EXISTS idx_refresh_tokens_token_hash ON refresh_tokens(token_hash)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_analytics_events_created_at ON analytics_events(created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_analytics_events_name_created_at ON analytics_events(event_name, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_analytics_events_screen_created_at ON analytics_events(screen_name, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_analytics_events_funnel ON analytics_events(funnel_name, funnel_step, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_analytics_events_user_created_at ON analytics_events(user_id, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_app_errors_created_at ON app_errors(created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_app_errors_source_created_at ON app_errors(source, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_app_performance_created_at ON app_performance_metrics(created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_app_performance_metric_created_at ON app_performance_metrics(metric_name, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_analytics_logs_created_at ON analytics_logs(created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_analytics_logs_type_created_at ON analytics_logs(log_type, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_analytics_logs_event_created_at ON analytics_logs(event_name, created_at DESC)");
+
+  // Recommendation system indexes
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_user_preferences_user_id ON user_preferences(user_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_user_behavior_metrics_user_type ON user_behavior_metrics(user_id, metric_type)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_recommendation_interactions_user_book ON recommendation_interactions(user_id, book_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_recommendation_interactions_type_created ON recommendation_interactions(recommendation_type, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_recommendation_interactions_user_created ON recommendation_interactions(user_id, created_at DESC)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_analytics_logs_user_created_at ON analytics_logs(user_id, created_at DESC)");
   // Add updated_at to messages if missing
   await pool.query("ALTER TABLE messages ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ");
   await migrateLegacyTextTimestampColumns();

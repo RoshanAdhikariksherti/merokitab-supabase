@@ -13,31 +13,42 @@ import type { Express } from "express";
 import { db } from "../database";
 import { v4 as uuidv4 } from "uuid";
 import { adminMiddleware } from "./middleware";
-import { anonymizeUserData, parseBody, adUpload, saveUploadBuffer } from "./helpers";
+import { anonymizeUserData, parseBody, adUpload, saveUploadBuffer, compressAndSaveImage, validateFilesBuffer, ALLOWED_AD_MIME_TYPES } from "./helpers";
 import { createCategorySchema } from "./schemas";
 import t from "../i18n";
 
 export function registerAdminRoutes(app: Express) {
     /** @route POST /api/admin/ads/upload — Upload ad media to Azure (admin only) */
-    app.post("/api/admin/ads/upload", adminMiddleware, adUpload.single("media"), async (req, res) => {
+    app.post("/api/admin/ads/upload", adminMiddleware, adUpload.single("media"), validateFilesBuffer(ALLOWED_AD_MIME_TYPES), async (req, res) => {
         try {
             if (!req.file) return res.status(400).json({ error: "No file uploaded" });
             
-            const filename = `ad-${uuidv4()}-${Date.now()}.${req.file.originalname.split('.').pop()}`;
-            const subdir = "ads";
+            const isStaticImage = req.file.mimetype && req.file.mimetype.startsWith("image/") && req.file.mimetype !== "image/gif";
+            let url = "";
+            let size = req.file.size;
+            let finalMimetype = req.file.mimetype;
+            let finalFilename = `ad-${uuidv4()}-${Date.now()}.${req.file.originalname.split('.').pop()}`;
             
-            const url = await saveUploadBuffer({
-                buffer: req.file.buffer,
-                subdir,
-                filename,
-                contentType: req.file.mimetype
-            });
+            if (isStaticImage) {
+                const result = await compressAndSaveImage(req.file.buffer, "ads", finalFilename);
+                url = result.path;
+                size = result.compressedSize;
+                finalFilename = url.split('/').pop() || finalFilename;
+                finalMimetype = `image/${result.format}`;
+            } else {
+                url = await saveUploadBuffer({
+                    buffer: req.file.buffer,
+                    subdir: "ads",
+                    filename: finalFilename,
+                    contentType: req.file.mimetype
+                });
+            }
             
             res.json({ 
                 url, 
-                filename,
-                size: req.file.size,
-                mimetype: req.file.mimetype 
+                filename: finalFilename,
+                size,
+                mimetype: finalMimetype
             });
         } catch (e: any) {
             res.status(500).json({ error: e.message });
@@ -174,6 +185,54 @@ export function registerAdminRoutes(app: Express) {
     try {
       await db.prepare("DELETE FROM categories WHERE id = ?").run(req.params.id);
       res.json({ message: "Category deleted successfully" });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  /** @route GET /api/admin/pdf-reviews — List all PDF reviews (admin only) */
+  app.get("/api/admin/pdf-reviews", adminMiddleware, async (req, res) => {
+    try {
+      const statusFilter = req.query.status as string | undefined;
+      let query = `
+        SELECT pr.*, b.title as book_title, b.image_url as book_image, b.pdf_url as book_pdf_url,
+               b.status as book_status, u.name as uploader_name, u.email as uploader_email
+        FROM pdf_reviews pr
+        JOIN books b ON pr.book_id = b.id
+        JOIN users u ON pr.uploader_id = u.id
+      `;
+      const params: string[] = [];
+      if (statusFilter && ["pending", "approved", "rejected"].includes(statusFilter)) {
+        query += " WHERE pr.status = ?";
+        params.push(statusFilter);
+      }
+      query += " ORDER BY pr.created_at DESC";
+      const reviews = await db.prepare(query).all(...params);
+      res.json({ reviews });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  /** @route PUT /api/admin/pdf-reviews/:id — Approve or reject a PDF review (admin only) */
+  app.put("/api/admin/pdf-reviews/:id", adminMiddleware, async (req, res) => {
+    try {
+      const { status, rejection_reason, notes } = req.body;
+      if (!["approved", "rejected"].includes(status)) {
+        return res.status(400).json({ error: t("admin.invalid_status") });
+      }
+      const review = await db.prepare("SELECT * FROM pdf_reviews WHERE id = ?").get(req.params.id) as any;
+      if (!review) return res.status(404).json({ error: t("pdf_review.not_found" as any) });
+      if (review.status !== "pending") return res.status(400).json({ error: t("pdf_review.already_reviewed" as any) });
+
+      const bookStatus = status === "approved" ? "active" : "rejected";
+      await db.prepare(`
+        UPDATE pdf_reviews SET status = ?, reviewer_id = ?, rejection_reason = COALESCE(?, rejection_reason),
+          notes = COALESCE(?, notes), updated_at = NOW() WHERE id = ?
+      `).run(status, req.userId, rejection_reason || null, notes || null, req.params.id);
+      await db.prepare("UPDATE books SET status = ?, updated_at = NOW() WHERE id = ?").run(bookStatus, review.book_id);
+
+      res.json({ message: t("pdf_review.status_updated" as any), book_status: bookStatus });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }

@@ -752,6 +752,28 @@ export async function placeOrderApi(paymentMethod: "esewa" | "khalti") {
   });
 }
 
+export async function cancelOrderApi(orderId: string) {
+  return apiRequest<{ message: string }>({
+    path: `/api/orders/${orderId}/cancel`,
+    method: "POST",
+    auth: true,
+  });
+}
+
+export async function validateCouponApi(code: string) {
+  return apiRequest<{
+    id: string;
+    code: string;
+    discount_type: "percentage" | "fixed";
+    discount_value: number;
+  }>({
+    path: "/api/coupons/validate",
+    method: "POST",
+    auth: true,
+    body: { code },
+  });
+}
+
 export async function initiateEsewaPaymentApi(
   orderId: string,
   successUrl: string,
@@ -1121,5 +1143,140 @@ export async function deletePrivacyDataApi(password: string) {
     method: "POST",
     auth: true,
     body: { password },
+  });
+}
+
+export async function getSecureItem(key: string): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(key);
+  } catch {
+    try {
+      return await AsyncStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+}
+
+export async function setSecureItem(key: string, value: string): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(key, value);
+  } catch {
+    try {
+      await AsyncStorage.setItem(key, value);
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+export async function removeSecureItem(key: string): Promise<void> {
+  try {
+    await SecureStore.deleteItemAsync(key);
+  } catch {
+    try {
+      await AsyncStorage.removeItem(key);
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+export async function getFavoritesApi() {
+  return apiRequest<Array<Record<string, unknown>>>({
+    path: '/api/favorites',
+    method: 'GET',
+    auth: true,
+  });
+}
+
+export async function addFavoriteApi(bookId: string) {
+  return apiRequest<{ message: string; id: string }>({
+    path: '/api/favorites/' + bookId,
+    method: 'POST',
+    auth: true,
+  });
+}
+
+export async function removeFavoriteApi(bookId: string) {
+  return apiRequest<{ message: string }>({
+    path: '/api/favorites/' + bookId,
+    method: 'DELETE',
+    auth: true,
+  });
+}
+
+export async function getRecommendationsApi(limit?: number) {
+  return apiRequest<{ books: Array<Record<string, unknown>> }>({
+    path: "/api/books/recommendations",
+    params: { limit },
+    auth: true,
+  });
+}
+
+export async function getSimilarBooksApi(bookId: string, limit?: number) {
+  return apiRequest<{ books: Array<Record<string, unknown>> }>({
+    path: `/api/books/${bookId}/similar`,
+    params: { limit },
+    auth: true,
+  });
+}
+
+export async function postAnalyticsEventApi(payload: {
+  sessionId: string;
+  eventName: string;
+  screenName?: string;
+  buttonName?: string;
+  funnelName?: string;
+  funnelStep?: string;
+  properties?: Record<string, unknown>;
+  platform?: string;
+  appVersion?: string;
+  deviceOs?: string;
+  networkState?: string;
+}) {
+  return apiRequest<{ accepted: boolean }>({
+    path: "/api/analytics/events",
+    method: "POST",
+    auth: true,
+    body: payload,
+  });
+}
+
+export async function postAnalyticsErrorApi(payload: {
+  sessionId: string;
+  errorName?: string;
+  errorMessage: string;
+  errorStack?: string;
+  screenName?: string;
+  source?: string;
+  severity?: string;
+  context?: Record<string, unknown>;
+  platform?: string;
+  appVersion?: string;
+}) {
+  return apiRequest<{ accepted: boolean }>({
+    path: "/api/analytics/errors",
+    method: "POST",
+    auth: true,
+    body: payload,
+  });
+}
+
+export async function postPerformanceMetricApi(payload: {
+  sessionId: string;
+  metricName: string;
+  durationMs: number;
+  screenName?: string;
+  category?: string;
+  context?: Record<string, unknown>;
+  platform?: string;
+  appVersion?: string;
+}) {
+  return apiRequest<{ accepted: boolean }>({
+    path: "/api/analytics/performance",
+    method: "POST",
+    auth: true,
+    body: payload,
   });
 }

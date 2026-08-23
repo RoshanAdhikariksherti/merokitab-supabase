@@ -141,6 +141,14 @@ const messages = {
   "admin.user_deleted": "User account anonymized",
   "admin.invalid_status": "Invalid status",
 
+  // ─── PDF Review ────────────────────────────────────────────────────
+  "pdf_review.pending": "Your PDF is under review. Estimated approval within 3 days.",
+  "pdf_review.approved": "PDF review approved. Your book is now live!",
+  "pdf_review.rejected": "PDF review rejected.",
+  "pdf_review.not_found": "PDF review not found",
+  "pdf_review.already_reviewed": "This PDF has already been reviewed",
+  "pdf_review.status_updated": "PDF review status updated",
+
   // ─── General ───────────────────────────────────────────────────────
   "general.server_error": "Internal server error",
 } as const;

@@ -4,16 +4,18 @@
  * Extracted from the monolithic routes.ts for reusability.
  */
 import crypto from "node:crypto";
-import type { Response } from "express";
+import type { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import sharp from "sharp";
 import path from "path";
+import { decryptField } from "../utils/encryption";
 import fs from "fs";
 import { v4 as uuidv4 } from "uuid";
 import { PDFDocument } from "pdf-lib";
 import { isBlobStorageConfigured, uploadBuffer } from "../services/blob-storage";
 import logger from "../utils/logger";
 import admin from "firebase-admin";
+import { sanitizeInput } from "../utils/sanitize";
 
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
 
@@ -188,7 +190,7 @@ export function parseBody<T>(schema: z.ZodSchema<T>, body: unknown, res: Respons
     respondValidationError(res, parsed.error);
     return null;
   }
-  return parsed.data;
+  return sanitizeInput(parsed.data) as T;
 }
 
 // ─── Crypto Helpers ──────────────────────────────────────────────────────────
@@ -286,8 +288,13 @@ export function mapChatMessageForResponse(messageRow: any): any {
   const isDeleted = toNumber(messageRow?.is_deleted) === 1;
   const originalSize = Math.max(0, Math.floor(toNumber(messageRow?.original_size, 0)));
   const compressedSize = Math.max(0, Math.floor(toNumber(messageRow?.compressed_size, 0)));
+  
+  // Decrypt content if it's encrypted
+  const content = messageRow?.content ? decryptField(messageRow.content) : "";
+  
   return {
     ...messageRow,
+    content,
     is_deleted: isDeleted ? 1 : 0,
     is_read: toNumber(messageRow?.is_read) === 1 ? 1 : 0,
     original_size: originalSize > 0 ? originalSize : null,
@@ -313,7 +320,78 @@ export function detectImageFormat(buffer: Buffer) {
   if (isPng) return { mime: "image/png", ext: "png" };
   const isWebp = buffer[0] === 82 && buffer[1] === 73 && buffer[2] === 70 && buffer[3] === 70 && buffer[8] === 87 && buffer[9] === 69 && buffer[10] === 66 && buffer[11] === 80;
   if (isWebp) return { mime: "image/webp", ext: "webp" };
+  const isAvif = buffer[4] === 0x66 && buffer[5] === 0x74 && buffer[6] === 0x79 && buffer[7] === 0x70 && buffer[8] === 0x61 && buffer[9] === 0x76 && buffer[10] === 0x69 && buffer[11] === 0x66;
+  if (isAvif) return { mime: "image/avif", ext: "avif" };
   return null;
+}
+
+/** Detect file format from buffer magic bytes for general file uploads. Returns {mime,ext} or null. */
+export function detectFileFormat(buffer: Buffer): { mime: string; ext: string } | null {
+  if (!buffer || buffer.length < 12) return null;
+
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return { mime: "image/jpeg", ext: "jpg" };
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 && 
+      buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a) return { mime: "image/png", ext: "png" };
+  // WEBP: RIFF ... WEBP
+  if (buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46 && 
+      buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50) return { mime: "image/webp", ext: "webp" };
+  // AVIF: ftypavif
+  if (buffer[4] === 0x66 && buffer[5] === 0x74 && buffer[6] === 0x79 && buffer[7] === 0x70 && 
+      buffer[8] === 0x61 && buffer[9] === 0x76 && buffer[10] === 0x69 && buffer[11] === 0x66) return { mime: "image/avif", ext: "avif" };
+  // GIF: GIF87a or GIF89a
+  if (buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x38 && 
+      (buffer[4] === 0x37 || buffer[4] === 0x39) && buffer[5] === 0x61) return { mime: "image/gif", ext: "gif" };
+  // PDF: %PDF-
+  if (buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46 && buffer[4] === 0x2d) return { mime: "application/pdf", ext: "pdf" };
+
+  // MP4
+  if (buffer[4] === 0x66 && buffer[5] === 0x74 && buffer[6] === 0x79 && buffer[7] === 0x70) return { mime: "video/mp4", ext: "mp4" };
+  // WEBM: 1A 45 DF A3
+  if (buffer[0] === 0x1a && buffer[1] === 0x45 && buffer[2] === 0xdf && buffer[3] === 0xa3) return { mime: "video/webm", ext: "webm" };
+  // MOV/QuickTime
+  if (buffer[4] === 0x66 && buffer[5] === 0x74 && buffer[6] === 0x79 && buffer[7] === 0x70 && buffer[8] === 0x71 && buffer[9] === 0x74 && buffer[10] === 0x20 && buffer[11] === 0x20) {
+     return { mime: "video/quicktime", ext: "mov" };
+  }
+
+  return null;
+}
+
+/** Ensure files match expected magic bytes */
+export function validateFilesBuffer(allowedTypes: Set<string>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const files: Express.Multer.File[] = [];
+    if (req.file) files.push(req.file);
+    if (req.files) {
+      if (Array.isArray(req.files)) {
+        files.push(...req.files);
+      } else {
+        Object.values(req.files).forEach((arr) => {
+          if (Array.isArray(arr)) files.push(...arr);
+        });
+      }
+    }
+    
+    for (const file of files) {
+      if (!file.buffer) continue;
+      const format = detectFileFormat(file.buffer);
+      
+      if (!format) {
+        res.status(400).json({ error: "Unsupported or corrupted file format detected. Please check your upload." });
+        return;
+      }
+      
+      const acceptable = allowedTypes.has(format.mime) || (format.mime === "image/jpeg" && allowedTypes.has("image/jpg"));
+      if (!acceptable) {
+        res.status(400).json({ error: `Spoofed or disallowed MIME type detected. Found: ${format.mime}` });
+        return;
+      }
+      
+      file.mimetype = format.mime; // Normalize
+    }
+    next();
+  };
 }
 
 /** Validate a PDF by checking the %PDF- header and version format. */
@@ -357,10 +435,13 @@ export async function uploadToBlob(buffer: Buffer, subdir: string, filename: str
   const jpegQuality = highResolution ? 62 : 68;
   const jpegBuffer = await prepared.clone().jpeg({ quality: jpegQuality, mozjpeg: true, progressive: true }).toBuffer();
   const webpBuffer = await prepared.clone().webp({ quality: Math.max(58, jpegQuality - 3), effort: 6, smartSubsample: true }).toBuffer();
+  const avifBuffer = await prepared.clone().avif({ quality: Math.max(50, jpegQuality - 8), effort: 4 }).toBuffer();
+  
   const candidates = [
     { buffer, ext: format2.ext, contentType: format2.mime },
     { buffer: jpegBuffer, ext: "jpg", contentType: "image/jpeg" },
     { buffer: webpBuffer, ext: "webp", contentType: "image/webp" },
+    { buffer: avifBuffer, ext: "avif", contentType: "image/avif" },
   ];
   let chosen = candidates[0];
   for (const candidate of candidates.slice(1)) {
@@ -653,7 +734,7 @@ export async function createSoftcopyCoverImage(options: { title: string; author:
  * Send a push notification via Firebase Cloud Messaging using Admin SDK.
  */
 export async function sendFirebasePush(options: { tokens: string[]; title: string; body: string; data?: Record<string, any> }) {
-  const uniqueTokens = Array.from(new Set(options.tokens.filter(Boolean))).slice(0, 1000);
+  const uniqueTokens = Array.from(new Set(options.tokens.filter(t => t && typeof t === "string" && t.trim()).map(t => t.trim()))).slice(0, 1000);
   if (!uniqueTokens.length) {
     return { sent: 0, skipped: true };
   }

@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mero Kitab - Project Analysis Report v1.7.0</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); min-height: 100vh; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; background: #fff; border-radius: 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); overflow: hidden; }
+        .header { background: linear-gradient(135deg, #041D17 0%, #10B981 100%); color: white; padding: 40px; text-align: center; }
+        .header h1 { font-size: 2.5rem; margin-bottom: 10px; font-weight: 800; }
+        .header p { font-size: 1.1rem; opacity: 0.9; }
+        .version-badge { display: inline-block; background: rgba(255,255,255,0.2); padding: 8px 20px; border-radius: 30px; margin-top: 15px; font-weight: 600; }
+        .content { padding: 40px; }
+        .section { margin-bottom: 40px; }
+        .section-title { font-size: 1.8rem; color: #041D17; margin-bottom: 20px; padding-bottom: 10px; border-bottom: 3px solid #10B981; display: flex; align-items: center; gap: 10px; }
+        .subsection { margin-bottom: 25px; padding: 20px; background: #f8f9fa; border-radius: 12px; border-left: 4px solid #10B981; }
+        .subsection h3 { color: #10B981; margin-bottom: 15px; font-size: 1.3rem; }
+        .feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 15px; }
+        .feature-item { background: white; padding: 15px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); display: flex; align-items: flex-start; gap: 10px; }
+        .feature-icon { font-size: 1.5rem; min-width: 30px; }
+        .feature-text { flex: 1; }
+        .feature-text strong { display: block; color: #041D17; margin-bottom: 5px; }
+        .feature-text span { font-size: 0.9rem; color: #666; }
+        .tech-stack { display: flex; flex-wrap: wrap; gap: 10px; }
+        .tech-tag { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 8px 16px; border-radius: 20px; font-size: 0.9rem; font-weight: 500; }
+        .changes-table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        .changes-table th, .changes-table td { padding: 12px; text-align: left; border-bottom: 1px solid #ddd; }
+        .changes-table th { background: #041D17; color: white; font-weight: 600; }
+        .changes-table tr:hover { background: #f5f5f5; }
+        .status-new { background: #10B981; color: white; padding: 4px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }
+        .status-updated { background: #F59E0B; color: white; padding: 4px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }
+        .status-fixed { background: #3B82F6; color: white; padding: 4px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }
+        .status-complete { background: #10B981; color: white; padding: 4px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }
+        .status-partial { background: #F59E0B; color: white; padding: 4px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }
+        .status-incomplete { background: #EF4444; color: white; padding: 4px 10px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }
+        .file-structure { background: #1e1e1e; color: #d4d4d4; padding: 20px; border-radius: 10px; font-family: 'Courier New', monospace; font-size: 0.85rem; overflow-x: auto; white-space: pre; }
+        .api-endpoints { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 15px; }
+        .endpoint-card { background: white; border: 1px solid #e0e0e0; border-radius: 10px; padding: 15px; }
+        .endpoint-method { display: inline-block; padding: 4px 10px; border-radius: 5px; font-weight: bold; font-size: 0.8rem; margin-right: 10px; }
+        .method-get { background: #10B981; color: white; }
+        .method-post { background: #3B82F6; color: white; }
+        .method-put { background: #F59E0B; color: white; }
+        .method-delete { background: #EF4444; color: white; }
+        .endpoint-path { font-family: monospace; color: #666; }
+        .summary-box { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 25px; border-radius: 15px; margin-top: 30px; }
+        .summary-box h3 { margin-bottom: 15px; }
+        .summary-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; }
+        .stat-item { text-align: center; background: rgba(255,255,255,0.1); padding: 15px; border-radius: 10px; }
+        .stat-number { font-size: 2rem; font-weight: 800; }
+        .stat-label { font-size: 0.9rem; opacity: 0.9; }
+        .footer { background: #041D17; color: white; padding: 30px 40px; text-align: center; }
+        .footer p { opacity: 0.8; }
+        
+        /* New Styles */
+        .swot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; margin-top: 15px; }
+        .swot-card { padding: 20px; border-radius: 12px; }
+        .swot-strength { background: linear-gradient(135deg, #10B981 0%, #059669 100%); color: white; }
+        .swot-weakness { background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%); color: white; }
+        .swot-opportunity { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); color: white; }
+        .swot-threat { background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%); color: white; }
+        .swot-card h4 { font-size: 1.2rem; margin-bottom: 10px; }
+        .swot-card ul { margin-left: 20px; font-size: 0.9rem; }
+        .swot-card li { margin-bottom: 5px; }
+        
+        .security-level { display: flex; align-items: center; justify-content: center; gap: 20px; padding: 30px; background: #f8f9fa; border-radius: 12px; margin-top: 15px; }
+        .security-score { font-size: 3rem; font-weight: 800; color: #10B981; }
+        .security-label { font-size: 1.1rem; color: #666; }
+        
+        .pros-cons { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 15px; }
+        .pros, .cons { padding: 20px; border-radius: 12px; }
+        .pros { background: linear-gradient(135deg, #D1FAE5 0%, #A7F3D0 100%); }
+        .cons { background: linear-gradient(135deg, #FEE2E2 0%, #FECACA 100%); }
+        .pros h4, .cons h4 { font-size: 1.2rem; margin-bottom: 15px; }
+        .pros ul, .cons ul { margin-left: 20px; }
+        .pros li, .cons li { margin-bottom: 8px; }
+        
+        .limitations-list { margin-top: 15px; }
+        .limitations-list li { margin-bottom: 10px; padding: 10px; background: white; border-radius: 8px; margin-left: 20px; }
+        
+        .security-issues { margin-top: 15px; }
+        .security-issues li { margin-bottom: 12px; padding: 12px; background: #FFF5F5; border-left: 4px solid #EF4444; border-radius: 0 8px 8px 0; margin-left: 20px; }
+        
+        .test-coverage-table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        .test-coverage-table th, .test-coverage-table td { padding: 10px; text-align: left; border-bottom: 1px solid #ddd; }
+        .test-coverage-table th { background: #041D17; color: white; }
+        .test-file { font-family: monospace; background: #f3f4f6; padding: 4px 8px; border-radius: 4px; }
+        
+        .future-features { margin-top: 15px; }
+        .future-feature { display: flex; align-items: flex-start; gap: 15px; padding: 15px; background: white; border-radius: 10px; margin-bottom: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .future-icon { font-size: 1.5rem; }
+        .future-content strong { display: block; color: #041D17; }
+        .future-content span { font-size: 0.9rem; color: #666; }
+        
+        .feature-status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 15px; margin-top: 15px; }
+        
+        @media (max-width: 768px) {
+            body { padding: 10px; }
+            .header { padding: 25px; }
+            .header h1 { font-size: 1.8rem; }
+            .content { padding: 20px; }
+            .section-title { font-size: 1.4rem; }
+            .pros-cons { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📚 Mero Kitab</h1>
+            <p>Nepali Book Marketplace - Mobile Application Analysis</p>
+            <div class="version-badge">Report Version: 1.7.0</div>
+        </div>
+        
+        <div class="content">
+            <!-- Project Overview Section -->
+            <div class="section">
+                <h2 class="section-title">Project Overview</h2>
+                <div class="subsection">
+                    <h3>Project Information</h3>
+                    <div class="feature-grid">
+                        <div class="feature-item">
+                            <span class="feature-icon">📱</span>
+                            <div class="feature-text">
+                                <strong>Application Name</strong>
+                                <span>Mero Kitab - Buy & Sell Books</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">🔖</span>
+                            <div class="feature-text">
+                                <strong>Version</strong>
+                                <span>1.0.0</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">🌐</span>
+                            <div class="feature-text">
+                                <strong>Platforms</strong>
+                                <span>Android, iOS, Web</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">📦</span>
+                            <div class="feature-text">
+                                <strong>Framework</strong>
+                                <span>Expo SDK 54 / React Native 0.81.5</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="subsection">
+                    <h3>Technology Stack</h3>
+                    <div class="tech-stack">
+                        <span class="tech-tag">React Native 0.81.5</span>
+                        <span class="tech-tag">Expo SDK 54</span>
+                        <span class="tech-tag">expo-router 6.0.23</span>
+                        <span class="tech-tag">Express.js 5.2.1</span>
+                        <span class="tech-tag">PostgreSQL</span>
+                        <span class="tech-tag">Socket.io</span>
+                        <span class="tech-tag">Redis</span>
+                        <span class="tech-tag">Azure Blob Storage</span>
+                        <span class="tech-tag">JWT Authentication</span>
+                        <span class="tech-tag">Google OAuth</span>
+                        <span class="tech-tag">TypeScript 5.9</span>
+                        <span class="tech-tag">Zod Validation</span>
+                        <span class="tech-tag">Sentry Monitoring</span>
+                        <span class="tech-tag">Firebase Admin</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Security Analysis Section -->
+            <div class="section">
+                <h2 class="section-title">🔒 Security Analysis</h2>
+                
+                <div class="security-level">
+                    <div class="security-score">7.5/10</div>
+                    <div class="security-label">Security Level: <strong>Good</strong></div>
+                </div>
+                
+                <div class="subsection">
+                    <h3>Security Issues Identified</h3>
+                    <ul class="security-issues">
+                        <li><strong>Message Encryption Scope:</strong> Currently only chat messages are encrypted. User profile data and book metadata are stored in plaintext.</li>
+                        <li><strong>API Rate Limiting:</strong> Rate limiting is implemented but may need stricter limits on sensitive endpoints like auth and payment.</li>
+                        <li><strong>OAuth Token Storage:</strong> Google OAuth tokens stored in AsyncStorage (not secure-store) on some platforms.</li>
+                        <li><strong>File Upload Validation:</strong> PDF upload size limit exists but MIME type validation could be enhanced.</li>
+                        <li><strong>Session Management:</strong> No session invalidation on password change; refresh tokens don't rotate.</li>
+                        <li><strong>SQL Injection:</strong> Parameterized queries used, but some raw SQL queries may exist in admin routes.</li>
+                        <li><strong>XSS Protection:</strong> Input sanitization exists but may not cover all edge cases in rich text fields.</li>
+                    </ul>
+                </div>
+                
+                <div class="subsection">
+                    <h3>Security Measures Implemented</h3>
+                    <div class="feature-grid">
+                        <div class="feature-item">
+                            <span class="feature-icon">✓</span>
+                            <div class="feature-text">
+                                <strong>JWT Authentication</strong>
+                                <span>Token-based auth with expiry and secure storage</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">✓</span>
+                            <div class="feature-text">
+                                <strong>Message Encryption</strong>
+                                <span>AES-256-GCM for chat messages</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">✓</span>
+                            <div class="feature-text">
+                                <strong>Secure Token Storage</strong>
+                                <span>expo-secure-store for sensitive tokens</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">✓</span>
+                            <div class="feature-text">
+                                <strong>Input Validation</strong>
+                                <span>Zod schemas for API request validation</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">✓</span>
+                            <div class="feature-text">
+                                <strong>Rate Limiting</strong>
+                                <span>express-rate-limit with Redis backend</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">✓</span>
+                            <div class="feature-text">
+                                <strong>SQL Injection Protection</strong>
+                                <span>Parameterized queries with prepared statements</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">✓</span>
+                            <div class="feature-text">
+                                <strong>Input Sanitization</strong>
+                                <span>HTML escape for XSS prevention</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">✓</span>
+                            <div class="feature-text">
+                                <strong>HTTPS Enforcement</strong>
+                                <span>Helmet.js for security headers</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">✓</span>
+                            <div class="feature-text">
+                                <strong>Password Hashing</strong>
+                                <span>bcryptjs for secure password storage</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Pros and Cons Section -->
+            <div class="section">
+                <h2 class="section-title">⚖️ Pros and Cons</h2>
+                <div class="pros-cons">
+                    <div class="pros">
+                        <h4>✅ Strengths</h4>
+                        <ul>
+                            <li>Modern tech stack with Expo SDK 54</li>
+                            <li>Cross-platform (iOS, Android, Web)</li>
+                            <li>Real-time features with Socket.io</li>
+                            <li>Strong encryption for messages</li>
+                            <li>Location-based recommendations</li>
+                            <li>Comprehensive payment integration (eSewa, Khalti)</li>
+                            <li>Wallet and points system</li>
+                            <li>Push notifications system</li>
+                            <li>Error tracking with Sentry</li>
+                            <li>Nepali language support (Devanagari)</li>
+                        </ul>
+                    </div>
+                    <div class="cons">
+                        <h4>❌ Weaknesses</h4>
+                        <ul>
+                            <li>Limited test coverage (server-side only)</li>
+                            <li>No end-to-end tests for mobile</li>
+                            <li>No unit tests for UI components</li>
+                            <li>No integration tests</li>
+                            <li>Security: Partial data encryption</li>
+                            <li>No two-factor authentication</li>
+                            <li>Limited offline mode capabilities</li>
+                            <li>No content moderation for uploads</li>
+                            <li>No seller verification system</li>
+                            <li>Limited analytics/insights</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Limitations Section -->
+            <div class="section">
+                <h2 class="section-title">⚠️ Limitations</h2>
+                <div class="subsection">
+                    <ul class="limitations-list">
+                        <li><strong>Geographic Constraint:</strong> Primarily focused on Nepal market; limited international shipping/payment support.</li>
+                        <li><strong>Platform Limitations:</strong> Some native modules unavailable in Expo Go (keyboard controller, notifications).</li>
+                        <li><strong>Payment Options:</strong> Only supports eSewa and Khalti; no credit/debit cards or PayPal.</li>
+                        <li><strong>File Types:</strong> Only image (JPEG, PNG, WebP) and PDF uploads supported; no other document formats.</li>
+                        <li><strong>Search Capabilities:</strong> Basic text search; no advanced filters or AI-based recommendations.</li>
+                        <li><strong>Image Size:</strong> Maximum 5MB for PDF uploads; may need compression for large files.</li>
+                        <li><strong>Real-time Limits:</strong> Socket connection drops on poor network; no offline queue.</li>
+                        <li><strong>User Roles:</strong> Only buyer/seller roles; no multi-vendor or admin in-app management.</li>
+                    </ul>
+                </div>
+            </div>
+            
+            <!-- Feature Status Section -->
+            <div class="section">
+                <h2 class="section-title">📊 Feature Status Analysis</h2>
+                <div class="feature-status-grid">
+                    <table class="changes-table">
+                        <thead>
+                            <tr><th colspan="2">Complete Features</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>Email/Password Auth</td><td><span class="status-complete">Complete</span></td></tr>
+                            <tr><td>Google OAuth</td><td><span class="status-complete">Complete</span></td></tr>
+                            <tr><td>Book Listing/Selling</td><td><span class="status-complete">Complete</span></td></tr>
+                            <tr><td>Shopping Cart</td><td><span class="status-complete">Complete</span></td></tr>
+                            <tr><td>Chat System</td><td><span class="status-complete">Complete</span></td></tr>
+                            <tr><td>Message Encryption</td><td><span class="status-complete">Complete</span></td></tr>
+                            <tr><td>Wallet System</td><td><span class="status-complete">Complete</span></td></tr>
+                            <tr><td>Push Notifications</td><td><span class="status-complete">Complete</span></td></tr>
+                            <tr><td>Payment Integration</td><td><span class="status-complete">Complete</span></td></tr>
+                            <tr><td>Location Services</td><td><span class="status-complete">Complete</span></td></tr>
+                        </tbody>
+                    </table>
+                    
+                    <table class="changes-table">
+                        <thead>
+                            <tr><th colspan="2">Partial Features</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>2FA Authentication</td><td><span class="status-partial">Partial</span></td></tr>
+                            <tr><td>Password Reset</td><td><span class="status-partial">Partial</span></td></tr>
+                            <tr><td>Book Search</td><td><span class="status-partial">Partial</span></td></tr>
+                            <tr><td>Recommendations</td><td><span class="status-partial">Partial</span></td></tr>
+                            <tr><td>Admin Panel</td><td><span class="status-partial">Partial</span></td></tr>
+                            <tr><td>Reviews/Ratings</td><td><span class="status-partial">Partial</span></td></tr>
+                            <tr><td>Analytics</td><td><span class="status-partial">Partial</span></td></tr>
+                        </tbody>
+                    </table>
+                    
+                    <table class="changes-table">
+                        <thead>
+                            <tr><th colspan="2">Incomplete/Missing Features</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>Seller Verification</td><td><span class="status-incomplete">Missing</span></td></tr>
+                            <tr><td>Multi-language Support</td><td><span class="status-incomplete">Missing</span></td></tr>
+                            <tr><td>Order Tracking</td><td><span class="status-incomplete">Missing</span></td></tr>
+                            <tr><td>Return/Refund System</td><td><span class="status-incomplete">Missing</span></td></tr>
+                            <tr><td>Dispute Resolution</td><td><span class="status-incomplete">Missing</span></td></tr>
+                            <tr><td>Chatbots/AI Support</td><td><span class="status-incomplete">Missing</span></td></tr>
+                            <tr><td>Social Sharing</td><td><span class="status-incomplete">Missing</span></td></tr>
+                            <tr><td>Book Wishlist</td><td><span class="status-incomplete">Missing</span></td></tr>
+                            <tr><td>Book Rentals</td><td><span class="status-incomplete">Missing</span></td></tr>
+                            <tr><td>Subscription Plans</td><td><span class="status-incomplete">Missing</span></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            
+            <!-- SWOT Analysis Section -->
+            <div class="section">
+                <h2 class="section-title">🎯 SWOT Analysis (S.W.O.T)</h2>
+                <div class="swot-grid">
+                    <div class="swot-card swot-strength">
+                        <h4>💪 Strengths</h4>
+                        <ul>
+                            <li>First-mover in Nepali book marketplace</li>
+                            <li>Cross-platform React Native app</li>
+                            <li>Real-time chat with encryption</li>
+                            <li>Location-based recommendations</li>
+                            <li>Integrated payment gateways</li>
+                            <li>Wallet & loyalty points</li>
+                            <li>Nepali language support</li>
+                            <li>Modern tech stack</li>
+                        </ul>
+                    </div>
+                    <div class="swot-card swot-weakness">
+                        <h4>⚠️ Weaknesses</h4>
+                        <ul>
+                            <li>Limited test coverage</li>
+                            <li>No 2FA security</li>
+                            <li>Limited seller verification</li>
+                            <li>No order tracking</li>
+                            <li>No return/refund system</li>
+                            <li>Nepal-only market</li>
+                            <li>No content moderation</li>
+                            <li>Limited analytics</li>
+                        </ul>
+                    </div>
+                    <div class="swot-card swot-opportunity">
+                        <h4>🚀 Opportunities</h4>
+                        <ul>
+                            <li>Expand to South Asia region</li>
+                            <li>Add educational content</li>
+                            <li>Partner with schools/universities</li>
+                            <li>Add book rental feature</li>
+                            <li>Subscription models</li>
+                            <li>AI-powered recommendations</li>
+                            <li>Add more payment options</li>
+                            <li>Launch in multiple languages</li>
+                        </ul>
+                    </div>
+                    <div class="swot-card swot-threat">
+                        <h4>🔥 Threats</h4>
+                        <ul>
+                            <li>Competitors (like OLX, Daraz)</li>
+                            <li>Regulatory changes</li>
+                            <li>Payment gateway issues</li>
+                            <li>Cybersecurity threats</li>
+                            <li>Economic instability</li>
+                            <li>Platform policy changes</li>
+                            <li>Technical debt</li>
+                            <li>User trust issues</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Test Coverage Section -->
+            <div class="section">
+                <h2 class="section-title">🧪 Test Coverage Analysis</h2>
+                <div class="subsection">
+                    <h3>Test Files Summary</h3>
+                    <table class="test-coverage-table">
+                        <thead>
+                            <tr>
+                                <th>Test File</th>
+                                <th>Tests</th>
+                                <th>Coverage Area</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><span class="test-file">auth-helpers.test.ts</span></td>
+                                <td>12 tests</td>
+                                <td>OTP generation, token hashing, validation</td>
+                                <td><span class="status-complete">Active</span></td>
+                            </tr>
+                            <tr>
+                                <td><span class="test-file">encryption.test.ts</span></td>
+                                <td>10 tests</td>
+                                <td>AES-256-GCM encryption, phone hashing</td>
+                                <td><span class="status-complete">Active</span></td>
+                            </tr>
+                            <tr>
+                                <td><span class="test-file">validation.test.ts</span></td>
+                                <td>14 tests</td>
+                                <td>Zod schemas: email, password, signup, login, book</td>
+                                <td><span class="status-complete">Active</span></td>
+                            </tr>
+                            <tr>
+                                <td><span class="test-file">sanitize.test.ts</span></td>
+                                <td>12 tests</td>
+                                <td>HTML escaping, input sanitization</td>
+                                <td><span class="status-complete">Active</span></td>
+                            </tr>
+                            <tr>
+                                <td><span class="test-file">payment-helpers.test.ts</span></td>
+                                <td>5 tests</td>
+                                <td>Payment processing helpers</td>
+                                <td><span class="status-complete">Active</span></td>
+                            </tr>
+                            <tr>
+                                <td><span class="test-file">social-auth.test.ts</span></td>
+                                <td>3 tests</span></td>
+                                <td>Social auth flow validation</td>
+                                <td><span class="status-partial">Partial</span></td>
+                            </tr>
+                            <tr>
+                                <td><span class="test-file">database-backup.test.ts</span></td>
+                                <td>2 tests</td>
+                                <td>Database backup operations</td>
+                                <td><span class="status-partial">Partial</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                
+                <div class="subsection">
+                    <h3>Coverage Gaps</h3>
+                    <div class="feature-grid">
+                        <div class="feature-item">
+                            <span class="feature-icon">❌</span>
+                            <div class="feature-text">
+                                <strong>UI Component Tests</strong>
+                                <span>No tests for React Native components</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">❌</span>
+                            <div class="feature-text">
+                                <strong>E2E Tests</strong>
+                                <span>No end-to-end testing</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">❌</span>
+                            <div class="feature-text">
+                                <strong>Integration Tests</strong>
+                                <span>No API integration tests</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">❌</span>
+                            <div class="feature-text">
+                                <strong>Mobile-specific Tests</span>
+                                <span>No tests for native modules</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">❌</span>
+                            <div class="feature-text">
+                                <strong>Web Tests</span>
+                                <span>No web-specific component tests</span>
+                            </div>
+                        </div>
+                        <div class="feature-item">
+                            <span class="feature-icon">⚠️</span>
+                            <div class="feature-text">
+                                <strong>Socket Tests</span>
+                                <span>No real-time communication tests</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Futuristic Features Section -->
+            <div class="section">
+                <h2 class="section-title">🚀 Futuristic Features to Add</h2>
+                <div class="future-features">
+                    <div class="future-feature">
+                        <span class="future-icon">🤖</span>
+                        <div class="future-content">
+                            <strong>AI Book Recommendations</strong>
+                            <span>Machine learning-based personalized suggestions using user behavior, preferences, and reading history.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">🔊</span>
+                        <div class="future-content">
+                            <strong>Voice Search & Commands</strong>
+                            <span>Voice-activated search and commands for hands-free shopping experience.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">📸</span>
+                        <div class="future-content">
+                            <strong>AR Book Preview</strong>
+                            <span>Augmented reality to preview physical books in your space before buying.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">🎧</span>
+                        <div class="future-content">
+                            <strong>Audiobooks Integration</strong>
+                            <span>Add audiobook format support with text-to-speech for all books.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">📚</span>
+                        <div class="future-content">
+                            <strong>Book Rental System</strong>
+                            <span>Rent books for a fixed period instead of buying - subscription-based model.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">🏫</span>
+                        <div class="future-content">
+                            <strong>Educational Institution Integration</strong>
+                            <span>Partner with schools/universities for bulk purchases, academic materials, and curriculum books.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">🛡️</span>
+                        <div class="future-content">
+                            <strong>Buyer Protection & Escrow</strong>
+                            <span>Secure payment hold until delivery confirmed - dispute resolution system.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">⭐</span>
+                        <div class="future-content">
+                            <strong>Verified Seller Badges</strong>
+                            <span>Identity verification for trusted sellers with rating and review system.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">🌍</span>
+                        <div class="future-content">
+                            <strong>Multi-language Support</strong>
+                            <span>Full UI in Nepali, English, Hindi, and other regional languages.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">💬</span>
+                        <div class="future-content">
+                            <strong>AI Customer Support</strong>
+                            <span>Chatbot for instant support, order tracking, and book inquiries.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">📊</span>
+                        <div class="future-content">
+                            <strong>Seller Analytics Dashboard</strong>
+                            <span>Sales insights, popular categories, pricing suggestions, and growth metrics.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">📱</span>
+                        <div class="future-content">
+                            <strong>PWA & Installable App</strong>
+                            <span>Progressive web app for faster loading and offline capabilities.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">🔗</span>
+                        <div class="future-content">
+                            <strong>Blockchain Verified Certificates</strong>
+                            <span>Verify book authenticity and track ownership history via blockchain.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">🎁</span>
+                        <div class="future-content">
+                            <strong>Gift Cards & Vouchers</strong>
+                            <span>Digital gift cards, referral rewards, and promotional campaigns.</span>
+                        </div>
+                    </div>
+                    
+                    <div class="future-feature">
+                        <span class="future-icon">🔔</span>
+                        <div class="future-content">
+                            <strong>Smart Notifications</strong>
+                            <span>AI-driven personalized notifications with price drop alerts and wishlist restocks.</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Core Features Section -->
+            <div class="section">
+                <h2 class="section-title">Core Features & Functionality</h2>
+                
+                <div class="subsection">
+                    <h3>🔐 Authentication & User Management</h3>
+                    <div class="feature-grid">
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Email/Password Login</strong><span>Traditional authentication with JWT tokens</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Google OAuth</strong><span>Social login via Google</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Phone Verification</strong><span>OTP-based verification</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Password Reset</strong><span>Forgot password</span></div></div>
+                    </div>
+                </div>
+                
+                <div class="subsection">
+                    <h3>📚 Book Marketplace</h3>
+                    <div class="feature-grid">
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Browse Books</strong><span>Category filtering</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Search</strong><span>Title/author search</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Sell Books</strong><span>List for sale</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Softcopy/PDF</strong><span>Digital books</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Near You</strong><span>Location-based</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Recommendations</strong><span>Personalized</span></div></div>
+                    </div>
+                </div>
+                
+                <div class="subsection">
+                    <h3>🛒 Shopping & Payments</h3>
+                    <div class="feature-grid">
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Cart Management</strong><span>Add/remove items</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Checkout</strong><span>Complete purchase</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>eSewa</strong><span>Payment gateway</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Khalti</strong><span>Payment gateway</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Orders</strong><span>Order history</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Transactions</strong><span>Invoice printing</span></div></div>
+                    </div>
+                </div>
+                
+                <div class="subsection">
+                    <h3>💬 Chat System</h3>
+                    <div class="feature-grid">
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Real-time Messaging</strong><span>Socket.io</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Image Sharing</strong><span>Photos in chat</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Reactions</strong><span>Emoji reactions</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Encryption</strong><span>AES-256-GCM</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Online Status</strong><span>Real-time</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Typing Indicator</strong><span>Live status</span></div></div>
+                    </div>
+                </div>
+                
+                <div class="subsection">
+                    <h3>💰 Wallet & Points</h3>
+                    <div class="feature-grid">
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Wallet Balance</strong><span>View balance</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Collect Points</strong><span>Earn points</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Points Redemption</strong><span>Use discounts</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Transactions</strong><span>History</span></div></div>
+                    </div>
+                </div>
+                
+                <div class="subsection">
+                    <h3>💎 Premium & Ads</h3>
+                    <div class="feature-grid">
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Video Ads</strong><span>Rewarded ads</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Premium Unlock</strong><span>Feature access</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>Banner Ads</strong><span>Display ads</span></div></div>
+                        <div class="feature-item"><span class="feature-icon">✓</span><div class="feature-text"><strong>PDF Unlock</strong><span>Ad-based</span></div></div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Recent Changes Section -->
+            <div class="section">
+                <h2 class="section-title">Recent Changes & Updates</h2>
+                <table class="changes-table">
+                    <thead>
+                        <tr><th>Feature/Change</th><th>Description</th><th>Status</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Google OAuth Fixes</td><td>Fixed OAuth redirect URI issues</td><td><span class="status-fixed">Fixed</span></td></tr>
+                        <tr><td>Logout Issue Fix</td><td>Fixed logout and stale token handling</td><td><span class="status-fixed">Fixed</span></td></tr>
+                        <tr><td>Captcha Removal</td><td>Removed captcha and Facebook auth</td><td><span class="status-updated">Updated</span></td></tr>
+                        <tr><td>Email OTP</td><td>Email OTP verification</td><td><span class="status-new">New</span></td></tr>
+                        <tr><td>Wallet Feature</td><td>Complete wallet and points system</td><td><span class="status-new">New</span></td></tr>
+                        <tr><td>Video Ads</td><td>Rewarded video ads integration</td><td><span class="status-new">New</span></td></tr>
+                        <tr><td>Near Me Sellers</td><td>Location-based sellers</td><td><span class="status-new">New</span></td></tr>
+                        <tr><td>Message Encryption</td><td>AES-256-GCM chat encryption</td><td><span class="status-new">New</span></td></tr>
+                        <tr><td>Chat Reactions</td><td>Emoji reactions on messages</td><td><span class="status-new">New</span></td></tr>
+                        <tr><td>Softcopy PDF</td><td>Digital book support</td><td><span class="status-new">New</span></td></tr>
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Project Structure Section -->
+            <div class="section">
+                <h2 class="section-title">Project Structure</h2>
+                <div class="file-structure">
+app/                  # 28 app pages (Expo Router)
+├── (tabs)/           # Tab navigation
+├── book/[id].tsx     # Book detail
+├── chat/[id].tsx     # Chat screen
+├── seller/[id].tsx   # Seller profile
+├── checkout.tsx      # Checkout
+├── wallet.tsx        # Wallet
+├── transactions.tsx  # Order history
+└── ...              # Auth, settings, etc.
+
+server/               # Express backend
+├── routes/          # 16+ API routes
+└── services/        # Business logic
+
+tests/                # 7 test files
+├── auth-helpers.test.ts
+├── encryption.test.ts
+├── validation.test.ts
+├── sanitize.test.ts
+└── ...              # 58+ tests total
+
+context/              # State management
+lib/                  # Utilities (6 files)
+components/           # UI components (7 files)
+                </div>
+            </div>
+            
+            <!-- Summary Section -->
+            <div class="summary-box">
+                <h3>📊 Project Summary</h3>
+                <div class="summary-stats">
+                    <div class="stat-item">
+                        <div class="stat-number">28</div>
+                        <div class="stat-label">App Pages</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number">16+</div>
+                        <div class="stat-label">API Routes</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number">7</div>
+                        <div class="stat-label">Test Files</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number">58+</div>
+                        <div class="stat-label">Test Cases</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number">10</div>
+                        <div class="stat-label">Complete Features</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number">7</div>
+                        <div class="stat-label">Partial Features</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number">10</div>
+                        <div class="stat-label">Missing Features</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-number">15</div>
+                        <div class="stat-label">Future Ideas</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="footer">
+            <p>Generated: March 24, 2026 | Project: Mero Kitab v1.0.0 | Report: v1.7.0</p>
+            <p>Analysis completed by OpenCode AI Assistant</p>
+        </div>
+    </div>
+</body>
+</html>

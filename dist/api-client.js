@@ -250,9 +250,8 @@ function connectWebSocket() {
 
     try {
         ws = new WebSocket(wsUrl);
-        ws.onopen = () => console.log('🔌 WebSocket connected');
+        ws.onopen = () => {};
         ws.onclose = () => {
-            console.log('🔌 WebSocket disconnected');
             wsReconnectTimer = setTimeout(connectWebSocket, 5000);
         };
         ws.onmessage = (event) => {
@@ -324,5 +323,3 @@ document.addEventListener('DOMContentLoaded', () => {
         connectWebSocket();
     }
 });
-
-console.log('📚 Mero Kitab API Client loaded');

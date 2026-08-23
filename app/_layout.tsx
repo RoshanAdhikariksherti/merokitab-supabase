@@ -1,4 +1,30 @@
-import { Stack, router, useGlobalSearchParams, useSegments } from "expo-router";
+// ─── RootLayout with custom splash screen ───────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+import { Stack, router, useGlobalSearchParams, usePathname, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { reloadAppAsync } from "expo";
 import React, { useEffect, useState } from "react";
@@ -11,10 +37,14 @@ import { AppProvider, useSessionState } from "@/context/AppContext";
 import { MUIProvider } from "@/components/MaterialUI";
 import { AetherGrid } from "@/components/AetherGrid";
 import { initializeAds } from "@/lib/ads-util";
+import { initAnalyticsMonitoring, setAnalyticsUserId, trackScreenVisit } from "@/lib/analytics";
 import {
   NotoSansDevanagari_400Regular,
   NotoSansDevanagari_700Bold,
 } from "@expo-google-fonts/noto-sans-devanagari";
+
+// ── NEW: custom splash ──────────────────────────────────────────────────────
+import MeroKitabSplash from "@/components/SplashScreen";
 
 // Conditionally import KeyboardProvider — it uses native modules that are
 // unavailable in Expo Go and on web. Fall back to a plain View wrapper.
@@ -35,7 +65,7 @@ if (Platform.OS !== "web") {
   };
 }
 
-const PUBLIC_ROUTES = new Set(["", "login", "signup", "reset-password", "onboarding", "oauthredirect"]);
+const PUBLIC_ROUTES = new Set(["", "(tabs)", "book", "categories", "login", "signup", "reset-password", "onboarding", "oauthredirect"]);
 const OAUTH_QUERY_KEYS = ["code", "id_token", "access_token", "error", "error_description"] as const;
 
 function hasOAuthQueryParams(params: Record<string, string | string[] | undefined>) {
@@ -46,7 +76,7 @@ function hasOAuthQueryParams(params: Record<string, string | string[] | undefine
   }
   return false;
 }
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function FontBootFailure({ error }: { error: Error }) {
   const [isReloading, setIsReloading] = useState(false);
@@ -84,8 +114,9 @@ function FontBootFailure({ error }: { error: Error }) {
 }
 
 function RootLayoutNav() {
-  const { hasSeenOnboarding, isLoggedIn, isLoading, isGoogleAuthInProgress } = useSessionState();
+  const { hasSeenOnboarding, isLoggedIn, isLoading, isGoogleAuthInProgress, profile } = useSessionState();
   const segments = useSegments();
+  const pathname = usePathname();
   const globalParams = useGlobalSearchParams();
 
   const firstSegment = segments[0] || "";
@@ -95,25 +126,36 @@ function RootLayoutNav() {
   useEffect(() => {
     if (isLoading) return;
     if (hasOAuthParams) return;
-    // Don't redirect while Google OAuth is being processed; googleLogin()
-    // will navigate directly to /(tabs) once authentication succeeds.
     if (isGoogleAuthInProgress) return;
     if (!hasSeenOnboarding && firstSegment !== "onboarding") {
       router.replace("/onboarding");
       return;
     }
     if (hasSeenOnboarding && firstSegment === "onboarding") {
-      router.replace(isLoggedIn ? "/(tabs)" : "/login");
+      router.replace(isLoggedIn ? "/(tabs)" : "/(tabs)");
       return;
     }
     if (!isLoggedIn && !isPublicRoute) {
       router.replace("/login");
       return;
     }
-    if (isLoggedIn && isPublicRoute && firstSegment !== "onboarding") {
+    if (isLoggedIn && (firstSegment === "login" || firstSegment === "signup" || firstSegment === "reset-password")) {
       router.replace("/(tabs)");
     }
   }, [isLoading, hasOAuthParams, isLoggedIn, isPublicRoute, hasSeenOnboarding, firstSegment, isGoogleAuthInProgress]);
+
+  useEffect(() => {
+    const stableUserId = (profile?.id || profile?.userId || "").trim();
+    setAnalyticsUserId(stableUserId || null);
+  }, [profile?.id, profile?.userId]);
+
+  useEffect(() => {
+    if (!pathname) return;
+    void trackScreenVisit(pathname, {
+      segment: firstSegment || "root",
+      isLoggedIn,
+    });
+  }, [pathname, firstSegment, isLoggedIn]);
 
   if (isLoading) return null;
 
@@ -146,17 +188,10 @@ function RootLayoutNav() {
   );
 }
 
-function SplashHider({ fontsLoaded, fontError }: { fontsLoaded: boolean; fontError: Error | null }) {
-  const { isLoading } = useSessionState();
-  useEffect(() => {
-    if ((fontsLoaded || fontError) && !isLoading) {
-      SplashScreen.hideAsync().catch(() => { });
-    }
-  }, [fontError, fontsLoaded, isLoading]);
-  return null;
-}
 
-export default function RootLayout() {
+function RootLayoutContent() {
+  const [splashDone, setSplashDone] = useState(false);
+
   const [fontsLoaded, fontError] = useFonts({
     ...Ionicons.font,
     ...Feather.font,
@@ -171,39 +206,48 @@ export default function RootLayout() {
 
   useEffect(() => {
     void initializeAds();
+    void initAnalyticsMonitoring();
   }, []);
 
-  // No longer need nav sanitization guard — onboarding state is now robust
+  // Determine what to render
+  const showApp = fontsLoaded && !fontError && splashDone;
 
   return (
-    <ErrorBoundary>
-      <AppProvider>
-        <AetherGrid />
-        <SplashHider fontsLoaded={fontsLoaded} fontError={fontError} />
-        {fontError ? (
-          <FontBootFailure error={fontError} />
-        ) : fontsLoaded ? (
-          <GestureHandlerRootView style={styles.container}>
-            <KeyboardProviderWrapper>
-              <MUIProvider>
-                <RootLayoutNav />
-              </MUIProvider>
-            </KeyboardProviderWrapper>
-          </GestureHandlerRootView>
-        ) : (
-          <View style={styles.bootPlaceholder} />
-        )}
-      </AppProvider>
-    </ErrorBoundary>
+    <View style={styles.container}>
+      <AetherGrid />
+      
+      {fontError ? (
+        <FontBootFailure error={fontError} />
+      ) : showApp ? (
+        <GestureHandlerRootView style={styles.container}>
+          <KeyboardProviderWrapper>
+            <MUIProvider>
+              <RootLayoutNav />
+            </MUIProvider>
+          </KeyboardProviderWrapper>
+        </GestureHandlerRootView>
+      ) : (
+        <MeroKitabSplash onFinish={() => setSplashDone(true)} />
+      )}
+    </View>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <AppProvider>
+      <ErrorBoundary>
+        <RootLayoutContent />
+      </ErrorBoundary>
+    </AppProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  bootPlaceholder: { flex: 1, backgroundColor: "#041D17" },
+  container: { flex: 1, backgroundColor: "#031A14" },
   fontErrorScreen: {
     flex: 1,
-    backgroundColor: "#041D17",
+    backgroundColor: "#031A14",
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 24,
@@ -239,7 +283,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#10B981",
   },
   fontErrorButtonText: {
-    color: "#041D17",
+    color: "#031A14",
     fontSize: 15,
     fontWeight: "700",
     textAlign: "center",

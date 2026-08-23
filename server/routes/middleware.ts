@@ -34,11 +34,17 @@ export { JWT_SECRET, IS_PRODUCTION };
 /**
  * Requires a valid JWT token. Sets `req.userId` on success.
  */
-export function authMiddleware(req: Request, res: Response, next: NextFunction) {
+export async function authMiddleware(req: Request, res: Response, next: NextFunction) {
   const token = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.token;
   if (!token) return res.status(401).json({ error: "Not authenticated" });
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
+    if (decoded.tokenVersion !== undefined) {
+      const user = await db.prepare("SELECT token_version FROM users WHERE id = ?").get(decoded.userId as string);
+      if (!user || user.token_version !== decoded.tokenVersion) {
+        return res.status(401).json({ error: "Session expired, please login again" });
+      }
+    }
     req.userId = decoded.userId as string;
     next();
   } catch {
@@ -56,8 +62,12 @@ export async function adminMiddleware(req: Request, res: Response, next: NextFun
     const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
     const userId = decoded.userId as string;
 
-    const user = await db.prepare("SELECT is_admin FROM users WHERE id = ?").get(userId);
-    if (!user || !asBooleanDbFlag(user.is_admin)) {
+    const user = await db.prepare("SELECT is_admin, token_version FROM users WHERE id = ?").get(userId);
+    if (!user) return res.status(401).json({ error: "Invalid token" });
+    if (decoded.tokenVersion !== undefined && user.token_version !== decoded.tokenVersion) {
+      return res.status(401).json({ error: "Session expired, please login again" });
+    }
+    if (!asBooleanDbFlag(user.is_admin)) {
       return res.status(403).json({ error: "Admin access required" });
     }
 
@@ -71,12 +81,19 @@ export async function adminMiddleware(req: Request, res: Response, next: NextFun
 /**
  * Optionally extracts userId from JWT if present (does not require auth).
  */
-export function optionalAuth(req: Request, _res: Response, next: NextFunction) {
+export async function optionalAuth(req: Request, _res: Response, next: NextFunction) {
   const token = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.token;
   if (token) {
     try {
       const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
-      req.userId = decoded.userId as string;
+      if (decoded.tokenVersion !== undefined) {
+        const user = await db.prepare("SELECT token_version FROM users WHERE id = ?").get(decoded.userId as string);
+        if (user && user.token_version === decoded.tokenVersion) {
+          req.userId = decoded.userId as string;
+        }
+      } else {
+        req.userId = decoded.userId as string;
+      }
     } catch {
       // Token invalid; continue as unauthenticated
     }

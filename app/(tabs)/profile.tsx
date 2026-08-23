@@ -20,7 +20,7 @@ import {
   unlockPremiumFeature,
 } from "@/lib/premium-features";
 
-type ProfileTab = "listings" | "orders" | "messages";
+type ProfileTab = "listings" | "favorites" | "orders" | "messages";
 const PROFILE_IMAGE_CHANGED_AT_KEY = "mk_profile_image_changed_at";
 const PROFILE_IMAGE_CHANGE_LOCK_DAYS = 60;
 const EDIT_UNLOCK_DURATION_MS = 24 * 60 * 60 * 1000;
@@ -28,7 +28,7 @@ const EDIT_UNLOCK_DURATION_MS = 24 * 60 * 60 * 1000;
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const { profile, updateProfile, colors, isLoggedIn, logout } = useSessionState();
-  const { books, removeBook } = useBooksState();
+  const { books, removeBook, favorites } = useBooksState();
   const { orders } = useCartState();
   const { chats } = useChatsState();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
@@ -158,6 +158,27 @@ export default function ProfileScreen() {
       method: order.paymentMethod,
       date: new Date(order.createdAt).toLocaleString(),
       status: order.status,
+      onCancel: () => handleCancelOrder(order.id)
+    });
+  }
+
+  function handleCancelOrder(orderId: string) {
+    showAlert({
+      title: "Cancel Order",
+      message: "Are you sure you want to cancel this pending order?",
+      type: "warning",
+      confirmText: "Yes, Cancel",
+      cancelText: "No",
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          const { cancelOrderApi } = await import("@/lib/mobile-api");
+          await cancelOrderApi(orderId);
+          showToast("Order cancelled successfully", "success");
+        } catch (e: any) {
+          showToast(e.message || "Failed to cancel order", "error");
+        }
+      }
     });
   }
 
@@ -242,14 +263,14 @@ export default function ProfileScreen() {
 
         {/* Tab Selector */}
         <View style={[styles.tabContainer, { backgroundColor: colors.surface }]}>
-          {(["listings", "orders", "messages"] as ProfileTab[]).map(tab => (
+          {(["listings", "favorites", "orders", "messages"] as ProfileTab[]).map(tab => (
             <Pressable
               key={tab}
               style={[styles.tab, activeTab === tab && { borderBottomColor: colors.primary }]}
               onPress={() => setActiveTab(tab)}
             >
               <Text style={[styles.tabText, { color: activeTab === tab ? colors.primary : colors.textTertiary }]}>
-                {tab === "listings" ? "My Listings" : tab === "orders" ? "Orders" : "Messages"}
+                {tab === "listings" ? "My Listings" : tab === "favorites" ? "Wishlist" : tab === "orders" ? "Orders" : "Messages"}
               </Text>
               {tab === "messages" && chats.some(c => c.unreadCount > 0) && <View style={[styles.tabBadge, { backgroundColor: colors.error }]} />}
             </Pressable>

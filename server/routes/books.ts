@@ -1,8 +1,9 @@
 /**
  * @module routes/books
  * Book listing routes: CRUD, detect, favorites, cart, my-books.
- *
  * @route GET    /api/books
+ * @route GET    /api/books/recommendations
+ * @route GET    /api/books/:id/similar
  * @route GET    /api/books/:id
  * @route POST   /api/books
  * @route POST   /api/books/detect
@@ -22,6 +23,7 @@ import { v4 as uuidv4 } from "uuid";
 import { db } from "../database";
 import { authMiddleware, optionalAuth, cacheMiddleware } from "./middleware";
 import { deleteCachePattern } from "../redis";
+import { encryptField, decryptField } from "../utils/encryption";
 import {
   parseBody,
   toNumber,
@@ -42,6 +44,9 @@ import {
   sendFirebasePush,
   bookUpload,
   imageUpload,
+  validateFilesBuffer,
+  ALLOWED_IMAGE_MIME_TYPES,
+  ALLOWED_BOOK_MIME_TYPES,
 } from "./helpers";
 import { createBookSchema } from "./schemas";
 import t from "../i18n";
@@ -166,7 +171,14 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       const distance = hasUserCoords && hasValidCoordinates(row.latitude, row.longitude) ? getDistance(userLat as number, userLng as number, row.latitude, row.longitude) : null;
       const rawFavorited = row.is_favorited;
       const isFavorited = rawFavorited === true || rawFavorited === 1 || String(rawFavorited).toLowerCase() === "1" || String(rawFavorited).toLowerCase() === "true" || String(rawFavorited).toLowerCase() === "t";
-      return { ...row, distance, is_favorited: isFavorited };
+      return { 
+        ...row, 
+        distance, 
+        is_favorited: isFavorited,
+        location_name: row.location_name ? decryptField(row.location_name) : null,
+        pickup_location: row.pickup_location ? decryptField(row.pickup_location) : null,
+        seller_location: row.seller_location ? decryptField(row.seller_location) : null,
+      };
     });
     const totalQuery = `SELECT COUNT(*) as count FROM books b WHERE ${whereClauses.join(" AND ")}`;
     const total = await db.prepare(totalQuery).get(...whereParams);
@@ -191,7 +203,13 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       WHERE r.book_id = ? ORDER BY r.created_at DESC LIMIT 10
     `).all(req.params.id)) as any[];
     const isFavorited = (req as any).userId ? !!(await db.prepare("SELECT 1 FROM favorites WHERE user_id = ? AND book_id = ?").get((req as any).userId, req.params.id)) : false;
-    res.json({ ...book, reviews, is_favorited: isFavorited, seller_level_info: sellerLevel });
+    const decryptedBook = {
+      ...book,
+      location_name: book.location_name ? decryptField(book.location_name) : null,
+      pickup_location: book.pickup_location ? decryptField(book.pickup_location) : null,
+      seller_location: book.seller_location ? decryptField(book.seller_location) : null,
+    };
+    res.json({ ...decryptedBook, reviews, is_favorited: isFavorited, seller_level_info: sellerLevel });
   });
 
   /** @route POST /api/books — Create a new book listing with images and PDF */
@@ -202,7 +220,8 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       { name: "image", maxCount: 1 },
       { name: "pdf", maxCount: 1 },
     ]),
-    async (req, res) => {
+      validateFilesBuffer(ALLOWED_BOOK_MIME_TYPES),
+      async (req, res) => {
       const input = parseBody(createBookSchema, req.body, res);
       if (!input) return;
       try {
@@ -270,10 +289,13 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
         const sellerHasCoords = hasValidCoordinates(user.latitude, user.longitude);
         const sellerLatitude = sellerHasCoords ? toNumber(user.latitude) : null;
         const sellerLongitude = sellerHasCoords ? toNumber(user.longitude) : null;
+        const encryptedLocationName = user.location_name ? encryptField(user.location_name) : null;
+        const encryptedPickupLocation = input.pickup_location ? encryptField(input.pickup_location) : null;
         if (isSoftcopy && !imageUrl) {
           imageUrl = await createSoftcopyCoverImage({ title: input.title, author: effectiveAuthor || "Unknown", sellerName: String(user.name || "Seller"), categories });
         }
         const id = uuidv4();
+        const bookStatus = pdfFile ? "pending_review" : "active";
         const insertBook = db.transaction(async () => {
           await db.prepare(`
             INSERT INTO books (
@@ -289,8 +311,15 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
             input.language || "English", input.pages || 0, boolFromUnknown(input.negotiable) ? 1 : 0,
             imageUrl, String(mlResult.detected_title || ""), String(mlResult.detected_publisher || ""),
             toNumber(mlResult.confidence, 0), sellerLatitude, sellerLongitude,
-            user.location_name, imageUrl ? 1 : 0, input.pickup_location || "", "active",
+            encryptedLocationName, imageUrl ? 1 : 0, encryptedPickupLocation, bookStatus,
           );
+          if (pdfFile) {
+            const reviewId = uuidv4();
+            await db.prepare(`
+              INSERT INTO pdf_reviews (id, book_id, uploader_id, status, review_deadline, created_at, updated_at)
+              VALUES (?, ?, ?, 'pending', NOW() + INTERVAL '3 days', NOW(), NOW())
+            `).run(reviewId, id, req.userId);
+          }
         });
         await insertBook();
         if (sellerHasCoords) {
@@ -310,11 +339,13 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
             categories: categories.join(","), is_softcopy: isSoftcopy ? 1 : 0,
             pdf_url: pdfUrl, image_url: imageUrl, latitude: sellerLatitude,
             longitude: sellerLongitude, location_name: user.location_name,
-            status: "active", created_at: new Date().toISOString(),
+            pickup_location: input.pickup_location || "",
+            status: bookStatus, created_at: new Date().toISOString(),
           },
         });
         void deleteCachePattern("cache:/api/books*");
-        res.json({ id, image_url: imageUrl, pdf_url: pdfUrl, categories, is_softcopy: isSoftcopy, ml_result: mlResult, message: t("books.created") });
+        const reviewStatus = pdfFile ? "pending_review" : undefined;
+        res.json({ id, image_url: imageUrl, pdf_url: pdfUrl, categories, is_softcopy: isSoftcopy, ml_result: mlResult, review_status: reviewStatus, message: pdfFile ? t("pdf_review.pending" as any) : t("books.created") });
       } catch (e) {
         const message = (e as Error)?.message || "Unable to create book";
         const status = e instanceof Error && ("code" in e || e.message === t("books.image_invalid") || e.message === t("books.image_rejected") || e.message === t("books.pdf_invalid") || e.message === t("books.price_required") || e.message === t("books.softcopy_price_invalid") || e.message === t("books.phone_required")) ? 400 : 500;
@@ -324,7 +355,7 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
   );
 
   /** @route POST /api/books/detect — Detect whether an uploaded image is a book cover */
-  app.post("/api/books/detect", authMiddleware, imageUpload.single("image"), async (req, res) => {
+  app.post("/api/books/detect", authMiddleware, imageUpload.single("image"), validateFilesBuffer(ALLOWED_IMAGE_MIME_TYPES), async (req, res) => {
     try {
       if (!req.file) return res.status(400).json({ error: t("books.no_image") });
       if (!detectImageFormat(req.file.buffer)) return res.status(400).json({ error: t("books.image_invalid") });
@@ -354,7 +385,8 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       { name: "image", maxCount: 1 },
       { name: "pdf", maxCount: 1 },
     ]),
-    async (req, res) => {
+      validateFilesBuffer(ALLOWED_BOOK_MIME_TYPES),
+      async (req, res) => {
       try {
         const book = (await db.prepare("SELECT seller_id, is_softcopy, price, image_url, pdf_url FROM books WHERE id = ?").get(req.params.id)) as { seller_id: string; is_softcopy: number; price: number; image_url: string; pdf_url: string } | undefined;
         if (!book) return res.status(404).json({ error: t("books.not_found") });
@@ -504,7 +536,176 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       params.push(String(status));
     }
     query += " ORDER BY created_at DESC";
-    const books = await db.prepare(query).all(...params);
+    const booksRaw = await db.prepare(query).all(...params);
+    const books = booksRaw.map((book: any) => ({
+      ...book,
+      location_name: book.location_name ? decryptField(book.location_name) : null,
+      pickup_location: book.pickup_location ? decryptField(book.pickup_location) : null,
+    }));
     res.json({ books });
+  });
+
+  /** @route GET /api/pdf-reviews/my — Seller checks their PDF review statuses */
+  app.get("/api/pdf-reviews/my", authMiddleware, async (req, res) => {
+    try {
+      const reviews = (await db.prepare(`
+        SELECT pr.id, pr.book_id, pr.status, pr.review_deadline, pr.rejection_reason, pr.notes,
+               pr.created_at, pr.updated_at, b.title as book_title, b.image_url as book_image
+        FROM pdf_reviews pr
+        JOIN books b ON pr.book_id = b.id
+        WHERE pr.uploader_id = ?
+        ORDER BY pr.created_at DESC
+      `).all(req.userId)) as any[];
+      res.json({ reviews });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  /** @route GET /api/books/recommendations — Get personalized or trending book recommendations */
+  app.get("/api/books/recommendations", optionalAuth, async (req, res) => {
+    try {
+      const limit = Math.min(20, Math.max(1, toNumber(req.query.limit, 12)));
+      let books: any[] = [];
+      const excludeIds = new Set<string>();
+      let userCategories: string[] = [];
+
+      if (req.userId) {
+        // Collect categories from user's favorites and cart history
+        const historyRows = await db.prepare(`
+          SELECT b.categories, b.category, b.id
+          FROM books b
+          WHERE b.id IN (
+            SELECT book_id FROM favorites WHERE user_id = ?
+            UNION
+            SELECT book_id FROM cart WHERE user_id = ?
+          )
+        `).all(req.userId, req.userId);
+
+        for (const row of historyRows as any[]) {
+          excludeIds.add(row.id);
+          const cats = row.categories ? row.categories.split(",") : [row.category || "Fiction"];
+          userCategories.push(...cats);
+        }
+      }
+
+      // Count frequency of categories
+      const categoryCounts = userCategories.reduce((acc, cat) => {
+        acc[cat] = (acc[cat] || 0) + 1;
+        return acc;
+      }, {} as Record<string, number>);
+
+      // Sort categories by frequency
+      const topCategories = Object.entries(categoryCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map((c) => c[0].trim())
+        .filter(Boolean);
+
+      let query = `
+        SELECT b.*, u.name as seller_name, u.avatar_url as seller_avatar 
+        FROM books b 
+        JOIN users u ON b.seller_id = u.id 
+        WHERE b.status = 'active'
+      `;
+      const queryParams: unknown[] = [];
+
+      if (req.userId) {
+        query += ` AND b.seller_id != ?`;
+        queryParams.push(req.userId);
+      }
+
+      if (excludeIds.size > 0) {
+        query += ` AND b.id NOT IN (${Array.from(excludeIds).map(() => '?').join(',')})`;
+        queryParams.push(...Array.from(excludeIds));
+      }
+
+      const getTopBooks = async (limitNum: number) => {
+        const popQuery = query + ` ORDER BY (b.views + b.favorites_count * 5) DESC, b.created_at DESC LIMIT ?`;
+        return await db.prepare(popQuery).all(...queryParams, limitNum);
+      };
+
+      if (topCategories.length > 0) {
+        const catConditions = topCategories.map(() => `(b.category = ? OR b.categories LIKE ?)`).join(' OR ');
+        const catParams = topCategories.flatMap(cat => [cat, `%${cat}%`]);
+        
+        const recQuery = query + ` AND (${catConditions}) ORDER BY (b.views + b.favorites_count * 2) DESC, b.created_at DESC LIMIT ?`;
+        const recBooks = await db.prepare(recQuery).all(...queryParams, ...catParams, limit);
+        
+        books = recBooks;
+        // Fill the rest with popular books if recommendations are not enough
+        if (books.length < limit) {
+          excludeIds.forEach((id) => excludeIds.add(id));
+          const popBooks = await getTopBooks(limit - books.length);
+          books = [...books, ...popBooks];
+          // Remove duplicates if any
+          const uniqueBooks = [];
+          const seen = new Set();
+          for (const rawBook of books) {
+             if (!seen.has(rawBook.id)) {
+                 seen.add(rawBook.id);
+                 uniqueBooks.push(rawBook);
+             }
+          }
+          books = uniqueBooks;
+        }
+      } else {
+        // Guest or user with no history -> top popular books
+        books = await getTopBooks(limit) as any[];
+      }
+      
+      const booksWithFavorited = books.map((row: any) => ({ ...row, is_favorited: false }));
+      res.json({ books: booksWithFavorited });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  /** @route GET /api/books/:id/similar — Get books similar to a specific book */
+  app.get("/api/books/:id/similar", optionalAuth, async (req, res) => {
+    try {
+      const limit = Math.min(15, Math.max(1, toNumber(req.query.limit, 10)));
+      const bookId = req.params.id;
+      
+      const referenceBook = await db.prepare("SELECT category, categories, author FROM books WHERE id = ?").get(bookId) as any;
+      if (!referenceBook) {
+        return res.status(404).json({ error: t("books.not_found") });
+      }
+
+      const primaryCat = referenceBook.category || "Fiction";
+      const author = referenceBook.author?.trim();
+
+      let query = `
+        SELECT b.*, u.name as seller_name, u.avatar_url as seller_avatar 
+        FROM books b 
+        JOIN users u ON b.seller_id = u.id 
+        WHERE b.status = 'active' AND b.id != ?
+      `;
+      const params: unknown[] = [bookId];
+
+      if (req.userId) {
+        query += " AND b.seller_id != ?";
+        params.push(req.userId);
+      }
+
+      // Recommend by same author, otherwise by primary category
+      if (author && author.toLowerCase() !== "unknown" && author.toLowerCase() !== "unknown author") {
+        query += ` AND (b.author LIKE ? OR b.category = ?)`;
+        params.push(`%${author}%`, primaryCat);
+      } else {
+        query += ` AND b.category = ?`;
+        params.push(primaryCat);
+      }
+
+      query += ` ORDER BY b.views DESC LIMIT ?`;
+      params.push(limit);
+
+      const similarBooks = await db.prepare(query).all(...params);
+      const booksWithFavorited = similarBooks.map((row: any) => ({ ...row, is_favorited: false }));
+      
+      res.json({ books: booksWithFavorited });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
   });
 }

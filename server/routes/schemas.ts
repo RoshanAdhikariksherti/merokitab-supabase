@@ -155,3 +155,52 @@ export const createCategorySchema = z.object({
   icon: z.string().trim().max(100).optional(),
   status: z.enum(["active", "inactive"]).optional(),
 });
+
+const analyticsString = (max: number) => z.string().trim().min(1).max(max);
+const analyticsOptionalString = (max: number) => z.string().trim().max(max).optional();
+
+export const analyticsEventSchema = z.object({
+  sessionId: analyticsString(128),
+  eventName: analyticsString(96),
+  screenName: analyticsOptionalString(120),
+  buttonName: analyticsOptionalString(120),
+  funnelName: analyticsOptionalString(96),
+  funnelStep: analyticsOptionalString(96),
+  properties: z.record(z.string(), z.unknown()).optional(),
+  platform: analyticsOptionalString(40),
+  appVersion: analyticsOptionalString(40),
+  deviceOs: analyticsOptionalString(80),
+  networkState: analyticsOptionalString(40),
+});
+
+export const analyticsErrorSchema = z.object({
+  sessionId: analyticsString(128),
+  errorName: analyticsOptionalString(120),
+  errorMessage: analyticsString(2000),
+  errorStack: analyticsOptionalString(8000),
+  screenName: analyticsOptionalString(120),
+  source: analyticsOptionalString(40),
+  severity: analyticsOptionalString(24),
+  context: z.record(z.string(), z.unknown()).optional(),
+  platform: analyticsOptionalString(40),
+  appVersion: analyticsOptionalString(40),
+});
+
+export const analyticsPerformanceSchema = z.object({
+  sessionId: analyticsString(128),
+  metricName: analyticsString(120),
+  durationMs: z.coerce.number().finite().nonnegative(),
+  screenName: analyticsOptionalString(120),
+  category: analyticsOptionalString(40),
+  context: z.record(z.string(), z.unknown()).optional(),
+  platform: analyticsOptionalString(40),
+  appVersion: analyticsOptionalString(40),
+});
+
+export const recommendationPreferencesSchema = z.object({
+  location: z.string().trim().max(100).optional(),
+  preferred_categories: z.array(z.string().trim().max(50)).max(10).optional(),
+  preferred_price_min: z.coerce.number().finite().nonnegative().max(100000).optional(),
+  preferred_price_max: z.coerce.number().finite().nonnegative().max(100000).optional(),
+  preferred_conditions: z.array(z.enum(["new", "like_new", "good", "fair", "poor"])).max(5).optional(),
+});

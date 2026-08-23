@@ -1,0 +1,108 @@
+import React from 'react';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { useSessionState } from '@/context/AppContext';
+import { useMUI } from '@/components/MaterialUI';
+import { requestPreciseLocation } from '@/lib/location-permission';
+import EditProfileScreen from '../edit-profile';
+
+jest.mock('@/context/AppContext', () => ({
+  useSessionState: jest.fn(),
+}));
+
+jest.mock('@/components/MaterialUI', () => ({
+  useMUI: jest.fn(),
+}));
+
+jest.mock('@/lib/location-permission', () => ({
+  requestPreciseLocation: jest.fn().mockResolvedValue({ granted: false }),
+}));
+
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn().mockResolvedValue(null),
+  setItem: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock('expo-location', () => ({
+  reverseGeocodeAsync: jest.fn().mockResolvedValue([]),
+}));
+
+jest.mock('expo-image-picker', () => ({
+  requestMediaLibraryPermissionsAsync: jest.fn(),
+  launchImageLibraryAsync: jest.fn(),
+}));
+
+jest.mock('expo-haptics', () => ({
+  notificationAsync: jest.fn(),
+  NotificationFeedbackType: { Success: 'success' },
+}));
+
+jest.mock('@/lib/mobile-api', () => ({
+  updateLocationApi: jest.fn(),
+}));
+
+jest.mock('@/lib/media-optimizer', () => ({
+  optimizeImageForUpload: jest.fn(),
+}));
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+
+const colors = {
+  primary: '#10B981',
+  background: '#041D17',
+  card: '#06352A',
+  border: 'rgba(255,255,255,0.2)',
+  inputBg: '#052A21',
+  textPrimary: '#FFFFFF',
+  textSecondary: 'rgba(255,255,255,0.7)',
+  textTertiary: 'rgba(255,255,255,0.5)',
+  gradient1: '#10B981',
+  gradient2: '#059669',
+};
+
+describe('EditProfileScreen', () => {
+  const mockShowToast = jest.fn();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (useSessionState as jest.Mock).mockReturnValue({
+      profile: {
+        name: 'Test User',
+        email: 'user@example.com',
+        phone: '9800',
+        location: 'Kathmandu',
+      },
+      updateProfile: jest.fn().mockResolvedValue({ avatarUploaded: false }),
+      colors,
+    });
+    (useMUI as jest.Mock).mockReturnValue({
+      showToast: mockShowToast,
+      showSuccess: jest.fn(),
+    });
+  });
+
+  it('renders edit profile heading', async () => {
+    const { getByText } = render(<EditProfileScreen />);
+    await waitFor(() => {
+      expect(requestPreciseLocation).toHaveBeenCalled();
+    });
+    expect(getByText('Edit Profile')).toBeTruthy();
+    expect(getByText('Basic Information')).toBeTruthy();
+  });
+
+  it('validates empty name on save', async () => {
+    const { getByText, getByPlaceholderText } = render(<EditProfileScreen />);
+
+    await waitFor(() => {
+      expect(requestPreciseLocation).toHaveBeenCalled();
+    });
+
+    fireEvent.changeText(getByPlaceholderText('Your full name'), '');
+    fireEvent.press(getByText('Save'));
+
+    await waitFor(() => {
+      expect(mockShowToast).toHaveBeenCalledWith('Name is required.', 'warning');
+    });
+  });
+});

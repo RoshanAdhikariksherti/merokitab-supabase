@@ -37,6 +37,7 @@ interface OrderItem { title: string; author: string; price: number; }
 interface OrderReceiptData {
   orderId: string; items: OrderItem[]; total: number;
   method: string; date: string; status: string;
+  onCancel?: () => void;
 }
 
 interface MUIContextValue {
@@ -524,15 +525,24 @@ function OrderReceiptModal({ visible, order, onClose }: {
           </ScrollView>
 
           {/* Actions */}
-          <View style={s.receiptActions}>
-            <Pressable style={s.receiptBtnOutline} onPress={handleClose}>
+          <View style={[s.receiptActions, { flexWrap: "wrap", justifyContent: "space-between" }]}>
+            <Pressable style={[s.receiptBtnOutline, { flex: 1, minWidth: "45%", marginBottom: 8 }]} onPress={handleClose}>
               <Ionicons name="download-outline" size={16} color="#194a7a" />
               <Text style={s.receiptBtnOutlineTxt}>Download</Text>
             </Pressable>
-            <Pressable style={s.receiptBtnPrimary} onPress={handleClose}>
+            <Pressable style={[s.receiptBtnPrimary, { flex: 1, minWidth: "45%", marginBottom: 8, marginLeft: 8 }]} onPress={handleClose}>
               <Ionicons name="print-outline" size={16} color="#fff" />
               <Text style={s.receiptBtnPrimaryTxt}>Print</Text>
             </Pressable>
+            {order.status === 'pending' && order.onCancel && (
+              <Pressable 
+                style={[s.receiptBtnOutline, { borderColor: "#DC2626", flex: 1, minWidth: "100%", marginTop: 4 }]} 
+                onPress={() => { handleClose(); setTimeout(() => order.onCancel!(), 300); }}
+              >
+                <Ionicons name="close-circle-outline" size={16} color="#DC2626" />
+                <Text style={[s.receiptBtnOutlineTxt, { color: "#DC2626" }]}>Cancel Order</Text>
+              </Pressable>
+            )}
           </View>
         </Animated.View>
       </View>

@@ -1,0 +1,42 @@
+FAIL components/__tests__/MaterialUI.test.tsx
+  MaterialUI System
+    √ shows toast when showToast is called (464 ms)
+    √ shows alert dialog when showAlert is called (17 ms)
+    √ shows success modal when showSuccess is called (17 ms)
+    √ shows warning modal when showWarning is called (15 ms)
+    × shows order receipt modal when showOrderReceipt is called (22 ms)
+    × shows payment modal when showPaymentModal is called (16 ms)
+
+  ● MaterialUI System › shows order receipt modal when showOrderReceipt is called
+
+    Found multiple elements with text: Rs. 500
+
+    [0m [90m 120 |[39m     expect(getByText([32m'Order Receipt'[39m))[33m.[39mtoBeTruthy()[33m;[39m
+     [90m 121 |[39m     expect(getByText([32m'Book 1'[39m))[33m.[39mtoBeTruthy()[33m;[39m
+    [31m[1m>[22m[39m[90m 122 |[39m     expect(getByText([32m'Rs. 500'[39m))[33m.[39mtoBeTruthy()[33m;[39m
+     [90m     |[39m            [31m[1m^[22m[39m
+     [90m 123 |[39m   })[33m;[39m
+     [90m 124 |[39m
+     [90m 125 |[39m   it([32m'shows payment modal when showPaymentModal is called'[39m[33m,[39m () [33m=>[39m {[0m
+
+      at Object.getByText (components/__tests__/MaterialUI.test.tsx:122:12)
+
+  ● MaterialUI System › shows payment modal when showPaymentModal is called
+
+    Found multiple elements with text: Rs. 1000
+
+    [0m [90m 132 |[39m     fireEvent[33m.[39mpress(getByText([32m'Show Payment'[39m))[33m;[39m
+     [90m 133 |[39m     expect(getByText([32m'Khalti Payment'[39m))[33m.[39mtoBeTruthy()[33m;[39m
+    [31m[1m>[22m[39m[90m 134 |[39m     expect(getByText([32m'Rs. 1000'[39m))[33m.[39mtoBeTruthy()[33m;[39m
+     [90m     |[39m            [31m[1m^[22m[39m
+     [90m 135 |[39m   })[33m;[39m
+     [90m 136 |[39m })[33m;[39m
+     [90m 137 |[39m[0m
+
+      at Object.getByText (components/__tests__/MaterialUI.test.tsx:134:12)
+
+Test Suites: 1 failed, 1 total
+Tests:       2 failed, 4 passed, 6 total
+Snapshots:   0 total
+Time:        1.884 s, estimated 2 s
+Ran all test suites matching /MaterialUI.test.tsx/i.

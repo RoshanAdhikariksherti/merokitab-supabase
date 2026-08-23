@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
   View, Text, StyleSheet, FlatList, Pressable, Dimensions,
 } from "react-native";
@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSessionState } from "@/context/AppContext";
+import { trackButtonClick, trackFunnelStep } from "@/lib/analytics";
 
 const { width, height } = Dimensions.get("window");
 
@@ -14,6 +15,9 @@ export default function OnboardingScreen() {
   const { setHasSeenOnboarding, colors } = useSessionState();
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
+  const completedRef = useRef(false);
+  const viewedStepsRef = useRef<Set<number>>(new Set());
+  const activeIndexRef = useRef(0);
 
   const slides = [
     {
@@ -42,15 +46,51 @@ export default function OnboardingScreen() {
     },
   ];
 
-  async function handleComplete() {
+  useEffect(() => {
+    activeIndexRef.current = activeIndex;
+  }, [activeIndex]);
+
+  useEffect(() => {
+    void trackFunnelStep("onboarding", "started", { entry: "screen" });
+    return () => {
+      if (!completedRef.current) {
+        void trackFunnelStep("onboarding", "drop_off", {
+          lastStepIndex: activeIndexRef.current + 1,
+          totalSteps: slides.length,
+        });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const currentStep = activeIndex + 1;
+    if (viewedStepsRef.current.has(currentStep)) return;
+    viewedStepsRef.current.add(currentStep);
+    void trackFunnelStep("onboarding", "step_view", {
+      stepIndex: currentStep,
+      totalSteps: slides.length,
+    });
+  }, [activeIndex, slides.length]);
+
+  async function handleComplete(source: "skip" | "next") {
+    completedRef.current = true;
+    void trackFunnelStep("onboarding", "completed", {
+      source,
+      completedAtStep: activeIndex + 1,
+      totalSteps: slides.length,
+    });
     await setHasSeenOnboarding(true);
   }
 
   function handleNext() {
+    void trackButtonClick("onboarding_next", {
+      screenName: "/onboarding",
+      properties: { stepIndex: activeIndex + 1 },
+    });
     if (activeIndex < slides.length - 1) {
       flatListRef.current?.scrollToIndex({ index: activeIndex + 1 });
     } else {
-      handleComplete();
+      void handleComplete("next");
     }
   }
 
@@ -59,7 +99,7 @@ export default function OnboardingScreen() {
   }).current;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View testID="onboarding-screen" style={[styles.container, { backgroundColor: colors.background }]}>
       <FlatList
         ref={flatListRef}
         data={slides}
@@ -102,6 +142,7 @@ export default function OnboardingScreen() {
         </View>
 
         <Pressable
+          testID="onboarding-next-button"
           style={({ pressed }) => [styles.btn, { backgroundColor: colors.primary, opacity: pressed ? 0.9 : 1 }]}
           onPress={handleNext}
         >
@@ -111,7 +152,14 @@ export default function OnboardingScreen() {
           <Ionicons name="arrow-forward" size={18} color="#fff" />
         </Pressable>
 
-        <Pressable style={styles.skipBtn} onPress={handleComplete}>
+        <Pressable
+          testID="onboarding-skip-button"
+          style={styles.skipBtn}
+          onPress={() => {
+            void trackButtonClick("onboarding_skip", { screenName: "/onboarding" });
+            void handleComplete("skip");
+          }}
+        >
           <Text style={[styles.skipTitle, { color: colors.textTertiary }]}>Skip</Text>
         </Pressable>
       </View>

@@ -115,6 +115,47 @@ export function registerOrderRoutes(app: Express) {
     }
   });
 
+  /** @route POST /api/orders/:id/cancel — Cancel a pending order */
+  app.post("/api/orders/:id/cancel", authMiddleware, async (req, res) => {
+    try {
+      const order = await db.prepare("SELECT * FROM orders WHERE id = ? AND buyer_id = ? AND delivery_status = 'pending'").get(req.params.id, req.userId) as any;
+      if (!order) return res.status(404).json({ error: "Order not found or cannot be cancelled" });
+      
+      await db.prepare("UPDATE orders SET delivery_status = 'cancelled' WHERE id = ?").run(order.id);
+      
+      const items = await db.prepare("SELECT book_id FROM order_items WHERE order_id = ?").all(order.id) as any[];
+      for (const item of items) {
+        await db.prepare("UPDATE books SET status = 'active' WHERE id = ?").run(item.book_id);
+      }
+      
+      res.json({ message: "Order cancelled successfully" });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message || "Failed to cancel order" });
+    }
+  });
+
+  /** @route POST /api/coupons/validate — Validate a promo code */
+  app.post("/api/coupons/validate", authMiddleware, async (req, res) => {
+    try {
+      const { code } = req.body;
+      if (!code) return res.status(400).json({ error: "Code is required" });
+      
+      const coupon = await db.prepare("SELECT * FROM coupons WHERE code = ? AND status = 'active'").get(code.toUpperCase()) as any;
+      if (!coupon) return res.status(404).json({ error: "Invalid promo code" });
+      
+      if (coupon.max_uses > 0 && coupon.uses_count >= coupon.max_uses) {
+        return res.status(400).json({ error: "Promo code limit reached" });
+      }
+      if (coupon.expires_at && new Date(coupon.expires_at) < new Date()) {
+        return res.status(400).json({ error: "Promo code has expired" });
+      }
+      
+      res.json(coupon);
+    } catch (e: any) {
+      res.status(500).json({ error: e.message || "Failed to validate promo code" });
+    }
+  });
+
   /** @route GET /api/orders — List current user's orders (bought or sold) */
   app.get("/api/orders", authMiddleware, async (req, res) => {
     const { type = "bought", status } = req.query;

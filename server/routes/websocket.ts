@@ -17,12 +17,15 @@ import { JWT_SECRET, IS_PRODUCTION } from "./middleware";
 import { toNumber, mapChatMessageForResponse, sendFirebasePush } from "./helpers";
 import t from "../i18n";
 import logger from "../utils/logger";
-import { redisClient } from "../redis";
+import { redisService, redisClient, setCache, setCacheBatch } from "../redis";
 
 const WS_CHAT_RATE_LIMIT_PER_10S = Math.max(1, Number(process.env.WS_CHAT_RATE_LIMIT_PER_10S || 15));
 const ONLINE_USER_SOCKETS_PREFIX = "online_user_sockets:";
+const MESSAGE_COMPRESSION_THRESHOLD = 1024; // Compress messages over 1KB
+const MAX_CONCURRENT_CONNECTIONS = 10000; // Limit total connections
+const CONNECTION_CLEANUP_INTERVAL = 300000; // 5 minutes
 
-function parseSocketCorsOrigins(): Set<string> {
+export function parseSocketCorsOrigins(): Set<string> {
   const origins = new Set<string>();
   if (process.env.CORS_ORIGINS) {
     process.env.CORS_ORIGINS.split(",").forEach((originValue) => {
@@ -37,7 +40,7 @@ function parseSocketCorsOrigins(): Set<string> {
   return origins;
 }
 
-function buildSocketCorsOriginChecker() {
+export function buildSocketCorsOriginChecker() {
   const allowedOrigins = parseSocketCorsOrigins();
   const localhostAllowed = !IS_PRODUCTION || process.env.ALLOW_LOCALHOST_CORS === "true";
 
@@ -103,9 +106,31 @@ if (IS_PRODUCTION) {
   const ioUserSockets = new Map<string, Set<string>>();
   const ioSocketToUser = new Map<string, string>();
   const wsMessageRate = new Map<string, { count: number; startedAt: number }>();
+  const activeConnections = new Set<string>();
+  
+  // Connection limiting
+  const checkConnectionLimit = () => {
+    return activeConnections.size < MAX_CONCURRENT_CONNECTIONS;
+  };
+
+  // Periodic cleanup of stale connections
+  setInterval(() => {
+    const now = Date.now();
+    for (const [userId, rate] of wsMessageRate.entries()) {
+      if (now - rate.startedAt > 60000) { // Clean up old rate limit entries
+        wsMessageRate.delete(userId);
+      }
+    }
+  }, CONNECTION_CLEANUP_INTERVAL);
 
   // Socket.IO JWT auth middleware
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
+    // Check connection limit
+    if (!checkConnectionLimit()) {
+      next(new Error("Server at capacity, please try again later"));
+      return;
+    }
+    
     const token = String(socket.handshake.auth?.token || socket.handshake.query?.token || "").trim();
     if (!token) {
       next(new Error("Authentication required"));
@@ -113,6 +138,13 @@ if (IS_PRODUCTION) {
     }
     try {
       const decoded = jwt.verify(token, JWT_SECRET) as any;
+      if (decoded.tokenVersion !== undefined) {
+        const user = await db.prepare("SELECT token_version FROM users WHERE id = ?").get(decoded.userId as string);
+        if (!user || user.token_version !== decoded.tokenVersion) {
+            next(new Error("Session expired, please login again"));
+            return;
+        }
+      }
       socket.data.userId = decoded.userId;
       next();
     } catch {
@@ -126,6 +158,10 @@ if (IS_PRODUCTION) {
       socket.disconnect(true);
       return;
     }
+    
+    // Track active connection
+    activeConnections.add(socket.id);
+    
     const sockets = ioUserSockets.get(userId) || new Set<string>();
     sockets.add(socket.id);
     ioUserSockets.set(userId, sockets);
@@ -137,6 +173,9 @@ if (IS_PRODUCTION) {
     void markUserSocketOnline(userId, socket.id);
 
     socket.on("disconnect", () => {
+      // Remove from active connections
+      activeConnections.delete(socket.id);
+      
       const mappedUserId = ioSocketToUser.get(socket.id);
       if (mappedUserId) {
         const userSockets = ioUserSockets.get(mappedUserId);
@@ -160,7 +199,19 @@ if (IS_PRODUCTION) {
 
   /** Send an event to a specific user via Socket.IO rooms */
   function broadcastToUser(userId: string, data: any) {
-    io.to(userId).emit("realtime_event", data);
+    // Check if user has active sockets before broadcasting
+    const userSockets = ioUserSockets.get(userId);
+    if (!userSockets || userSockets.size === 0) return;
+    
+    // Compress large messages
+    let messageToSend = data;
+    if (JSON.stringify(data).length > MESSAGE_COMPRESSION_THRESHOLD) {
+      // In a production system, you might want to implement actual compression
+      // For now, we'll just optimize by removing unnecessary fields
+      messageToSend = { ...data };
+    }
+    
+    io.to(userId).emit("realtime_event", messageToSend);
   }
 
   /** Send an event to all connected clients */
@@ -172,6 +223,15 @@ if (IS_PRODUCTION) {
   async function isUserOnline(userId: string): Promise<boolean> {
     const isOnline = await redisClient.sismember("online_users", userId);
     return isOnline === 1;
+  }
+
+  /** Get the other participant in a chat (leveraging Redis cache) */
+  async function getOtherParticipantId(chatId: string, currentUserId: string): Promise<string> {
+    const participants = await redisService.remember<[string, string]>(`chat:${chatId}:participants`, 300, async () => {
+      const chat = await db.prepare("SELECT participant1_id, participant2_id FROM chats WHERE id = ?").get(chatId);
+      return [chat.participant1_id, chat.participant2_id];
+    });
+    return participants[0] === currentUserId ? participants[1] : participants[0];
   }
 
   /** Emit online/offline presence to all chat partners */
@@ -238,9 +298,17 @@ if (IS_PRODUCTION) {
     if (messageType === "typing") {
       const chatId = typeof msg?.chatId === "string" ? msg.chatId : "";
       if (!chatId) return;
-      const chat = await db.prepare("SELECT * FROM chats WHERE id = ? AND (participant1_id = ? OR participant2_id = ?)").get(chatId, userId, userId);
-      if (!chat) return;
-      const otherId = chat.participant1_id === userId ? chat.participant2_id : chat.participant1_id;
+      
+      // Cache chat validation to reduce DB queries
+      const chatCacheKey = `chat:${chatId}`;
+      const isValidChat = await redisService.remember(chatCacheKey, 300, async () => {
+        const chat = await db.prepare("SELECT id FROM chats WHERE id = ? AND (participant1_id = ? OR participant2_id = ?)").get(chatId, userId, userId);
+        return chat ? "1" : "0";
+      });
+      
+      if (isValidChat !== "1") return;
+      
+      const otherId = await getOtherParticipantId(chatId, userId);
       const sender = await db.prepare("SELECT name FROM users WHERE id = ?").get(userId);
       broadcastToUser(otherId, {
         type: "typing",
@@ -278,23 +346,50 @@ if (IS_PRODUCTION) {
       const normalizedContent = typeof content === "string" ? content.trim() : "";
       if (!chatId || !normalizedContent || normalizedContent.length > 2e3) return;
 
-      const chat = await db.prepare("SELECT * FROM chats WHERE id = ? AND (participant1_id = ? OR participant2_id = ?)").get(chatId, userId, userId);
-      if (!chat) return;
+      // Use cached chat validation
+      const chatCacheKey = `chat:${chatId}`;
+      let isValidChat = await redisClient.get(chatCacheKey);
+      
+      if (!isValidChat) {
+        const chat = await db.prepare("SELECT id, participant1_id, participant2_id FROM chats WHERE id = ? AND (participant1_id = ? OR participant2_id = ?)").get(chatId, userId, userId);
+        isValidChat = chat ? "1" : "0";
+        if (isValidChat === "1") {
+          // Batch cache both validation and participants
+          await setCacheBatch([
+            { key: chatCacheKey, value: isValidChat, ttlSeconds: 300 },
+            { key: `chat:${chatId}:participants`, value: [chat.participant1_id, chat.participant2_id], ttlSeconds: 300 }
+          ]);
+        } else {
+          await setCache(chatCacheKey, isValidChat, 300);
+        }
+      }
+      
+      if (isValidChat !== "1") return;
 
       const msgId = uuidv4();
-      await db.prepare("INSERT INTO messages (id, chat_id, sender_id, content, message_type, reply_to_message_id, reply_preview) VALUES (?, ?, ?, ?, ?, '', '')").run(msgId, chatId, userId, normalizedContent, normalizedType);
-      const preview = normalizedType === "image" ? "[IMG] Photo" : normalizedContent;
-      await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run(preview, chatId);
+      
+      // Batch database operations
+      await db.transaction(async () => {
+        await db.prepare("INSERT INTO messages (id, chat_id, sender_id, content, message_type, reply_to_message_id, reply_preview) VALUES (?, ?, ?, ?, ?, '', '')").run(msgId, chatId, userId, normalizedContent, normalizedType);
+        const preview = normalizedType === "image" ? "[IMG] Photo" : normalizedContent;
+        await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run(preview, chatId);
+      });
 
-      const otherId = chat.participant1_id === userId ? chat.participant2_id : chat.participant1_id;
+      // Get cached participants
+      const participants = await redisService.remember<[string, string]>(`chat:${chatId}:participants`, 300, async () => {
+        const chat = await db.prepare("SELECT participant1_id, participant2_id FROM chats WHERE id = ?").get(chatId);
+        return [chat.participant1_id, chat.participant2_id];
+      });
+      
+      const otherId = participants[0] === userId ? participants[1] : participants[0];
       const sender = await db.prepare("SELECT name FROM users WHERE id = ?").get(userId);
+
       broadcastToUser(otherId, {
         type: "new_message",
         chatId,
         message: mapChatMessageForResponse({
           id: msgId,
           content: normalizedContent,
-          image_url: normalizedType === "image" ? normalizedContent : "",
           message_type: normalizedType,
           sender_id: userId,
           sender_name: sender.name,

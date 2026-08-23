@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
   View, Text, StyleSheet, TextInput, Pressable, Platform,
   KeyboardAvoidingView, ScrollView, ActivityIndicator, Animated,
@@ -10,14 +10,16 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { resendVerificationApi, verifyEmailApi } from "@/lib/mobile-api";
+import { trackButtonClick, trackFunnelStep } from "@/lib/analytics";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
 
-function Field({ icon, placeholder, value, onChangeText, secureTextEntry, keyboardType, autoCapitalize, rightIcon, onRightIcon, colors }: any) {
+function Field({ icon, placeholder, value, onChangeText, secureTextEntry, keyboardType, autoCapitalize, rightIcon, onRightIcon, colors, inputTestID }: any) {
   return (
     <View style={[fld.wrap, { backgroundColor: colors.inputBg, borderColor: colors.border }]}>
       <Ionicons name={icon} size={18} color={colors.primary} />
       <TextInput
+        testID={inputTestID}
         style={[fld.input, { color: colors.textPrimary }]}
         placeholder={placeholder} placeholderTextColor={colors.textTertiary}
         value={value} onChangeText={onChangeText}
@@ -78,40 +80,98 @@ export default function SignupScreen() {
   const [step, setStep] = useState<Step>(prefilledOtp ? "verify" : "form");
   const [otp, setOtp] = useState(prefilledOtp); const [verifying, setVerifying] = useState(false); const [resending, setResending] = useState(false);
   const slideX = useRef(new Animated.Value(0)).current;
+  const signupCompletedRef = useRef(false);
+  const verificationCompletedRef = useRef(false);
+  const stepRef = useRef<Step>(prefilledOtp ? "verify" : "form");
+
+  useEffect(() => {
+    stepRef.current = step;
+  }, [step]);
+
+  useEffect(() => {
+    void trackFunnelStep("signup", "screen_enter", { screenName: "/signup" });
+    if (prefilledOtp) {
+      void trackFunnelStep("signup_verification", "started", { source: "deep_link" });
+    }
+    return () => {
+      if (!signupCompletedRef.current) {
+        void trackFunnelStep("signup", "drop_off", { reason: "left_signup_screen", step: stepRef.current });
+      }
+      if (stepRef.current === "verify" && !verificationCompletedRef.current) {
+        void trackFunnelStep("signup_verification", "drop_off", { reason: "left_verification_screen" });
+      }
+    };
+  }, []);
 
   function animToStep(s: Step) {
     const dir = s === "verify" ? 300 : -300;
     slideX.setValue(dir);
     setStep(s);
     Animated.spring(slideX, { toValue: 0, useNativeDriver: NATIVE_DRIVER, tension: 60, friction: 9 }).start();
+    if (s === "verify") {
+      void trackFunnelStep("signup_verification", "started", { source: "post_signup" });
+    }
   }
 
   async function handleSignup() {
-    if (!name.trim() || !email.trim() || !password.trim() || !confirmPassword.trim()) { showToast("Please fill in all fields.", "warning"); return; }
-    if (password.length < 8) { showToast("Password must be at least 8 characters.", "warning"); return; }
-    if (password !== confirmPassword) { showToast("Passwords do not match.", "warning"); return; }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { showToast("Please enter a valid email address.", "warning"); return; }
+    void trackButtonClick("signup_submit_tap", { screenName: "/signup" });
+    if (!name.trim() || !email.trim() || !password.trim() || !confirmPassword.trim()) {
+      void trackFunnelStep("signup", "validation_failed_ui", { reason: "missing_fields" });
+      showToast("Please fill in all fields.", "warning");
+      return;
+    }
+    if (password.length < 8) {
+      void trackFunnelStep("signup", "validation_failed_ui", { reason: "weak_password" });
+      showToast("Password must be at least 8 characters.", "warning");
+      return;
+    }
+    if (password !== confirmPassword) {
+      void trackFunnelStep("signup", "validation_failed_ui", { reason: "password_mismatch" });
+      showToast("Passwords do not match.", "warning");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      void trackFunnelStep("signup", "validation_failed_ui", { reason: "invalid_email" });
+      showToast("Please enter a valid email address.", "warning");
+      return;
+    }
     setLoading(true);
     try {
       const ok = await signup(name.trim(), email.trim(), password);
-      if (ok) { showToast("Verification code sent. Verify email to create account.", "success"); animToStep("verify"); }
+      if (ok) {
+        signupCompletedRef.current = true;
+        showToast("Verification code sent. Verify email to create account.", "success");
+        animToStep("verify");
+      }
       else showToast("Could not create account. Email may already be in use.", "error");
     } finally { setLoading(false); }
   }
 
   async function handleVerify() {
-    if (otp.length < 6) { showToast("Enter the 6-digit code.", "warning"); return; }
+    void trackButtonClick("signup_verify_submit", { screenName: "/signup" });
+    if (otp.length < 6) {
+      void trackFunnelStep("signup_verification", "validation_failed", { reason: "otp_too_short" });
+      showToast("Enter the 6-digit code.", "warning");
+      return;
+    }
     setVerifying(true);
     try {
       await verifyEmailApi(otp);
+      verificationCompletedRef.current = true;
+      void trackFunnelStep("signup_verification", "success");
       showSuccess("Verified! 🎉", "Your email is confirmed. Welcome to Mero Kitab!");
       setTimeout(() => router.replace("/login"), 2200);
-    } catch { showToast("Invalid or expired code. Try again.", "error"); }
+    } catch {
+      void trackFunnelStep("signup_verification", "failed", { reason: "invalid_or_expired_code" });
+      showToast("Invalid or expired code. Try again.", "error");
+    }
     finally { setVerifying(false); }
   }
 
   async function handleResend() {
+    void trackButtonClick("signup_resend_code", { screenName: "/signup" });
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      void trackFunnelStep("signup_verification", "validation_failed", { reason: "invalid_email_for_resend" });
       showToast("Enter your email first, then resend code.", "warning");
       return;
     }
@@ -128,6 +188,7 @@ export default function SignupScreen() {
   }
 
   async function handleGoogle() {
+    void trackButtonClick("signup_google_tap", { screenName: "/signup" });
     setGLoading(true);
     try {
       const ok = await googleLogin();
@@ -145,7 +206,7 @@ export default function SignupScreen() {
 
   if (step === "verify") {
     return (
-      <View style={[s.container, { backgroundColor: colors.background }]}>
+      <View testID="signup-verify-screen" style={[s.container, { backgroundColor: colors.background }]}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={s.verifyHdr}>
@@ -174,7 +235,13 @@ export default function SignupScreen() {
                   <Text style={[s.resendLink, { color: colors.primary }]}>{resending ? "Sending..." : "Resend Code"}</Text>
                 </Pressable>
               </View>
-              <Pressable style={s.backRow} onPress={() => animToStep("form")}>
+              <Pressable
+                style={s.backRow}
+                onPress={() => {
+                  void trackButtonClick("signup_back_to_form", { screenName: "/signup" });
+                  animToStep("form");
+                }}
+              >
                 <Ionicons name="arrow-back" size={13} color={colors.textTertiary} />
                 <Text style={[s.backText, { color: colors.textTertiary }]}>Back to sign up</Text>
               </Pressable>
@@ -186,7 +253,7 @@ export default function SignupScreen() {
   }
 
   return (
-    <View style={[s.container, { backgroundColor: colors.background }]}>
+    <View testID="signup-screen" style={[s.container, { backgroundColor: colors.background }]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
           <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={s.header}>
@@ -202,19 +269,19 @@ export default function SignupScreen() {
             <Text style={[s.subtitle, { color: colors.textSecondary }]}>Takes only a minute</Text>
 
             <Text style={[s.label, { color: colors.textSecondary }]}>Full Name</Text>
-            <Field icon="person-outline" placeholder="Your full name" value={name} onChangeText={setName} colors={colors} autoCapitalize="words" />
+            <Field icon="person-outline" placeholder="Your full name" value={name} onChangeText={setName} colors={colors} autoCapitalize="words" inputTestID="signup-name-input" />
 
             <Text style={[s.label, { color: colors.textSecondary }]}>Email</Text>
-            <Field icon="mail-outline" placeholder="name@email.com" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" colors={colors} />
+            <Field icon="mail-outline" placeholder="name@email.com" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" colors={colors} inputTestID="signup-email-input" />
 
             <Text style={[s.label, { color: colors.textSecondary }]}>Password</Text>
             <Field icon="lock-closed-outline" placeholder="Min. 8 characters" value={password} onChangeText={setPassword}
-              secureTextEntry={!showPw} rightIcon={showPw ? "eye-off-outline" : "eye-outline"} onRightIcon={() => setShowPw(v => !v)} colors={colors} />
+              secureTextEntry={!showPw} rightIcon={showPw ? "eye-off-outline" : "eye-outline"} onRightIcon={() => setShowPw(v => !v)} colors={colors} inputTestID="signup-password-input" />
             <Text style={[s.label, { color: colors.textSecondary }]}>Confirm Password</Text>
             <Field icon="shield-checkmark-outline" placeholder="Re-enter password" value={confirmPassword} onChangeText={setConfirmPassword}
-              secureTextEntry={!showConfirmPw} rightIcon={showConfirmPw ? "eye-off-outline" : "eye-outline"} onRightIcon={() => setShowConfirmPw(v => !v)} colors={colors} />
+              secureTextEntry={!showConfirmPw} rightIcon={showConfirmPw ? "eye-off-outline" : "eye-outline"} onRightIcon={() => setShowConfirmPw(v => !v)} colors={colors} inputTestID="signup-confirm-password-input" />
 
-            <Pressable style={({ pressed }) => [s.btn, { backgroundColor: colors.primary, opacity: loading || pressed ? 0.85 : 1 }]} onPress={handleSignup} disabled={loading}>
+            <Pressable testID="signup-submit-button" style={({ pressed }) => [s.btn, { backgroundColor: colors.primary, opacity: loading || pressed ? 0.85 : 1 }]} onPress={handleSignup} disabled={loading}>
               {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnText}>Sign Up</Text>}
             </Pressable>
 
@@ -226,6 +293,7 @@ export default function SignupScreen() {
 
             <View style={s.socialRow}>
               <Pressable
+                testID="signup-google-button"
                 style={({ pressed }) => [
                   s.socialBtn,
                   {
@@ -246,7 +314,13 @@ export default function SignupScreen() {
 
             <View style={s.loginRow}>
               <Text style={[s.loginLabel, { color: colors.textSecondary }]}>Already have an account? </Text>
-              <Pressable onPress={() => router.push("/login")}>
+              <Pressable
+                testID="signup-go-login-button"
+                onPress={() => {
+                  void trackButtonClick("signup_go_login", { screenName: "/signup" });
+                  router.push("/login");
+                }}
+              >
                 <Text style={[s.loginLink, { color: colors.primary }]}>Log In</Text>
               </Pressable>
             </View>

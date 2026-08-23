@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mero Kitab - SWOT Analysis & Issues v2.0</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); min-height: 100vh; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; background: #fff; border-radius: 20px; box-shadow: 0 25px 80px rgba(0,0,0,0.4); overflow: hidden; }
+        .header { background: linear-gradient(135deg, #0f3460 0%, #e94560 100%); color: white; padding: 50px; text-align: center; }
+        .header h1 { font-size: 3rem; margin-bottom: 15px; font-weight: 900; letter-spacing: 2px; }
+        .header p { font-size: 1.3rem; opacity: 0.95; }
+        .version-badge { display: inline-block; background: rgba(255,255,255,0.25); padding: 10px 25px; border-radius: 30px; margin-top: 20px; font-weight: 700; font-size: 1.1rem; border: 2px solid rgba(255,255,255,0.3); }
+        .content { padding: 45px; }
+        .section { margin-bottom: 50px; }
+        .section-title { font-size: 2rem; color: #0f3460; margin-bottom: 25px; padding-bottom: 12px; border-bottom: 4px solid #e94560; display: flex; align-items: center; gap: 12px; font-weight: 800; }
+        .subsection { margin-bottom: 30px; padding: 25px; background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%); border-radius: 15px; border-left: 5px solid #e94560; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }
+        .subsection h3 { color: #0f3460; margin-bottom: 20px; font-size: 1.4rem; font-weight: 700; }
+        .swot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 22px; margin-top: 20px; }
+        .swot-card { padding: 22px; border-radius: 14px; }
+        .swot-strength { background: linear-gradient(135deg, #28a745 0%, #20c997 100%); color: white; }
+        .swot-weakness { background: linear-gradient(135deg, #dc3545 0%, #c82333 100%); color: white; }
+        .swot-opportunity { background: linear-gradient(135deg, #007bff 0%, #6610f2 100%); color: white; }
+        .swot-threat { background: linear-gradient(135deg, #ffc107 0%, #fd7e14 100%); color: #212529; }
+        .swot-card h4 { font-size: 1.25rem; margin-bottom: 12px; }
+        .swot-card ul { margin-left: 22px; font-size: 0.92rem; }
+        .swot-card li { margin-bottom: 6px; }
+        .issues-list { margin-top: 20px; }
+        .issues-list li { margin-bottom: 12px; padding: 12px; background: white; border-radius: 10px; margin-left: 22px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+        .footer { background: #0f3460; color: white; padding: 35px 45px; text-align: center; }
+        .footer p { opacity: 0.85; }
+        @media (max-width: 768px) {
+            body { padding: 10px; }
+            .header { padding: 30px; }
+            .header h1 { font-size: 2rem; }
+            .content { padding: 20px; }
+            .section-title { font-size: 1.5rem; }
+            .swot-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📚 Mero Kitab</h1>
+            <p>SWOT Analysis & Issues Report v2.0</p>
+            <div class="version-badge">📊 Analysis Version: 2.0</div>
+        </div>
+
+        <div class="content">
+            <!-- SWOT Analysis -->
+            <div class="section">
+                <h2 class="section-title">🎯 SWOT Analysis</h2>
+                <div class="swot-grid">
+                    <div class="swot-card swot-strength">
+                        <h4>💪 Strengths</h4>
+                        <ul>
+                            <li>First-mover in Nepali book marketplace</li>
+                            <li>Cross-platform React Native app</li>
+                            <li>Real-time encrypted chat</li>
+                            <li>Production-ready security</li>
+                            <li>Location-based recommendations</li>
+                            <li>Integrated payment gateways</li>
+                            <li>Wallet & loyalty points</li>
+                            <li>Nepali language support</li>
+                            <li>Modern tech stack</li>
+                            <li>GDPR compliance ready</li>
+                        </ul>
+                    </div>
+                    <div class="swot-card swot-weakness">
+                        <h4>⚠️ Weaknesses</h4>
+                        <ul>
+                            <li>Limited test coverage</li>
+                            <li>No TOTP-based 2FA</li>
+                            <li>Limited seller verification</li>
+                            <li>No order tracking</li>
+                            <li>No return/refund system</li>
+                            <li>Nepal-only market</li>
+                            <li>No content moderation</li>
+                            <li>Limited analytics</li>
+                        </ul>
+                    </div>
+                    <div class="swot-card swot-opportunity">
+                        <h4>🚀 Opportunities</h4>
+                        <ul>
+                            <li>Expand to South Asia region</li>
+                            <li>Add educational content</li>
+                            <li>Partner with universities</li>
+                            <li>Add book rental feature</li>
+                            <li>Subscription models</li>
+                            <li>AI recommendations</li>
+                            <li>More payment options</li>
+                            <li>Multi-language support</li>
+                        </ul>
+                    </div>
+                    <div class="swot-card swot-threat">
+                        <h4>🔥 Threats</h4>
+                        <ul>
+                            <li>Competitors (OLX, Daraz)</li>
+                            <li>Regulatory changes</li>
+                            <li>Payment gateway issues</li>
+                            <li>Cybersecurity threats</li>
+                            <li>Economic instability</li>
+                            <li>Platform policy changes</li>
+                            <li>Technical debt</li>
+                            <li>User trust issues</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Problems & Issues -->
+            <div class="section">
+                <h2 class="section-title">⚠️ Problems & Issues</h2>
+                <div class="subsection">
+                    <h3>Geographic Limitations</h3>
+                    <ul class="issues-list">
+                        <li><strong>Nepal-only market:</strong> Limited international shipping and payment options</li>
+                    </ul>
+                </div>
+                <div class="subsection">
+                    <h3>Platform Limitations</h3>
+                    <ul class="issues-list">
+                        <li><strong>Expo Go restrictions:</strong> Some native modules unavailable (keyboard controller, notifications)</li>
+                        <li><strong>No PWA support:</strong> Limited offline capabilities</li>
+                    </ul>
+                </div>
+                <div class="subsection">
+                    <h3>Payment & Financial Issues</h3>
+                    <ul class="issues-list">
+                        <li><strong>Limited payment options:</strong> Only eSewa and Khalti; no credit cards, PayPal, or bank transfers</li>
+                        <li><strong>No return/refund system:</strong> No dispute resolution or refund mechanisms</li>
+                        <li><strong>Payment reconciliation complexity:</strong> Manual reconciliation required for failed transactions</li>
+                    </ul>
+                </div>
+                <div class="subsection">
+                    <h3>Content & File Handling</h3>
+                    <ul class="issues-list">
+                        <li><strong>Limited file formats:</strong> Only JPEG, PNG, WebP images and PDFs; max 5MB for PDFs</li>
+                        <li><strong>No content moderation:</strong> No automated content moderation or AI filtering</li>
+                        <li><strong>Image upload vulnerabilities:</strong> Despite security measures, potential for malicious uploads</li>
+                    </ul>
+                </div>
+                <div class="subsection">
+                    <h3>Search & Discovery</h3>
+                    <ul class="issues-list">
+                        <li><strong>Basic text search:</strong> No AI-powered recommendations or advanced search features</li>
+                        <li><strong>Limited recommendations:</strong> Location-based only, no behavioral or collaborative filtering</li>
+                    </ul>
+                </div>
+                <div class="subsection">
+                    <h3>Real-time & Connectivity</h3>
+                    <ul class="issues-list">
+                        <li><strong>Socket connection issues:</strong> Drops on poor network; no offline queue</li>
+                        <li><strong>Chat performance at scale:</strong> Potential performance issues with many concurrent users</li>
+                    </ul>
+                </div>
+                <div class="subsection">
+                    <h3>User Management & Roles</h3>
+                    <ul class="issues-list">
+                        <li><strong>Limited user roles:</strong> Only buyer/seller; no multi-vendor or admin management in-app</li>
+                        <li><strong>No seller verification:</strong> No identity verification or rating system for sellers</li>
+                        <li><strong>User adoption challenges:</strong> Limited marketing and user acquisition strategies</li>
+                    </ul>
+                </div>
+                <div class="subsection">
+                    <h3>Security & Compliance</h3>
+                    <ul class="issues-list">
+                        <li><strong>Partial data encryption:</strong> Chat messages encrypted; profile and book metadata still needs comprehensive encryption at rest</li>
+                        <li><strong>No TOTP-based 2FA:</strong> Optional email code only, not hardware-based authentication</li>
+                        <li><strong>Session management:</strong> Refresh token rotation not fully implemented</li>
+                    </ul>
+                </div>
+                <div class="subsection">
+                    <h3>Testing & Quality Assurance</h3>
+                    <ul class="issues-list">
+                        <li><strong>Limited test coverage:</strong> No UI component tests, E2E tests, or integration tests</li>
+                        <li><strong>No end-to-end testing:</strong> No automated testing for complete user flows</li>
+                        <li><strong>Mobile-specific testing:</strong> No native module or platform-specific tests</li>
+                    </ul>
+                </div>
+                <div class="subsection">
+                    <h3>Analytics & Insights</h3>
+                    <ul class="issues-list">
+                        <li><strong>Limited analytics:</strong> Basic tracking; no advanced user behavior analysis</li>
+                        <li><strong>No order tracking system:</strong> No shipment tracking or delivery status updates</li>
+                        <li><strong>No reviews/ratings system:</strong> Limited feedback mechanisms</li>
+                    </ul>
+                </div>
+                <div class="subsection">
+                    <h3>Scalability & Performance</h3>
+                    <ul class="issues-list">
+                        <li><strong>Database scalability:</strong> Potential performance issues with growing user base</li>
+                        <li><strong>Technical debt:</strong> Need for code refactoring and optimization</li>
+                        <li><strong>Offline mode limitations:</strong> Limited functionality without internet connection</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer">
+            <p>📊 Mero Kitab SWOT Analysis & Issues Report v2.0</p>
+            <p>Generated: March 2026 | Strategic Analysis of Nepali Book Marketplace</p>
+        </div>
+    </div>
+</body>
+</html>

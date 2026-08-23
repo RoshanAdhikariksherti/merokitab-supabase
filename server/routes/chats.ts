@@ -16,6 +16,7 @@ import type { Express } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { db } from "../database";
 import { authMiddleware } from "./middleware";
+import { encryptField, decryptField, isEncryptedValue } from "../utils/encryption";
 import {
   parseBody,
   toNumber,
@@ -26,6 +27,8 @@ import {
   serializeReactionJson,
   sendFirebasePush,
   imageUpload,
+  validateFilesBuffer,
+  ALLOWED_IMAGE_MIME_TYPES,
 } from "./helpers";
 import {
   createChatSchema,
@@ -66,6 +69,7 @@ export function registerChatRoutes(
     `).all(req.userId, req.userId, req.userId, req.userId, req.userId, req.userId, req.userId);
     const hydratedChats = await Promise.all(chats.map(async (chat) => ({
       ...chat,
+      last_message: decryptField(chat.last_message || ""),
       other_online: (await isUserOnline(chat.other_id)) ? 1 : 0,
       other_last_seen: chat.other_last_seen || null,
     })));
@@ -121,18 +125,21 @@ export function registerChatRoutes(
     `).get(bookId, req.userId, resolvedRecipientId, resolvedRecipientId, req.userId);
     if (!chat) {
       const chatId = uuidv4();
-      await db.prepare("INSERT INTO chats (id, participant1_id, participant2_id, book_id, last_message) VALUES (?, ?, ?, ?, ?)").run(chatId, req.userId, resolvedRecipientId, bookId, initialMessage);
+      const encryptedLastMessage = initialMessage ? encryptField(initialMessage) : "";
+      await db.prepare("INSERT INTO chats (id, participant1_id, participant2_id, book_id, last_message) VALUES (?, ?, ?, ?, ?)").run(chatId, req.userId, resolvedRecipientId, bookId, encryptedLastMessage);
       chat = await db.prepare("SELECT * FROM chats WHERE id = ?").get(chatId);
     }
     if (initialMessage) {
-      await db.prepare("INSERT INTO messages (id, chat_id, sender_id, content) VALUES (?, ?, ?, ?)").run(uuidv4(), chat.id, req.userId, initialMessage);
-      await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run(initialMessage, chat.id);
+      const encryptedContent = encryptField(initialMessage);
+      await db.prepare("INSERT INTO messages (id, chat_id, sender_id, content) VALUES (?, ?, ?, ?)").run(uuidv4(), chat.id, req.userId, encryptedContent);
+      const encryptedLastMessage = encryptField(initialMessage);
+      await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run(encryptedLastMessage, chat.id);
     }
     res.json({ chatId: chat.id });
   });
 
   /** @route POST /api/chats/:id/image — Send an image message in a chat */
-  app.post("/api/chats/:id/image", authMiddleware, imageUpload.single("image"), async (req, res) => {
+  app.post("/api/chats/:id/image", authMiddleware, imageUpload.single("image"), validateFilesBuffer(ALLOWED_IMAGE_MIME_TYPES), async (req, res) => {
     const chat = await db.prepare("SELECT * FROM chats WHERE id = ? AND (participant1_id = ? OR participant2_id = ?)").get(req.params.id, req.userId, req.userId);
     if (!chat) return res.status(404).json({ error: t("chat.not_found") });
     if (!req.file?.buffer) return res.status(400).json({ error: t("chat.image_required") });
@@ -145,7 +152,7 @@ export function registerChatRoutes(
     const compressedSize = saved.compressedSize;
     const msgId = uuidv4();
     await db.prepare("INSERT INTO messages (id, chat_id, sender_id, content, message_type, original_size, compressed_size, reply_to_message_id, reply_preview) VALUES (?, ?, ?, ?, 'image', ?, ?, '', '')").run(msgId, req.params.id, req.userId, saved.path, originalSize, compressedSize);
-    await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run("[IMG] Photo", req.params.id);
+    await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run(encryptField("[IMG] Photo"), req.params.id);
     const otherId = chat.participant1_id === req.userId ? chat.participant2_id : chat.participant1_id;
     const sender = await db.prepare("SELECT name FROM users WHERE id = ?").get(req.userId);
     await db.prepare("INSERT INTO notifications (id, user_id, icon, title, message, type, reference_id) VALUES (?, ?, 'MSG', 'New Message', ?, 'chat', ?)").run(uuidv4(), otherId, `${sender.name}: Photo`, req.params.id);
@@ -183,14 +190,15 @@ export function registerChatRoutes(
         } else if (String(repliedMessage.message_type || "text") === "image") {
           replyPreview = "Photo";
         } else {
-          replyPreview = String(repliedMessage.content || "").slice(0, 80);
+          replyPreview = decryptField(String(repliedMessage.content || "")).slice(0, 80);
         }
       }
     }
     const msgId = uuidv4();
-    await db.prepare("INSERT INTO messages (id, chat_id, sender_id, content, message_type, reply_to_message_id, reply_preview) VALUES (?, ?, ?, ?, ?, ?, ?)").run(msgId, req.params.id, req.userId, normalizedContent, type, replyToMessageId, replyPreview);
+    const encryptedContent = encryptField(normalizedContent);
+    await db.prepare("INSERT INTO messages (id, chat_id, sender_id, content, message_type, reply_to_message_id, reply_preview) VALUES (?, ?, ?, ?, ?, ?, ?)").run(msgId, req.params.id, req.userId, encryptedContent, type, replyToMessageId, replyPreview);
     const chatPreview = type === "image" ? "[IMG] Photo" : normalizedContent;
-    await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run(chatPreview, req.params.id);
+    await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run(encryptField(chatPreview), req.params.id);
     const otherId = chat.participant1_id === req.userId ? chat.participant2_id : chat.participant1_id;
     const sender = await db.prepare("SELECT name FROM users WHERE id = ?").get(req.userId);
     const notificationBody = type === "image" ? `${sender.name}: Photo` : `${sender.name}: ${normalizedContent.substring(0, 50)}`;
@@ -219,10 +227,11 @@ export function registerChatRoutes(
     if (!message) return res.status(404).json({ error: t("chat.message_not_found") });
     if (message.sender_id !== req.userId) return res.status(403).json({ error: t("chat.edit_own_only") });
     if (toNumber(message.is_deleted) === 1) return res.status(400).json({ error: t("chat.deleted_no_edit") });
-    await db.prepare("UPDATE messages SET content = ?, edited_at = NOW() WHERE id = ? AND chat_id = ?").run(input.content, req.params.messageId, req.params.id);
+    const encryptedContent = encryptField(input.content);
+    await db.prepare("UPDATE messages SET content = ?, edited_at = NOW() WHERE id = ? AND chat_id = ?").run(encryptedContent, req.params.messageId, req.params.id);
     const latest = await db.prepare("SELECT id FROM messages WHERE chat_id = ? ORDER BY created_at DESC LIMIT 1").get(req.params.id);
     if (latest?.id === req.params.messageId) {
-      await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run(input.content, req.params.id);
+      await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run(encryptField(input.content), req.params.id);
     }
     const updatedMessage = await db.prepare("SELECT m.*, u.name as sender_name, u.avatar_url as sender_avatar FROM messages m JOIN users u ON u.id = m.sender_id WHERE m.id = ? AND m.chat_id = ?").get(req.params.messageId, req.params.id);
     const mappedMessage = mapChatMessageForResponse(updatedMessage);
@@ -243,7 +252,7 @@ export function registerChatRoutes(
     }
     const latest = await db.prepare("SELECT id FROM messages WHERE chat_id = ? ORDER BY created_at DESC LIMIT 1").get(req.params.id);
     if (latest?.id === req.params.messageId) {
-      await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run("Message deleted", req.params.id);
+      await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run(encryptField("Message deleted"), req.params.id);
     }
     const updatedMessage = await db.prepare("SELECT m.*, u.name as sender_name, u.avatar_url as sender_avatar FROM messages m JOIN users u ON u.id = m.sender_id WHERE m.id = ? AND m.chat_id = ?").get(req.params.messageId, req.params.id);
     const mappedMessage = mapChatMessageForResponse(updatedMessage);
@@ -288,12 +297,13 @@ export function registerChatRoutes(
     if (!message) return res.status(404).json({ error: t("chat.message_not_found") });
     if (toNumber(message.is_deleted) === 1) return res.status(400).json({ error: t("chat.deleted_no_forward") });
     const forwardedType = String(message.message_type || "text") === "image" ? "image" : "text";
-    const forwardedContent = String(message.content || "").trim();
+    const forwardedContent = decryptField(String(message.content || "")).trim();
     if (!forwardedContent) return res.status(400).json({ error: t("chat.empty_forward") });
     const msgId = uuidv4();
-    await db.prepare("INSERT INTO messages (id, chat_id, sender_id, content, message_type, reply_to_message_id, reply_preview) VALUES (?, ?, ?, ?, ?, '', 'Forwarded')").run(msgId, targetChat.id, req.userId, forwardedContent, forwardedType);
+    const encryptedForwardedContent = encryptField(forwardedContent);
+    await db.prepare("INSERT INTO messages (id, chat_id, sender_id, content, message_type, reply_to_message_id, reply_preview) VALUES (?, ?, ?, ?, ?, '', 'Forwarded')").run(msgId, targetChat.id, req.userId, encryptedForwardedContent, forwardedType);
     const previewText = forwardedType === "image" ? "[IMG] Photo" : forwardedContent;
-    await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run(previewText, targetChat.id);
+    await db.prepare("UPDATE chats SET last_message = ?, last_message_at = NOW() WHERE id = ?").run(encryptField(previewText), targetChat.id);
     const sender = await db.prepare("SELECT name FROM users WHERE id = ?").get(req.userId);
     const forwardedMessage = mapChatMessageForResponse({
       id: msgId, content: forwardedContent, image_url: forwardedType === "image" ? forwardedContent : "",

@@ -1,107 +1,48 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { sanitizeInput, escapeHtml, unescapeHtml } from "../server/utils/sanitize.ts";
 
-function escapeHtml(str: unknown): string {
-  if (str === null || str === undefined) return "";
-  const s = String(str);
-  const htmlEscapes: Record<string, string> = {
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#x27;",
-    "/": "&#x2F;",
-  };
-  return s.replace(/[&<>"'\/]/g, (char) => htmlEscapes[char] || char);
-}
-
-function sanitizeInput(input: unknown): unknown {
-  if (typeof input === "string") {
-    return escapeHtml(input.trim());
-  }
-  if (Array.isArray(input)) {
-    return input.map((item) => sanitizeInput(item));
-  }
-  if (input && typeof input === "object") {
-    const sanitized: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(input)) {
-      sanitized[key] = sanitizeInput(value);
-    }
-    return sanitized;
-  }
-  return input;
-}
-
-test("escapeHtml escapes special characters", () => {
-  assert.equal(escapeHtml("&"), "&amp;");
-  assert.equal(escapeHtml("<"), "&lt;");
-  assert.equal(escapeHtml(">"), "&gt;");
-  assert.equal(escapeHtml('"'), "&quot;");
+test("escapeHtml escapes dangerous characters", () => {
+  const input = '<script>alert("xss")</script> & "quote"';
+  const expected = '&lt;script&gt;alert(&quot;xss&quot;)&lt;&#x2F;script&gt; &amp; &quot;quote&quot;';
+  assert.equal(escapeHtml(input), expected);
 });
 
-test("escapeHtml handles plain text", () => {
-  assert.equal(escapeHtml("Hello World"), "Hello World");
+test("unescapeHtml restores original characters", () => {
+  const input = '&lt;b&gt;bold&lt;/b&gt; &amp; &quot;test&quot;';
+  const expected = '<b>bold</b> & "test"';
+  assert.equal(unescapeHtml(input), expected);
 });
 
-test("sanitizeInput handles strings", () => {
-  assert.equal(sanitizeInput("<script>"), "&lt;script&gt;");
-  assert.equal(sanitizeInput("Hello"), "Hello");
+test("sanitizeInput trims strings and removes null bytes", () => {
+  const input = "  hello \0 world  ";
+  assert.equal(sanitizeInput(input), "hello  world");
 });
 
-test("sanitizeInput handles null/undefined", () => {
-  assert.equal(sanitizeInput(null), null);
-  assert.equal(sanitizeInput(undefined), undefined);
-});
-
-test("sanitizeInput handles numbers", () => {
-  assert.equal(sanitizeInput(123), 123);
-  assert.equal(sanitizeInput(0), 0);
-});
-
-test("sanitizeInput handles booleans", () => {
-  assert.equal(sanitizeInput(true), true);
-  assert.equal(sanitizeInput(false), false);
-});
-
-test("sanitizeInput handles arrays", () => {
-  const result = sanitizeInput(["<script>", "normal", 123]) as string[];
-  assert.equal(result[0], "&lt;script&gt;");
-  assert.equal(result[1], "normal");
-  assert.equal(result[2], 123);
-});
-
-test("sanitizeInput handles nested objects", () => {
-  const input = {
-    name: "<script>",
-    age: 25,
-  };
-  const result = sanitizeInput(input) as Record<string, unknown>;
+test("sanitizeInput protects against prototype pollution", () => {
+  const input = JSON.parse('{"__proto__": {"polluted": true}, "normal": "value"}');
+  const sanitized: any = sanitizeInput(input);
   
-  assert.notEqual(result.name, "<script>");
-  assert.equal(result.age, 25);
+  assert.equal(sanitized.normal, "value");
+  assert.equal(sanitized.__proto__, undefined);
+  assert.equal(({} as any).polluted, undefined);
 });
 
-test("sanitizeInput handles deeply nested structures", () => {
+test("sanitizeInput recurses into arrays and objects", () => {
   const input = {
-    level1: {
-      level2: {
-        level3: ["<img>", "safe"],
-      },
+    nested: {
+      tag: "<b>text</b>"
     },
+    list: ["<i>item</i>", 123]
   };
-  const result = sanitizeInput(input) as Record<string, unknown>;
-  const level3 = (result.level1 as Record<string, unknown>).level2 as Record<string, unknown>;
   
-  assert.ok(Array.isArray(level3.level3));
-});
-
-test("sanitizeInput preserves structure while sanitizing", () => {
-  const input = {
-    title: "Book <Title>",
-    price: 100,
+  const expected = {
+    nested: {
+      tag: "&lt;b&gt;text&lt;&#x2F;b&gt;"
+    },
+    list: ["&lt;i&gt;item&lt;&#x2F;i&gt;", 123]
   };
-  const result = sanitizeInput(input) as Record<string, unknown>;
   
-  assert.equal(result.title, "Book &lt;Title&gt;");
-  assert.equal(result.price, 100);
+  const sanitized = sanitizeInput(input);
+  assert.deepEqual(JSON.parse(JSON.stringify(sanitized)), expected);
 });

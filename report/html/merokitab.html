@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MeroKitab — Project Report</title>
+<style>
+  :root { --bg: #0f172a; --surface: #1e293b; --card: #334155; --primary: #6366f1; --primary-light: #818cf8; --accent: #22d3ee; --success: #22c55e; --warning: #f59e0b; --danger: #ef4444; --text: #f1f5f9; --text2: #94a3b8; --border: #475569; --radius: 16px; }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+  .container { max-width: 1200px; margin: 0 auto; padding: 40px 24px; }
+  .hero { text-align: center; padding: 60px 20px 40px; background: linear-gradient(135deg, #312e81 0%, #1e1b4b 50%, #0c0a18 100%); border-radius: var(--radius); margin-bottom: 32px; position: relative; overflow: hidden; }
+  .hero::before { content: ''; position: absolute; top: -50%; left: -50%; width: 200%; height: 200%; background: radial-gradient(circle, rgba(99,102,241,0.15) 0%, transparent 50%); animation: pulse 6s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+  .hero h1 { font-size: 2.8rem; font-weight: 800; background: linear-gradient(135deg, #818cf8, #22d3ee); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 8px; position: relative; }
+  .hero p { color: var(--text2); font-size: 1.1rem; position: relative; }
+  .hero .badge { display: inline-block; background: var(--primary); color: white; font-size: 0.75rem; font-weight: 700; padding: 4px 12px; border-radius: 20px; margin-top: 12px; position: relative; }
+  .section { margin-bottom: 32px; }
+  .section-title { font-size: 1.4rem; font-weight: 700; color: var(--primary-light); margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
+  .section-title .icon { font-size: 1.2rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; transition: transform 0.2s, box-shadow 0.2s; }
+  .stat-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
+  .stat-card .label { font-size: 0.85rem; color: var(--text2); margin-bottom: 4px; }
+  .stat-card .value { font-size: 2rem; font-weight: 800; }
+  .stat-card .value.primary { color: var(--primary-light); }
+  .stat-card .value.accent { color: var(--accent); }
+  .stat-card .value.success { color: var(--success); }
+  .stat-card .value.warning { color: var(--warning); }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border); }
+  th { background: var(--card); text-align: left; padding: 12px 16px; font-weight: 700; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text2); }
+  td { padding: 12px 16px; border-top: 1px solid var(--border); font-size: 0.9rem; }
+  tr:hover td { background: rgba(99,102,241,0.05); }
+  .badge-sm { display: inline-block; font-size: 0.7rem; font-weight: 700; padding: 2px 10px; border-radius: 12px; text-transform: uppercase; }
+  .badge-done { background: #166534; color: #bbf7d0; }
+  .badge-new { background: #312e81; color: #c7d2fe; }
+  .badge-partial { background: #78350f; color: #fde68a; }
+  .tech-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+  .tech-tag { background: var(--card); border: 1px solid var(--border); padding: 6px 14px; border-radius: 10px; font-size: 0.82rem; font-weight: 600; color: var(--accent); }
+  .arch-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; margin-bottom: 12px; }
+  .arch-card h3 { color: var(--primary-light); margin-bottom: 8px; font-size: 1rem; }
+  .arch-card p, .arch-card ul { color: var(--text2); font-size: 0.88rem; }
+  .arch-card ul { padding-left: 20px; }
+  .arch-card ul li { margin-bottom: 4px; }
+  .footer { text-align: center; padding: 32px 20px; color: var(--text2); font-size: 0.85rem; border-top: 1px solid var(--border); margin-top: 40px; }
+  @media(max-width:640px) { .hero h1 { font-size: 1.8rem; } .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="hero">
+    <h1>📚 MeroKitab</h1>
+    <p>Nepal's Peer-to-Peer Book Marketplace — Full Project Report</p>
+    <span class="badge">Generated: March 27, 2026</span>
+  </div>
+
+  <!-- Stats -->
+  <div class="section">
+    <div class="section-title">📊 Project Overview</div>
+    <div class="grid">
+      <div class="stat-card"><div class="label">Server Route Modules</div><div class="value primary">19</div></div>
+      <div class="stat-card"><div class="label">App Screens (Tabs + Pages)</div><div class="value accent">23</div></div>
+      <div class="stat-card"><div class="label">Database Tables</div><div class="value success">25+</div></div>
+      <div class="stat-card"><div class="label">Test Suites</div><div class="value warning">97+</div></div>
+    </div>
+  </div>
+
+  <!-- Tech Stack -->
+  <div class="section">
+    <div class="section-title">🛠 Technology Stack</div>
+    <div class="tech-grid">
+      <span class="tech-tag">React Native 0.81</span>
+      <span class="tech-tag">Expo SDK 54</span>
+      <span class="tech-tag">Expo Router v6</span>
+      <span class="tech-tag">TypeScript 5.9</span>
+      <span class="tech-tag">Express 5</span>
+      <span class="tech-tag">PostgreSQL</span>
+      <span class="tech-tag">Redis / ioredis</span>
+      <span class="tech-tag">Socket.io (WebSocket)</span>
+      <span class="tech-tag">Azure Blob Storage</span>
+      <span class="tech-tag">Firebase Admin (Push)</span>
+      <span class="tech-tag">eSewa Payment</span>
+      <span class="tech-tag">Khalti Payment</span>
+      <span class="tech-tag">Sharp (Image Processing)</span>
+      <span class="tech-tag">pdf-lib</span>
+      <span class="tech-tag">Zod (Validation)</span>
+      <span class="tech-tag">JWT + bcrypt Auth</span>
+      <span class="tech-tag">Nodemailer</span>
+      <span class="tech-tag">Winston Logger</span>
+      <span class="tech-tag">Sentry Monitoring</span>
+      <span class="tech-tag">Google Mobile Ads</span>
+    </div>
+  </div>
+
+  <!-- Architecture -->
+  <div class="section">
+    <div class="section-title">🏗 Architecture</div>
+    <div class="grid">
+      <div class="arch-card">
+        <h3>Frontend — React Native (Expo)</h3>
+        <ul>
+          <li>Expo Router file-based navigation (tabs + stack)</li>
+          <li>AppContext with centralized state (session, books, cart, chat)</li>
+          <li>Custom MaterialUI component system (alerts, toasts, warnings)</li>
+          <li>Animated components with React Native Animated API</li>
+          <li>AdBanner integration (Google Mobile Ads)</li>
+          <li>Client-side analytics tracking (events, funnels, errors)</li>
+        </ul>
+      </div>
+      <div class="arch-card">
+        <h3>Backend — Express + PostgreSQL</h3>
+        <ul>
+          <li>Modular route registration (19 route modules)</li>
+          <li>Auth middleware (JWT), Admin middleware, optional auth</li>
+          <li>Redis caching with pattern-based invalidation</li>
+          <li>Real-time WebSocket (Socket.io) for chat &amp; live updates</li>
+          <li>Azure Blob Storage for images &amp; PDFs</li>
+          <li>AI-powered book image detection</li>
+          <li>Field-level encryption for sensitive data (location, PII)</li>
+          <li>Auto-generated soft-copy cover images via Sharp</li>
+          <li>Internationalized server messages (i18n module)</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Completed Features -->
+  <div class="section">
+    <div class="section-title">✅ Completed Features</div>
+    <table>
+      <thead><tr><th>Feature</th><th>Scope</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>User Auth (Email, Google OAuth, 2FA)</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Email Verification &amp; Password Reset</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Book Listing CRUD (Create, Read, Update)</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>AI Book Image Detection (upload validation)</td><td>Server</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Image Compression &amp; Azure Upload</td><td>Server</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>PDF Upload, Compression &amp; Storage</td><td>Server</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Softcopy (Digital) Book Support</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Auto-Generated Softcopy Cover Images</td><td>Server</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Full-Text Search (PostgreSQL GIN index)</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Category Filtering &amp; Sorting</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Location-Based Nearby Books</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Favorites System</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Shopping Cart (Add/Remove/Update Qty)</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Multi-Seller Cart Warning</td><td>App (Cart + Checkout)</td><td><span class="badge-sm badge-new">NEW</span></td></tr>
+        <tr><td>Order System &amp; Checkout Flow</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Payment Integration (eSewa + Khalti)</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Payment Verification &amp; Reconciliation</td><td>Server</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Promo Code System (MEROKITAB10)</td><td>App (Checkout)</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Real-Time Chat (WebSocket)</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Chat Features (Reply, Edit, Delete, Forward, Reactions)</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Chat Image Sharing</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Push Notifications (Firebase)</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Nearby Book Alerts</td><td>Server</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>User Profile &amp; Seller Profiles</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Seller Levels &amp; Badges</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Review &amp; Rating System</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Wallet &amp; Transactions</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Onboarding Flow</td><td>App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Custom Animated Splash Screen</td><td>App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Report/Flag System</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Personalized Recommendations</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Similar Books Suggestions</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Analytics Pipeline (Events, Funnels, Errors, Performance)</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Ad Banner System (Google Mobile Ads)</td><td>Server + App</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Redis Caching Layer</td><td>Server</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Field-Level Encryption (Location, PII)</td><td>Server</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Rate Limiting (Redis-backed)</td><td>Server</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+        <tr><td>Internationalization (i18n)</td><td>Server</td><td><span class="badge-sm badge-done">Done</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Newly Added Features -->
+  <div class="section">
+    <div class="section-title">🆕 Newly Added Features (This Session)</div>
+    <table>
+      <thead><tr><th>Feature</th><th>Files Modified</th><th>Details</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><span class="badge-sm badge-new">NEW</span> Multi-Seller Cart Warning</td>
+          <td>cart.tsx, checkout.tsx</td>
+          <td>Detects items from multiple sellers, shows warning banner, disables checkout button, and blocks checkout with redirect-back fallback</td>
+        </tr>
+        <tr>
+          <td><span class="badge-sm badge-new">NEW</span> PDF Review System (3-Day Verification)</td>
+          <td>database.ts, books.ts, admin.ts, i18n.ts</td>
+          <td>Books with PDF uploads get <code>pending_review</code> status with 3-day deadline. Admin can approve/reject. Sellers can check status via <code>/api/pdf-reviews/my</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Admin Capabilities -->
+  <div class="section">
+    <div class="section-title">🔐 Admin API Endpoints</div>
+    <table>
+      <thead><tr><th>Endpoint</th><th>Method</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td>/api/admin/users</td><td>GET</td><td>List all users</td></tr>
+        <tr><td>/api/admin/users/:id</td><td>GET</td><td>Get single user details</td></tr>
+        <tr><td>/api/admin/users/:id</td><td>PUT</td><td>Update user flags/role</td></tr>
+        <tr><td>/api/admin/users/:id</td><td>DELETE</td><td>Anonymize user account</td></tr>
+        <tr><td>/api/admin/books/:id/status</td><td>PUT</td><td>Moderate book status</td></tr>
+        <tr><td>/api/admin/reports</td><td>GET</td><td>List all reports</td></tr>
+        <tr><td>/api/admin/categories</td><td>GET</td><td>List categories</td></tr>
+        <tr><td>/api/admin/categories</td><td>POST</td><td>Create category</td></tr>
+        <tr><td>/api/admin/categories/:id</td><td>DELETE</td><td>Delete category</td></tr>
+        <tr><td>/api/admin/ads/upload</td><td>POST</td><td>Upload ad media</td></tr>
+        <tr><td style="color: var(--accent)">/api/admin/pdf-reviews</td><td>GET</td><td><span class="badge-sm badge-new">NEW</span> List all PDF reviews</td></tr>
+        <tr><td style="color: var(--accent)">/api/admin/pdf-reviews/:id</td><td>PUT</td><td><span class="badge-sm badge-new">NEW</span> Approve or reject review</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Server Route Modules -->
+  <div class="section">
+    <div class="section-title">📁 Server Route Modules (19)</div>
+    <div class="grid">
+      <div class="arch-card"><h3>auth.ts</h3><p>Login, signup, OAuth, 2FA, password reset, email verification, token refresh</p></div>
+      <div class="arch-card"><h3>books.ts</h3><p>CRUD, search, detect, favorites, cart, my-books, PDF reviews</p></div>
+      <div class="arch-card"><h3>orders.ts</h3><p>Order placement, status, history</p></div>
+      <div class="arch-card"><h3>payments.ts</h3><p>eSewa &amp; Khalti initiation, verification, webhooks, reconciliation</p></div>
+      <div class="arch-card"><h3>chats.ts</h3><p>Real-time messaging, image sharing, reactions, forwarding</p></div>
+      <div class="arch-card"><h3>notifications.ts</h3><p>Push notifications, mark-read, push token management</p></div>
+      <div class="arch-card"><h3>wallet.ts</h3><p>Balance, transactions, earnings tracking</p></div>
+      <div class="arch-card"><h3>reviews.ts</h3><p>User ratings &amp; reviews</p></div>
+      <div class="arch-card"><h3>sellers.ts</h3><p>Seller profiles, levels, analytics</p></div>
+      <div class="arch-card"><h3>admin.ts</h3><p>User management, book moderation, PDF reviews, reports, categories, ads</p></div>
+      <div class="arch-card"><h3>analytics.ts</h3><p>Event tracking, funnel tracking, error reporting, performance metrics</p></div>
+      <div class="arch-card"><h3>advanced-analytics.ts</h3><p>Advanced analytics dashboards and aggregation</p></div>
+      <div class="arch-card"><h3>recommendations.ts</h3><p>Personalized &amp; similar book recommendations</p></div>
+      <div class="arch-card"><h3>websocket.ts</h3><p>Socket.io real-time event handling</p></div>
+      <div class="arch-card"><h3>middleware.ts</h3><p>Auth, admin, optional auth, cache, rate limiting middleware</p></div>
+      <div class="arch-card"><h3>helpers.ts</h3><p>Shared utilities: image processing, PDF compression, notifications, ML detection</p></div>
+      <div class="arch-card"><h3>schemas.ts</h3><p>Zod validation schemas for API inputs</p></div>
+      <div class="arch-card"><h3>misc.ts</h3><p>Health check, location, privacy, support tickets</p></div>
+      <div class="arch-card"><h3>index.ts</h3><p>Route registration orchestrator</p></div>
+    </div>
+  </div>
+
+  <!-- App Screens -->
+  <div class="section">
+    <div class="section-title">📱 App Screens (23)</div>
+    <div class="grid">
+      <div class="arch-card"><h3>Tab Screens (5)</h3>
+        <ul><li>Home (index) — Feed &amp; recommendations</li><li>Browse — Search, filter, sort</li><li>Cart — Multi-seller warnings, order summary</li><li>Sell — List a book with image/PDF</li><li>Profile — Orders, reviews, stats</li></ul>
+      </div>
+      <div class="arch-card"><h3>Auth Screens (4)</h3>
+        <ul><li>Login</li><li>Signup</li><li>Reset Password</li><li>OAuth Redirect</li></ul>
+      </div>
+      <div class="arch-card"><h3>Feature Screens (9)</h3>
+        <ul><li>Checkout — Payment gateway flow</li><li>Book Detail</li><li>Categories</li><li>Chat Detail</li><li>Notifications</li><li>Seller Profile</li><li>Edit Profile</li><li>Settings</li><li>Features</li></ul>
+      </div>
+      <div class="arch-card"><h3>System Screens (5)</h3>
+        <ul><li>Onboarding</li><li>Wallet</li><li>Transactions</li><li>Splash Screen (Animated)</li><li>Not Found</li></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Database -->
+  <div class="section">
+    <div class="section-title">🗄 Database Tables (25+)</div>
+    <div class="tech-grid">
+      <span class="tech-tag">users</span>
+      <span class="tech-tag">books</span>
+      <span class="tech-tag">favorites</span>
+      <span class="tech-tag">cart</span>
+      <span class="tech-tag">chats</span>
+      <span class="tech-tag">messages</span>
+      <span class="tech-tag">notifications</span>
+      <span class="tech-tag">orders</span>
+      <span class="tech-tag">order_items</span>
+      <span class="tech-tag">transactions</span>
+      <span class="tech-tag">payment_events</span>
+      <span class="tech-tag">reviews</span>
+      <span class="tech-tag">reports</span>
+      <span class="tech-tag">badges</span>
+      <span class="tech-tag">social_accounts</span>
+      <span class="tech-tag">password_reset_tokens</span>
+      <span class="tech-tag">email_verification_tokens</span>
+      <span class="tech-tag">two_factor_codes</span>
+      <span class="tech-tag">location_history</span>
+      <span class="tech-tag">refresh_tokens</span>
+      <span class="tech-tag">ads</span>
+      <span class="tech-tag">coupons</span>
+      <span class="tech-tag">categories</span>
+      <span class="tech-tag">pdf_reviews ✨</span>
+      <span class="tech-tag">support_tickets</span>
+      <span class="tech-tag">ai_logs</span>
+      <span class="tech-tag">audit_logs</span>
+      <span class="tech-tag">privacy_requests</span>
+      <span class="tech-tag">delivery_zones</span>
+      <span class="tech-tag">system_metrics</span>
+      <span class="tech-tag">analytics_events</span>
+      <span class="tech-tag">app_errors</span>
+      <span class="tech-tag">app_performance_metrics</span>
+      <span class="tech-tag">analytics_logs</span>
+      <span class="tech-tag">user_preferences</span>
+      <span class="tech-tag">user_behavior_metrics</span>
+      <span class="tech-tag">recommendation_interactions</span>
+    </div>
+  </div>
+
+  <!-- Testing -->
+  <div class="section">
+    <div class="section-title">🧪 Testing Coverage</div>
+    <div class="grid">
+      <div class="arch-card"><h3>Server-Side Tests (tests/)</h3><p>97+ test files covering auth, books, orders, payments, chat, analytics, admin logic, infrastructure, and utilities. Uses Node.js built-in test runner with tsx.</p></div>
+      <div class="arch-card"><h3>Component Tests (__tests__/)</h3><p>28+ screen tests + 6 component tests using Jest + React Testing Library. Covers all tab screens, auth screens, and key components.</p></div>
+      <div class="arch-card"><h3>E2E Tests (Detox)</h3><p>Configured for Android emulator and iOS simulator testing via Detox framework.</p></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <p>MeroKitab &copy; 2026 — Comprehensive Project Report</p>
+    <p style="margin-top: 4px; font-size: 0.78rem;">Auto-generated on March 27, 2026 at 16:40 NPT</p>
+  </div>
+
+</div>
+</body>
+</html>

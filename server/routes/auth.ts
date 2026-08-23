@@ -38,6 +38,7 @@ import {
 } from "../services/refresh-tokens";
 import { authMiddleware, optionalAuth, IS_PRODUCTION, cacheMiddleware } from "./middleware";
 import { deleteCache, deleteCachePattern } from "../redis";
+import { encryptField, decryptField } from "../utils/encryption";
 import {
   parseBody,
   buildHashedToken,
@@ -49,6 +50,8 @@ import {
   compressAndSaveImage,
   anonymizeUserData,
   imageUpload,
+  validateFilesBuffer,
+  ALLOWED_IMAGE_MIME_TYPES,
   sendPasswordResetEmail,
   sendEmailVerificationEmail,
 } from "./helpers";
@@ -67,6 +70,12 @@ import {
 } from "./schemas";
 import t from "../i18n";
 import logger from "../utils/logger";
+
+const ENABLE_SOCIAL_AUTH_TIMING_LOGS = process.env.SOCIAL_AUTH_TIMING_LOGS !== "false";
+
+function nowMs() {
+  return Number(process.hrtime.bigint()) / 1_000_000;
+}
 
 export function registerAuthRoutes(app: Express) {
   /** @route POST /api/auth/signup — Register a new account with email verification */
@@ -251,7 +260,7 @@ export function registerAuthRoutes(app: Express) {
       }
 
       // Issue short-lived access token + refresh token pair
-      const tokenPair = await createTokenPair(user.id);
+      const tokenPair = await createTokenPair(user.id, Number(user.token_version || 0));
       return res.json({
         token: tokenPair.accessToken,
         refreshToken: tokenPair.refreshToken,
@@ -351,7 +360,7 @@ export function registerAuthRoutes(app: Express) {
     }
     const hashedPassword = bcrypt.hashSync(input.newPassword, 12);
     await db.transaction(async () => {
-      await db.prepare("UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?").run(hashedPassword, tokenRecord.user_id);
+      await db.prepare("UPDATE users SET password = ?, token_version = token_version + 1, updated_at = NOW() WHERE id = ?").run(hashedPassword, tokenRecord.user_id);
       await db.prepare("UPDATE password_reset_tokens SET used_at = NOW() WHERE id = ?").run(tokenRecord.id);
       await db.prepare("UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL").run(tokenRecord.user_id);
     })();
@@ -364,7 +373,13 @@ export function registerAuthRoutes(app: Express) {
   app.post("/api/auth/social", async (req, res) => {
     const input = parseBody(socialLoginSchema, req.body, res);
     if (!input) return;
+    const requestStartMs = nowMs();
+    const timing: Record<string, number> = {};
+    const mark = (stage: string, stageStartMs: number) => {
+      timing[stage] = Number((nowMs() - stageStartMs).toFixed(2));
+    };
     try {
+      const verifyStartMs = nowMs();
       const verifiedProfile = await verifySocialIdentity({
         provider: input.provider,
         idToken: input.idToken || void 0,
@@ -372,55 +387,85 @@ export function registerAuthRoutes(app: Express) {
         email: input.email || void 0,
         name: input.name || void 0,
       });
+      mark("verify_social_identity_ms", verifyStartMs);
+
+      const lookupSocialStartMs = nowMs();
       let user = await db.prepare(`
         SELECT u.* FROM social_accounts s JOIN users u ON u.id = s.user_id
         WHERE s.provider = ? AND s.provider_user_id = ?
       `).get(input.provider, verifiedProfile.providerUserId);
+      mark("lookup_by_social_account_ms", lookupSocialStartMs);
       if (!user) {
+        const lookupEmailStartMs = nowMs();
         user = await db.prepare("SELECT * FROM users WHERE email = ?").get(verifiedProfile.email);
+        mark("lookup_by_email_ms", lookupEmailStartMs);
       }
       if (!user) {
+        const createUserStartMs = nowMs();
         const userId = `MK-${new Date().getFullYear()}-${Math.floor(1e4 + Math.random() * 9e4)}`;
         const id = uuidv4();
-        const hashedPassword = bcrypt.hashSync(uuidv4(), 12);
+        const hashedPassword = await bcrypt.hash(uuidv4(), 12);
         await db.prepare(`
           INSERT INTO users (id, user_id, email, password, name, auth_provider, avatar_url, email_verified, email_verified_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW())
         `).run(id, userId, verifiedProfile.email, hashedPassword, verifiedProfile.name || verifiedProfile.email.split("@")[0], input.provider, verifiedProfile.avatarUrl || "");
         user = await db.prepare("SELECT * FROM users WHERE id = ?").get(id);
+        mark("create_user_ms", createUserStartMs);
       } else {
+        const updateUserStartMs = nowMs();
         await db.prepare(`
           UPDATE users SET auth_provider = ?, email_verified = 1,
             email_verified_at = COALESCE(email_verified_at, NOW()),
             avatar_url = CASE WHEN (avatar_url IS NULL OR avatar_url = '') AND ? != '' THEN ? ELSE avatar_url END,
             updated_at = NOW() WHERE id = ?
         `).run(input.provider, verifiedProfile.avatarUrl || "", verifiedProfile.avatarUrl || "", user.id);
+        mark("update_existing_user_ms", updateUserStartMs);
       }
+      const upsertSocialStartMs = nowMs();
       await db.prepare(`
         INSERT INTO social_accounts (id, user_id, provider, provider_user_id, provider_email, updated_at)
         VALUES (?, ?, ?, ?, ?, NOW()) ON CONFLICT DO NOTHING
       `).run(uuidv4(), user.id, input.provider, verifiedProfile.providerUserId, verifiedProfile.email);
-      const latestUser = await db.prepare("SELECT * FROM users WHERE id = ?").get(user.id);
+      mark("upsert_social_account_ms", upsertSocialStartMs);
       // Invalidate the profile cache so the updated social info is visible immediately
       void deleteCachePattern(`cache:/api/auth/me*`);
       // Issue token pair for social login
-      const tokenPair = await createTokenPair(latestUser.id);
+      const tokenStartMs = nowMs();
+      const tokenPair = await createTokenPair(user.id, Number(user.token_version || 0));
+      mark("token_issue_ms", tokenStartMs);
+
+      if (ENABLE_SOCIAL_AUTH_TIMING_LOGS) {
+        logger.info("auth_social_route_timing", {
+          provider: input.provider,
+          user_id: user.id,
+          total_ms: Number((nowMs() - requestStartMs).toFixed(2)),
+          ...timing,
+        });
+      }
       return res.json({
         token: tokenPair.accessToken,
         refreshToken: tokenPair.refreshToken,
         accessTokenExpiresIn: tokenPair.accessTokenExpiresIn,
         refreshTokenExpiresIn: tokenPair.refreshTokenExpiresIn,
         user: {
-          id: latestUser.id,
-          user_id: latestUser.user_id,
-          name: latestUser.name,
-          email: latestUser.email,
-          avatar_url: latestUser.avatar_url,
-          email_verified: latestUser.email_verified,
+          id: user.id,
+          user_id: user.user_id,
+          name: user.name,
+          email: user.email,
+          avatar_url: user.avatar_url,
+          email_verified: user.email_verified,
         },
         social: { provider: input.provider, verified: verifiedProfile.verified },
       });
     } catch (e: any) {
+      if (ENABLE_SOCIAL_AUTH_TIMING_LOGS) {
+        logger.warn("auth_social_route_timing_failed", {
+          provider: input.provider,
+          total_ms: Number((nowMs() - requestStartMs).toFixed(2)),
+          ...timing,
+          error: e?.message || "social auth failed",
+        });
+      }
       return res.status(500).json({ error: e.message || t("auth.social_failed") });
     }
   });
@@ -539,7 +584,14 @@ export function registerAuthRoutes(app: Express) {
     const levelInfo = getSellerLevel(user.total_sold);
     const badges = await db.prepare("SELECT * FROM badges WHERE user_id = ?").all(user.id);
     const { password, ...safeUser } = user;
-    res.json({ ...safeUser, levelInfo, badges });
+    // Decrypt sensitive fields
+    const decryptedUser = {
+      ...safeUser,
+      phone: safeUser.phone ? decryptField(safeUser.phone) : null,
+      address: safeUser.address ? decryptField(safeUser.address) : null,
+      location_name: safeUser.location_name ? decryptField(safeUser.location_name) : null,
+    };
+    res.json({ ...decryptedUser, levelInfo, badges });
   });
 
   /** @route PUT /api/auth/profile — Update user profile fields */
@@ -547,17 +599,27 @@ export function registerAuthRoutes(app: Express) {
     const input = parseBody(updateProfileSchema, req.body, res);
     if (!input) return;
     const { name, phone, address, bio, instagram_url, language, theme } = input;
+    const encryptedPhone = phone ? encryptField(phone) : null;
+    const encryptedAddress = address ? encryptField(address) : null;
+    const encryptedLocationName = address ? encryptField(address) : null; // location_name is set to address value
     await db.prepare(`
       UPDATE users SET name = COALESCE(?, name), phone = COALESCE(?, phone), address = COALESCE(?, address),
         location_name = CASE WHEN NULLIF(?, '') IS NOT NULL THEN ? ELSE location_name END,
         bio = COALESCE(?, bio), instagram_url = COALESCE(?, instagram_url),
         language = COALESCE(?, language), theme = COALESCE(?, theme), updated_at = NOW()
       WHERE id = ?
-    `).run(name, phone, address, address, address, bio, instagram_url, language, theme, req.userId);
+    `).run(name, encryptedPhone, encryptedAddress, address, encryptedLocationName, bio, instagram_url, language, theme, req.userId);
     const user = await db.prepare("SELECT * FROM users WHERE id = ?").get(req.userId);
     const { password, ...safeUser } = user;
+    // Decrypt sensitive fields for response
+    const decryptedUser = {
+      ...safeUser,
+      phone: safeUser.phone ? decryptField(safeUser.phone) : null,
+      address: safeUser.address ? decryptField(safeUser.address) : null,
+      location_name: safeUser.location_name ? decryptField(safeUser.location_name) : null,
+    };
     void deleteCache(`cache:/api/auth/me:${req.userId}`);
-    res.json(safeUser);
+    res.json(decryptedUser);
   });
 
   /** @route PUT /api/auth/password — Change password (requires old password) */
@@ -567,7 +629,7 @@ export function registerAuthRoutes(app: Express) {
     const user = await db.prepare("SELECT password FROM users WHERE id = ?").get(req.userId);
     if (!bcrypt.compareSync(input.oldPassword, user.password)) return res.status(400).json({ error: t("auth.password_incorrect") });
     const hashed = bcrypt.hashSync(input.newPassword, 12);
-    await db.prepare("UPDATE users SET password = ?, updated_at = NOW() WHERE id = ?").run(hashed, req.userId);
+    await db.prepare("UPDATE users SET password = ?, token_version = token_version + 1, updated_at = NOW() WHERE id = ?").run(hashed, req.userId);
     await db.prepare("UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL").run(req.userId);
     // Revoke all refresh tokens on password change
     await revokeAllUserRefreshTokens(req.userId!);
@@ -603,7 +665,7 @@ export function registerAuthRoutes(app: Express) {
   });
 
   /** @route POST /api/auth/avatar — Upload a new avatar image */
-  app.post("/api/auth/avatar", authMiddleware, imageUpload.single("avatar"), async (req, res) => {
+  app.post("/api/auth/avatar", authMiddleware, imageUpload.single("avatar"), validateFilesBuffer(ALLOWED_IMAGE_MIME_TYPES), async (req, res) => {
     if (!req.file) return res.status(400).json({ error: t("books.no_file") });
     if (!detectImageFormat(req.file.buffer)) {
       return res.status(400).json({ error: t("books.image_invalid") });

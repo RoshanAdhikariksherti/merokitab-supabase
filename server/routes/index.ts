@@ -23,6 +23,9 @@ import { registerNotificationRoutes } from "./notifications";
 import { registerWalletRoutes } from "./wallet";
 import { registerSellerRoutes } from "./sellers";
 import { registerMiscRoutes } from "./misc";
+import { registerAnalyticsRoutes } from "./analytics";
+import { registerRecommendationRoutes } from "./recommendations";
+import { registerAdvancedAnalyticsRoutes } from "./advanced-analytics";
 import { setupWebSocket } from "./websocket";
 
 // ─── Shared real-time broadcaster (set after WebSocket init) ────────────────
@@ -120,6 +123,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerWalletRoutes(app);
   registerSellerRoutes(app);
   registerMiscRoutes(app);
+  registerAnalyticsRoutes(app);
+  registerRecommendationRoutes(app);
+  registerAdvancedAnalyticsRoutes(app);
 
   // ─── Background jobs ───────────────────────────────────────────────
   const backupIntervalMs = Number(

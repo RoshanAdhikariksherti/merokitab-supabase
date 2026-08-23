@@ -14,6 +14,8 @@ import { formatBookPriceLabel } from "@/lib/book-price";
 import { optimizeImageForUpload, optimizePdfForUpload } from "@/lib/media-optimizer";
 import { runRewardedAd } from "@/lib/ads-util";
 import { getApiUrl } from "@/lib/query-client";
+import { getSimilarBooksApi } from "@/lib/mobile-api";
+import { BookCard } from "@/components/BookCard";
 import {
   isPremiumFeatureActive,
   PREMIUM_FEATURE_DURATIONS_MS,
@@ -29,10 +31,10 @@ const MAX_PDF_UPLOAD_BYTES = 5 * 1024 * 1024;
 export default function BookDetailScreen() {
   const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
   const insets = useSafeAreaInsets();
-  const { books, updateBook } = useBooksState();
+  const { books, updateBook, toggleFavorite, isFavorite } = useBooksState();
   const { cart, addToCart } = useCartState();
   const { startChat, sendMessage, chats } = useChatsState();
-  const { colors, profile } = useSessionState();
+  const { colors, profile, isLoggedIn } = useSessionState();
   const { showWarning, showSuccess, showToast } = useMUI();
   const [adding, setAdding] = useState(false);
   const [showChat, setShowChat] = useState(false);
@@ -54,6 +56,8 @@ export default function BookDetailScreen() {
     pdfUri: "",
   });
   const [chatMsg, setChatMsg] = useState("");
+  const [similarBooks, setSimilarBooks] = useState<any[]>([]);
+  const [loadingSimilar, setLoadingSimilar] = useState(false);
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const bottomInset = Platform.OS === "web" ? 34 : insets.bottom;
 
@@ -67,6 +71,24 @@ export default function BookDetailScreen() {
 
   useEffect(() => {
     setAutoEditHandled(false);
+  }, [id]);
+
+  useEffect(() => {
+    let active = true;
+    if (id) {
+      setLoadingSimilar(true);
+      getSimilarBooksApi(id, 8)
+        .then(res => {
+          if (active && res.books) setSimilarBooks(res.books);
+        })
+        .catch(err => console.error("Similar API Error:", err))
+        .finally(() => {
+          if (active) setLoadingSimilar(false);
+        });
+    }
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   useEffect(() => {
@@ -130,7 +152,38 @@ export default function BookDetailScreen() {
   const isFreeSoftcopy = Boolean(currentBook.isSoftcopy && Number(currentBook.price) <= 1);
   const displayBookPrice = formatBookPriceLabel(currentBook.price, currentBook.isSoftcopy);
 
+  async function handleBuyNow() {
+    if (!isLoggedIn) {
+      router.push("/login");
+      return;
+    }
+    if (currentBook.isSold) return;
+    showWarning(
+      "Purchase Warning",
+      "Verify book details and seller info before purchase.",
+      async () => {
+        setAdding(true);
+        try {
+          if (!inCart) {
+            await addToCart(currentBook.id);
+          }
+          if (Platform.OS !== "web") await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          router.push("/checkout");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Unable to add this listing to cart.";
+          showWarning("Cart Update", message);
+        } finally {
+          setAdding(false);
+        }
+      }
+    );
+  }
+
   async function handleAddToCart() {
+    if (!isLoggedIn) {
+      router.push("/login");
+      return;
+    }
     if (currentBook.isSold) return;
     showWarning(
       "Purchase Warning",
@@ -156,6 +209,10 @@ export default function BookDetailScreen() {
   }
 
   async function handleStartChat() {
+    if (!isLoggedIn) {
+      router.push("/login");
+      return;
+    }
     if (isOwnListing) return;
     // FIX: Navigate directly to dedicated chat screen
     const chatThread = await startChat(currentBook.id, currentBook.sellerPhone, currentBook.sellerName);
@@ -486,6 +543,9 @@ export default function BookDetailScreen() {
           <Pressable style={[styles.headerBack, { top: topInset + 12 }]} onPress={() => router.back()}>
             <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
           </Pressable>
+            <Pressable style={[styles.headerFavorite, { top: topInset + 12 }]} onPress={() => toggleFavorite(currentBook.id)}>
+              <Ionicons name={isFavorite(currentBook.id) ? "heart" : "heart-outline"} size={22} color={isFavorite(currentBook.id) ? "#E53935" : colors.textPrimary} />
+            </Pressable>
           {currentBook.imageUri ? (
             <Image source={{ uri: currentBook.imageUri }} style={styles.bookImage} resizeMode="cover" />
           ) : (
@@ -495,7 +555,7 @@ export default function BookDetailScreen() {
           )}
           {currentBook.isSoftcopy ? (
             <View style={[styles.condBadge, { backgroundColor: "#7C3AED" }]}>
-              <Text style={styles.condBadgeText}>📄 Softcopy</Text>
+              <Text style={styles.condBadgeText}>ðŸ“„ Softcopy</Text>
             </View>
           ) : (
             <View style={[styles.condBadge, { backgroundColor: CONDITION_COLOR[currentBook.condition] }]}>
@@ -668,18 +728,29 @@ export default function BookDetailScreen() {
           </View>
 
           {/* Warning banner */}
-          <View style={[styles.warningBanner, { backgroundColor: colors.warning + "15", borderColor: colors.warning + "40" }]}>
-            <Ionicons name="alert-circle" size={18} color={colors.warning} />
-            <Text style={[styles.warningText, { color: colors.warning }]}>
-              {currentBook.isSoftcopy
-                ? isFreeSoftcopy
-                  ? (freePdfUnlocked
-                    ? "This is a free softcopy. It is unlocked and ready to read."
-                    : "This is a free softcopy. Watch a short video ad to unlock and read the full PDF.")
-                  : "This is a paid digital PDF softcopy. Only 30% preview is available before payment."
-                : "Verify book condition before purchasing. Meet at a safe location for exchange."}
-            </Text>
+          <View style={[styles.warningBanner, { borderColor: colors.warning, backgroundColor: `${colors.warning}18` }]}>
+            <Ionicons name="warning-outline" size={16} color={colors.warning} />
+            <Text style={[styles.warningText, { color: colors.warning }]}>Verify book condition and seller details before payment.</Text>
           </View>
+
+          {/* Similar Books Section */}
+          {similarBooks.length > 0 && (
+            <View style={styles.similarSection}>
+              <View style={styles.sectionHeader}>
+                <Text style={[styles.sectionHeading, { color: colors.textPrimary, paddingHorizontal: 0, marginBottom: 0 }]}>Similar Books</Text>
+                <Pressable onPress={() => router.push({ pathname: "/browse", params: { category: currentBook.category } })}>
+                  <Text style={[styles.seeMoreText, { color: colors.primary }]}>See All</Text>
+                </Pressable>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
+                {similarBooks.map((item, idx) => (
+                  <View key={item.id || "sim-" + idx} style={styles.horizontalRailItem}>
+                    <BookCard book={item} colors={colors} />
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+          )}
         </View>
       </ScrollView>
 
@@ -706,10 +777,16 @@ export default function BookDetailScreen() {
               <Text style={styles.cartBtnText}>View Cart</Text>
             </Pressable>
           ) : (
-            <Pressable style={({ pressed }) => [styles.cartBtn, { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 }]} onPress={handleAddToCart} disabled={adding}>
-              <Ionicons name="cart-outline" size={18} color="#fff" />
-              <Text style={styles.cartBtnText}>Add to Cart</Text>
-            </Pressable>
+            <View style={{ flex: 1, flexDirection: 'row', gap: 8 }}>
+              <Pressable style={({ pressed }) => [styles.cartBtn, { flex: 1, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.primary, opacity: pressed ? 0.85 : 1 }]} onPress={handleAddToCart} disabled={adding}>
+                <Ionicons name="cart-outline" size={18} color={colors.primary} />
+                <Text style={[styles.cartBtnText, { color: colors.primary }]}>Add to Cart</Text>
+              </Pressable>
+              <Pressable style={({ pressed }) => [styles.cartBtn, { flex: 1, backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 }]} onPress={handleBuyNow} disabled={adding}>
+                <Ionicons name="flash-outline" size={18} color="#fff" />
+                <Text style={styles.cartBtnText}>Buy Now</Text>
+              </Pressable>
+            </View>
           )}
         </View>
       )}
@@ -767,7 +844,7 @@ function PdfPreviewModal({ visible, book, onClose, colors }: any) {
           <View style={[pdfStyles.header, { backgroundColor: "#7C3AED", borderBottomColor: colors.border }]}>
             <View style={{ flex: 1 }}>
               <Text style={pdfStyles.title} numberOfLines={1}>{book?.title}</Text>
-              <Text style={pdfStyles.subtitle}>📄 Preview — 30% of content only</Text>
+              <Text style={pdfStyles.subtitle}>ðŸ“„ Preview â€” 30% of content only</Text>
             </View>
             <Pressable onPress={onClose} style={pdfStyles.closeBtn}>
               <Ionicons name="close" size={20} color="#fff" />
@@ -984,6 +1061,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   imageSection: { position: "relative", alignItems: "center", paddingBottom: 24, paddingTop: 16 },
   headerBack: { position: "absolute", left: 16, width: 40, height: 40, borderRadius: 12, backgroundColor: "rgba(255,255,255,0.8)", alignItems: "center", justifyContent: "center", zIndex: 10 },
+  headerFavorite: { position: "absolute", right: 16, width: 40, height: 40, borderRadius: 12, backgroundColor: "rgba(255,255,255,0.8)", alignItems: "center", justifyContent: "center", zIndex: 10 },
   bookImage: { width: 180, height: 240, borderRadius: 12 },
   imageFallback: { width: 180, height: 240, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   condBadge: { position: "absolute", top: 70, right: 24, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
@@ -1068,6 +1146,10 @@ const styles = StyleSheet.create({
   chatInputBar: { flexDirection: "row", paddingHorizontal: 16, paddingTop: 10, gap: 10, borderTopWidth: 1 },
   chatInput: { flex: 1, height: 44, borderRadius: 22, paddingHorizontal: 16, fontSize: 14, fontFamily: "Poppins_400Regular", borderWidth: 1 },
   chatSendBtn: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  similarSection: { marginTop: 24 },
+  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
+  horizontalRail: { paddingHorizontal: 0 },
+  horizontalRailItem: { marginRight: 16, width: 150 },
 });
 
 const editStyles = StyleSheet.create({

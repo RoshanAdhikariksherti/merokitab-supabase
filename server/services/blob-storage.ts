@@ -9,6 +9,9 @@ const publicBaseUrl = process.env.AZURE_STORAGE_PUBLIC_BASE_URL?.trim() || "";
 let blobServiceClient: BlobServiceClient | null = null;
 
 export function isBlobStorageConfigured() {
+  const conn = process.env.AZURE_STORAGE_CONNECTION_STRING?.trim() || "";
+  const accountName = process.env.AZURE_STORAGE_ACCOUNT?.trim() || "";
+  const accountKey = process.env.AZURE_STORAGE_KEY?.trim() || "";
   return Boolean(conn || (accountName && accountKey));
 }
 

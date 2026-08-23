@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
-import { HttpsProxyAgent } from "https-proxy-agent";
 import nodeFetch from "node-fetch";
+import logger from "../utils/logger";
 
 export type SocialProvider = "google";
 
@@ -23,6 +23,11 @@ export interface VerifiedSocialProfile {
 
 const GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo";
 const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo";
+const ENABLE_SOCIAL_AUTH_TIMING_LOGS = process.env.SOCIAL_AUTH_TIMING_LOGS !== "false";
+
+function nowMs() {
+  return Number(process.hrtime.bigint()) / 1_000_000;
+}
 
 function normalizeEmail(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -68,29 +73,43 @@ function buildDevProfile(input: SocialAuthInput): VerifiedSocialProfile {
 async function fetchJson<T>(url: string, init?: any): Promise<T> {
   const proxyUrl = process.env.AUTH_PROXY_URL?.trim();
   const httpsProxy = process.env.HTTPS_PROXY || process.env.http_proxy;
-  const serverApiUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, "") || "";
-  const useServerProxy = Boolean(serverApiUrl && !proxyUrl);
+  const timeoutMs = Math.max(2000, Number(process.env.SOCIAL_AUTH_TIMEOUT_MS || 8000));
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   
   let fetchUrl = url;
   let fetchOptions: RequestInit & { agent?: any } = {
     ...init,
+    signal: controller.signal,
     headers: {
       ...init?.headers,
       'User-Agent': 'MeroKitab/1.0',
     },
   };
 
-  // Use server-side proxy if available (bypasses client-side geographic restrictions)
-  if (useServerProxy) {
-    const encodedUrl = encodeURIComponent(url);
-    fetchUrl = `${serverApiUrl}/api/auth/google-proxy?url=${encodedUrl}`;
-  } else if (proxyUrl || httpsProxy) {
-    const agent = new HttpsProxyAgent((proxyUrl || httpsProxy)!);
-    fetchOptions = { ...fetchOptions, agent };
+  if (proxyUrl || httpsProxy) {
+    try {
+      const { HttpsProxyAgent } = await import("https-proxy-agent");
+      const agent = new HttpsProxyAgent((proxyUrl || httpsProxy)!);
+      fetchOptions = { ...fetchOptions, agent };
+    } catch (e) {
+      logger.warn("Could not load https-proxy-agent", { error: e instanceof Error ? e.message : String(e) });
+    }
   }
   
   const fetchFn = (global as any).__mockNodeFetch || nodeFetch;
-  const response = await fetchFn(fetchUrl, fetchOptions as any);
+  let response;
+  try {
+    response = await fetchFn(fetchUrl, fetchOptions as any);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.toLowerCase().includes("aborted")) {
+      throw new Error(`Google verification timeout (${timeoutMs}ms)`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
   const text = await response.text();
   let json: unknown = {};
 
@@ -159,6 +178,12 @@ function buildVerifiedGoogleProfile(
 
 async function verifyGoogle(input: SocialAuthInput): Promise<VerifiedSocialProfile> {
   const isProduction = process.env.NODE_ENV === "production";
+  const startMs = nowMs();
+
+  const timing: Record<string, number> = {};
+  const mark = (stage: string, stageStartMs: number) => {
+    timing[stage] = Number((nowMs() - stageStartMs).toFixed(2));
+  };
   
   if (!input.idToken) {
     if (!input.accessToken) {
@@ -170,6 +195,7 @@ async function verifyGoogle(input: SocialAuthInput): Promise<VerifiedSocialProfi
     }
 
     try {
+      const stageStartMs = nowMs();
       const userInfo = await fetchJson<GoogleUserInfo>(
         GOOGLE_USERINFO_URL,
         {
@@ -178,7 +204,19 @@ async function verifyGoogle(input: SocialAuthInput): Promise<VerifiedSocialProfi
           },
         },
       );
-      return buildVerifiedGoogleProfile(userInfo, input);
+      mark("google_userinfo_http_ms", stageStartMs);
+      const profileStartMs = nowMs();
+      const profile = buildVerifiedGoogleProfile(userInfo, input);
+      mark("profile_build_ms", profileStartMs);
+      if (ENABLE_SOCIAL_AUTH_TIMING_LOGS) {
+        logger.info("social_auth_timing", {
+          provider: "google",
+          mode: "access_token",
+          total_ms: Number((nowMs() - startMs).toFixed(2)),
+          ...timing,
+        });
+      }
+      return profile;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error";
       console.error("[SocialAuth] Google userinfo fetch failed:", message);
@@ -193,16 +231,31 @@ async function verifyGoogle(input: SocialAuthInput): Promise<VerifiedSocialProfi
   }
 
   try {
+    const stageStartMs = nowMs();
     const tokenInfo = await fetchJson<GoogleTokenInfo>(
       `${GOOGLE_TOKENINFO_URL}?id_token=${encodeURIComponent(input.idToken)}`,
     );
+    mark("google_tokeninfo_http_ms", stageStartMs);
 
+    const audienceStartMs = nowMs();
     const audiences = parseGoogleAudiences();
     if (audiences.length > 0 && tokenInfo.aud && !audiences.includes(tokenInfo.aud)) {
       console.error("[SocialAuth] Token audience mismatch:", tokenInfo.aud, "expected:", audiences);
       throw new Error("Google token audience mismatch");
     }
-    return buildVerifiedGoogleProfile(tokenInfo, input);
+    mark("audience_check_ms", audienceStartMs);
+    const profileStartMs = nowMs();
+    const profile = buildVerifiedGoogleProfile(tokenInfo, input);
+    mark("profile_build_ms", profileStartMs);
+    if (ENABLE_SOCIAL_AUTH_TIMING_LOGS) {
+      logger.info("social_auth_timing", {
+        provider: "google",
+        mode: "id_token",
+        total_ms: Number((nowMs() - startMs).toFixed(2)),
+        ...timing,
+      });
+    }
+    return profile;
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     console.error("[SocialAuth] Google token verification failed:", message);

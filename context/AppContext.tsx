@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback, ReactNode } from "react";
+﻿import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback, ReactNode } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
 import * as ExpoLocation from "expo-location";
@@ -27,6 +27,9 @@ import {
   getChatMessagesApi,
   getChatsApi,
   getStoredAuthToken,
+  getSecureItem,
+  setSecureItem,
+  removeSecureItem,
   getMeApi,
   getNotificationsApi,
   getOrdersApi,
@@ -46,10 +49,21 @@ import {
   updateBookApi,
   updateProfileApi,
   uploadAvatarApi,
+  getFavoritesApi,
+  addFavoriteApi,
+  removeFavoriteApi,
 } from "@/lib/mobile-api";
 import { getApiUrl } from "@/lib/query-client";
 import { createRealtimeSocket, type RealtimePayload } from "@/lib/realtime-socket";
 import { encryptData, decryptData, isEncrypted } from "@/lib/encryption";
+import {
+  trackApiFailure,
+  trackAppError,
+  trackButtonClick,
+  trackEvent,
+  trackFunnelStep,
+  trackMeasuredAsync,
+} from "@/lib/analytics";
 import type { Socket } from "socket.io-client";
 
 WebBrowser.maybeCompleteAuthSession();
@@ -229,6 +243,9 @@ interface BooksStateValue {
   removeBook: (id: string) => Promise<void>;
   browseNewBooksCount: number;
   markBrowseSeen: () => void;
+  favorites: string[];
+  toggleFavorite: (bookId: string) => Promise<void>;
+  isFavorite: (bookId: string) => boolean;
 }
 
 interface CartStateValue {
@@ -794,6 +811,7 @@ const SEED_BOOKS: Book[] = [
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [books, setBooks] = useState<Book[]>([]);
+  const [favorites, setFavorites] = useState<string[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [chats, setChats] = useState<ChatThread[]>([]);
@@ -965,13 +983,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await setAuthToken(response.token);
     setHasSeenOnboardingState(true);
     await AsyncStorage.setItem("mk_onboarding", "true");
-    await AsyncStorage.multiRemove([GOOGLE_PKCE_STORAGE_KEY, GOOGLE_AUTH_PENDING_KEY]);
+    await removeSecureItem(GOOGLE_PKCE_STORAGE_KEY);
+    await removeSecureItem(GOOGLE_AUTH_PENDING_KEY);
     setIsLoggedIn(true);
     await refreshProfile();
     router.replace("/(tabs)");
     void Promise.allSettled([
       refreshBooks(), refreshCart(), refreshOrders(),
-      refreshChats(), refreshNotifications(),
+      refreshChats(), refreshNotifications(), refreshFavorites(),
     ]).then(() => void syncPreciseLocation());
     if (shouldLogGoogleAuthDebug) {
       console.log("[GoogleAuthDebug] login-complete", {
@@ -980,6 +999,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         hasAccessToken: Boolean(accessToken),
       });
     }
+    void trackFunnelStep("login", "success", { method: "google", source: params.source });
     return true;
   }
 
@@ -1014,7 +1034,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const inMemoryVerifier = asString(
           (googleRequestRef.current as { codeVerifier?: string } | null)?.codeVerifier,
         );
-        const storedVerifier = asString(await AsyncStorage.getItem(GOOGLE_PKCE_STORAGE_KEY));
+        const storedVerifier = asString(await getSecureItem(GOOGLE_PKCE_STORAGE_KEY));
         const codeVerifier = inMemoryVerifier || storedVerifier;
 
         if (!codeVerifier) {
@@ -1041,7 +1061,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
     } catch (error) {
       console.warn("[GoogleAuth] Callback login failed", error);
-      await AsyncStorage.removeItem(GOOGLE_AUTH_PENDING_KEY);
+      await removeSecureItem(GOOGLE_AUTH_PENDING_KEY);
       return false;
     } finally {
       googleLoginProcessingRef.current = false;
@@ -1531,7 +1551,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const prevUnread = existing?.unreadCount || 0;
           if (incomingChat.unreadCount > prevUnread && incomingChat.lastMessage) {
             addNotificationInternal({
-              title: `New message from ${incomingChat.otherUserName} 💬`,
+              title: `New message from ${incomingChat.otherUserName} ðŸ’¬`,
               body: incomingChat.lastMessage,
               type: "chat",
             });
@@ -1593,6 +1613,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     }
   }
+
+  async function refreshFavorites() {
+    if (!isLoggedIn) return [];
+    try {
+      const response = await getFavoritesApi();
+      setFavorites(response.map((f: any) => f.bookId));
+      return response.map((f: any) => f.bookId);
+    } catch (error) {
+      console.error("Failed to fetch favorites:", error);
+      return [];
+    }
+  }
+
+  const toggleFavorite = useCallback(async (bookId: string) => {
+    if (!isLoggedIn) return;
+    const isFav = favorites.includes(bookId);
+    setFavorites(prev => isFav ? prev.filter(id => id !== bookId) : [...prev, bookId]);
+    try {
+      if (isFav) {
+        await removeFavoriteApi(bookId);
+      } else {
+        await addFavoriteApi(bookId);
+      }
+    } catch (error) {
+      setFavorites(prev => isFav ? [...prev, bookId] : prev.filter(id => id !== bookId));
+    }
+  }, [isLoggedIn, favorites]);
+
+  const isFavorite = useCallback((bookId: string) => {
+    return favorites.includes(bookId);
+  }, [favorites]);
 
   async function syncPreciseLocation() {
     if (!isLoggedIn) return;
@@ -1676,18 +1727,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
               refreshCart(),
               refreshOrders(),
               refreshChats(),
-              refreshNotifications(),
+              refreshNotifications(), refreshFavorites(),
             ]).then(() => {
               void syncPreciseLocation();
             });
           } catch (error) {
             if (isAuthError(error)) {
-              // Token expired or invalid — silently clean up (not a real error)
+              // Token expired or invalid â€” silently clean up (not a real error)
               await clearAuthToken();
               setIsLoggedIn(false);
               void refreshBooks().catch(() => setBooks(SEED_BOOKS));
             } else if (isTransientNetworkError(error)) {
-              // Server is slow / cold-starting — keep the user logged in
+              // Server is slow / cold-starting â€” keep the user logged in
               // optimistically and retry profile fetch in the background.
               console.warn("Server unreachable during startup, keeping session optimistic:", error instanceof Error ? error.message : error);
               setIsLoggedIn(true);
@@ -1697,7 +1748,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 void refreshProfile().catch(() => { });
               }, 5000);
             } else {
-              // Unknown error — clear auth as a safety measure.
+              // Unknown error â€” clear auth as a safety measure.
               console.warn("Profile validation failed. Forcing login:", error instanceof Error ? error.message : error);
               await clearAuthToken();
               setIsLoggedIn(false);
@@ -1744,44 +1795,75 @@ export function AppProvider({ children }: { children: ReactNode }) {
   async function setHasSeenOnboarding(v: boolean) {
     setHasSeenOnboardingState(v);
     await AsyncStorage.setItem("mk_onboarding", v ? "true" : "false");
+    if (v) {
+      void trackFunnelStep("onboarding", "completed");
+    }
   }
 
   async function login(email: string, password: string): Promise<boolean> {
-    if (!email || !password) return false;
+    if (!email || !password) {
+      void trackFunnelStep("login", "validation_failed");
+      return false;
+    }
+    const startedAt = Date.now();
+    void trackButtonClick("login_submit", { screenName: "/login" });
+    void trackFunnelStep("login", "started", { method: "password" });
     hasUserLoggedOutRef.current = false;
-    const response = await loginApi(email, password);
-    if (!response.token) return false;
-    await setAuthToken(response.token);
-    await refreshProfile();
-    setIsLoggedIn(true);
-    // Load other data in background — don't block login UX
-    void Promise.allSettled([
-      refreshBooks(),
-      refreshCart(),
-      refreshOrders(),
-      refreshChats(),
-      refreshNotifications(),
-    ]).then(() => {
-      void syncPreciseLocation();
-    });
-    return true;
+    try {
+      const response = await loginApi(email, password);
+      if (!response.token) {
+        void trackFunnelStep("login", "failed", { reason: "missing_token" });
+        return false;
+      }
+      await setAuthToken(response.token);
+      await refreshProfile();
+      setIsLoggedIn(true);
+      void trackFunnelStep("login", "success", { durationMs: Date.now() - startedAt });
+      // Load other data in background â€” don't block login UX
+      void Promise.allSettled([
+        refreshBooks(),
+        refreshCart(),
+        refreshOrders(),
+        refreshChats(),
+        refreshNotifications(), refreshFavorites(),
+      ]).then(() => {
+        void syncPreciseLocation();
+      });
+      return true;
+    } catch (error) {
+      void trackFunnelStep("login", "failed", { reason: "api_error", durationMs: Date.now() - startedAt });
+      void trackApiFailure("/api/auth/login", error, { stage: "login" });
+      return false;
+    }
   }
 
   async function signup(name: string, email: string, password: string): Promise<boolean> {
-    if (!name || !email || !password) return false;
+    if (!name || !email || !password) {
+      void trackFunnelStep("signup", "validation_failed");
+      return false;
+    }
+    const startedAt = Date.now();
+    void trackButtonClick("signup_submit", { screenName: "/signup" });
+    void trackFunnelStep("signup", "started");
     try {
       const response = await signupApi(name, email, password);
-      return Boolean(response.verificationRequired);
+      const success = Boolean(response.verificationRequired);
+      void trackFunnelStep("signup", success ? "success" : "failed", { durationMs: Date.now() - startedAt });
+      return success;
     } catch (error) {
       console.error("Signup failed", error);
+      void trackFunnelStep("signup", "failed", { reason: "api_error", durationMs: Date.now() - startedAt });
+      void trackApiFailure("/api/auth/signup", error, { stage: "signup" });
       return false;
     }
   }
 
   async function googleLogin(): Promise<boolean> {
     if (googleLoginProcessingRef.current) return false;
+    void trackButtonClick("google_login_submit", { screenName: "/login" });
+    void trackFunnelStep("login", "started", { method: "google" });
     googleLoginProcessingRef.current = true;
-    // User is explicitly starting a new login — clear the logout guard.
+    // User is explicitly starting a new login â€” clear the logout guard.
     hasUserLoggedOutRef.current = false;
     setIsGoogleAuthInProgress(true);
     try {
@@ -1803,7 +1885,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             refreshCart(),
             refreshOrders(),
             refreshChats(),
-            refreshNotifications(),
+            refreshNotifications(), refreshFavorites(),
           ]);
           await syncPreciseLocation();
           return true;
@@ -1811,9 +1893,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         throw new Error("Google OAuth client IDs are missing in environment variables");
       }
 
-      await AsyncStorage.setItem(GOOGLE_AUTH_PENDING_KEY, String(Date.now()));
+      await setSecureItem(GOOGLE_AUTH_PENDING_KEY, String(Date.now()));
 
-      // ─── Direct browser-based OAuth for Android / Expo Go ───
+      // â”€â”€â”€ Direct browser-based OAuth for Android / Expo Go â”€â”€â”€
       // Google's implicit grant (response_type=id_token) requires a Web-type
       // OAuth client ID and an HTTPS redirect URI. The Android client ID and
       // exp:// scheme are NOT supported for this flow.
@@ -1859,7 +1941,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (browserResult.type !== "success") {
           const detail = browserResult.type;
           if (detail === "cancel" || detail === "dismiss") {
-            await AsyncStorage.removeItem(GOOGLE_AUTH_PENDING_KEY);
+            await removeSecureItem(GOOGLE_AUTH_PENDING_KEY);
             return false;
           }
           return false;
@@ -1897,7 +1979,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
       }
 
-      // ─── Hook-based flow for Web & iOS ───
+      // â”€â”€â”€ Hook-based flow for Web & iOS â”€â”€â”€
       // Wait for the Google OAuth request to become FULLY ready (up to 8 seconds).
       const MAX_WAIT_RETRIES = 40;
       const WAIT_DELAY_MS = 200;
@@ -1919,9 +2001,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       const initialCodeVerifier = asString((readyRequest as { codeVerifier?: string } | null)?.codeVerifier);
       if (initialCodeVerifier) {
-        await AsyncStorage.setItem(GOOGLE_PKCE_STORAGE_KEY, initialCodeVerifier);
+        await setSecureItem(GOOGLE_PKCE_STORAGE_KEY, initialCodeVerifier);
       } else {
-        await AsyncStorage.removeItem(GOOGLE_PKCE_STORAGE_KEY);
+        await removeSecureItem(GOOGLE_PKCE_STORAGE_KEY);
       }
       const runtimeRedirectUri = asString(
         (readyRequest as { redirectUri?: string } | null)?.redirectUri,
@@ -1968,7 +2050,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (authResult.type !== "success") {
         const detail = asString((authResult as Record<string, unknown>)?.type, "cancelled");
         if (detail === "cancel" || detail === "dismiss") {
-          await AsyncStorage.removeItem(GOOGLE_AUTH_PENDING_KEY);
+          await removeSecureItem(GOOGLE_AUTH_PENDING_KEY);
           return false;
         }
         const googleResponseAny = googleResponse as unknown as {
@@ -2069,7 +2151,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
     } catch (error) {
       console.warn("Google login failed", error);
-      await AsyncStorage.removeItem(GOOGLE_AUTH_PENDING_KEY);
+      void trackFunnelStep("login", "failed", { method: "google", reason: "oauth_error" });
+      void trackApiFailure("/api/auth/social", error, { stage: "google_login" });
+      await removeSecureItem(GOOGLE_AUTH_PENDING_KEY);
       return false;
     } finally {
       googleLoginProcessingRef.current = false;
@@ -2096,6 +2180,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch {
       setBooks(SEED_BOOKS);
     }
+    void trackEvent("logout", { screenName: "/settings" });
   }
 
   function addNotificationInternal(n: Omit<AppNotification, "id" | "createdAt" | "read">) {
@@ -2153,7 +2238,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
     setBooks((prev) => [optimisticBook, ...prev.filter((book) => book.id !== createdId)]);
     void refreshBooks().catch(() => { });
-    // Increment browse badge — new book listed
+    // Increment browse badge â€” new book listed
     setBrowseNewBooksCount(prev => prev + 1);
   }
 
@@ -2225,6 +2310,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         targetBook.sellerPhone === profile.phone
       );
     if (isOwnListing) {
+      void trackFunnelStep("cart", "blocked", { reason: "own_listing" });
       throw new Error("You cannot add your own listing to cart.");
     }
     const previousCart = cart;
@@ -2240,8 +2326,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     try {
       await addToCartApi(bookId);
+      void trackEvent("cart_add", {
+        screenName: "/(tabs)/cart",
+        properties: {
+          bookId,
+          sellerId: targetBook?.sellerPhone || "",
+        },
+      });
     } catch (error) {
       setCart(previousCart);
+      void trackApiFailure("/api/cart", error, { action: "add", bookId });
       throw error;
     }
     void refreshCart().catch(() => { });
@@ -2254,6 +2348,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await sendMessage(chatThread.id, autoMessage);
       } catch (error) {
         console.error("Auto chat message after cart add failed", error);
+        void trackAppError(error, {
+          source: "app",
+          screenName: "/(tabs)/cart",
+          context: { action: "auto_chat_after_cart_add", bookId: targetBook.id },
+        });
       }
     }
   }
@@ -2262,8 +2361,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCart((prev) => prev.filter((item) => item.bookId !== bookId));
     try {
       await removeFromCartApi(bookId);
+      void trackEvent("cart_remove", {
+        screenName: "/(tabs)/cart",
+        properties: { bookId },
+      });
     } catch (error) {
       setCart(previousCart);
+      void trackApiFailure(`/api/cart/${bookId}`, error, { action: "remove", bookId });
       throw error;
     }
     void refreshCart().catch(() => { });
@@ -2274,34 +2378,62 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCart([]);
     try {
       await clearCartApi();
+      void trackEvent("cart_clear", { screenName: "/(tabs)/cart" });
     } catch (error) {
       setCart(previousCart);
+      void trackApiFailure("/api/cart", error, { action: "clear" });
       throw error;
     }
     void refreshCart().catch(() => { });
   }
 
   async function placeOrder(method: "esewa" | "khalti"): Promise<Order> {
-    const created = await placeOrderApi(method);
-    const updatedOrders = await refreshOrders();
-    await Promise.allSettled([refreshCart(), refreshBooks()]);
-    addNotificationInternal({ title: "Order Confirmed! ✅", body: `Your payment via ${method === "esewa" ? "eSewa" : "Khalti"} was successful. Your order is confirmed!`, type: "order" });
+    const checkoutStartedAt = Date.now();
+    void trackButtonClick("checkout_place_order", {
+      screenName: "/checkout",
+      properties: { method, cartCount: cart.length },
+    });
+    void trackFunnelStep("checkout", "started", { method, cartCount: cart.length });
 
-    const createdId = created.orders?.[0]?.id;
-    if (createdId) {
-      const exactOrder = updatedOrders.find((order) => order.id === createdId);
-      if (exactOrder) return exactOrder;
+    try {
+      const created = await trackMeasuredAsync("checkout.place_order", async () => placeOrderApi(method), {
+        category: "api",
+        screenName: "/checkout",
+        context: { method },
+      });
+      const updatedOrders = await refreshOrders();
+      await Promise.allSettled([refreshCart(), refreshBooks()]);
+      addNotificationInternal({ title: "Order Confirmed! âœ…", body: `Your payment via ${method === "esewa" ? "eSewa" : "Khalti"} was successful. Your order is confirmed!`, type: "order" });
+
+      void trackFunnelStep("checkout", "success", {
+        method,
+        durationMs: Date.now() - checkoutStartedAt,
+        orderId: created.orders?.[0]?.id || "",
+      });
+
+      const createdId = created.orders?.[0]?.id;
+      if (createdId) {
+        const exactOrder = updatedOrders.find((order) => order.id === createdId);
+        if (exactOrder) return exactOrder;
+      }
+
+      if (updatedOrders[0]) return updatedOrders[0];
+      return {
+        id: `order-${Date.now()}`,
+        items: [],
+        totalAmount: 0,
+        paymentMethod: method,
+        status: "pending",
+        createdAt: new Date().toISOString(),
+      };
+    } catch (error) {
+      void trackFunnelStep("checkout", "failed", {
+        method,
+        durationMs: Date.now() - checkoutStartedAt,
+      });
+      void trackApiFailure("/api/orders", error, { stage: "checkout", method });
+      throw error;
     }
-
-    if (updatedOrders[0]) return updatedOrders[0];
-    return {
-      id: `order-${Date.now()}`,
-      items: [],
-      totalAmount: 0,
-      paymentMethod: method,
-      status: "pending",
-      createdAt: new Date().toISOString(),
-    };
   }
 
   async function updateProfile(p: UserProfile): Promise<{ avatarUploaded: boolean; avatarError?: string }> {
@@ -2718,7 +2850,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     removeBook,
     browseNewBooksCount,
     markBrowseSeen,
-  }), [books, addBook, updateBook, removeBook, browseNewBooksCount, markBrowseSeen]);
+    favorites,
+    toggleFavorite,
+    isFavorite,
+  }), [books, addBook, updateBook, removeBook, browseNewBooksCount, markBrowseSeen, favorites, toggleFavorite, isFavorite]);
 
   const cartValue = useMemo(() => ({
     cart,

@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mero Kitab - Feature Analysis Report</title>
+    <style>
+        :root {
+            --primary: #194a7a;
+            --secondary: #ff970d;
+            --success: #16A34A;
+            --warning: #D97706;
+            --danger: #DC2626;
+            --gray-100: #F3F4F6;
+            --gray-200: #E5E7EB;
+            --gray-300: #D1D5DB;
+            --gray-500: #6B7280;
+            --gray-700: #374151;
+            --gray-900: #111827;
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        .header {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            margin-bottom: 30px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.15);
+            text-align: center;
+        }
+        
+        .header h1 {
+            color: var(--primary);
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+        }
+        
+        .header .subtitle {
+            color: var(--gray-500);
+            font-size: 1.1rem;
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        
+        .stat-card {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            text-align: center;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+        }
+        
+        .stat-card .number {
+            font-size: 3rem;
+            font-weight: 700;
+            color: var(--primary);
+        }
+        
+        .stat-card .label {
+            color: var(--gray-500);
+            margin-top: 5px;
+        }
+        
+        .stat-card.complete { border-top: 4px solid var(--success); }
+        .stat-card.partial { border-top: 4px solid var(--warning); }
+        .stat-card.missing { border-top: 4px solid var(--danger); }
+        
+        .section {
+            background: white;
+            border-radius: 20px;
+            margin-bottom: 30px;
+            overflow: hidden;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+        }
+        
+        .section-header {
+            background: linear-gradient(135deg, var(--primary), #2563eb);
+            color: white;
+            padding: 25px 30px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        .section-header h2 {
+            font-size: 1.5rem;
+        }
+        
+        .section-header .count {
+            background: rgba(255,255,255,0.2);
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+        }
+        
+        .features-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        .features-table th {
+            background: var(--gray-100);
+            padding: 15px 20px;
+            text-align: left;
+            font-weight: 600;
+            color: var(--gray-700);
+            border-bottom: 2px solid var(--gray-200);
+        }
+        
+        .features-table td {
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--gray-100);
+            vertical-align: top;
+        }
+        
+        .features-table tr:hover {
+            background: var(--gray-100);
+        }
+        
+        .status {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+        
+        .status.complete {
+            background: #D1FAE5;
+            color: var(--success);
+        }
+        
+        .status.partial {
+            background: #FEF3C7;
+            color: var(--warning);
+        }
+        
+        .status.missing {
+            background: #FEE2E2;
+            color: var(--danger);
+        }
+        
+        .evidence {
+            font-size: 0.85rem;
+            color: var(--gray-500);
+            margin-top: 5px;
+        }
+        
+        .evidence code {
+            background: var(--gray-100);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            color: var(--primary);
+        }
+        
+        .feature-name {
+            font-weight: 600;
+            color: var(--gray-900);
+        }
+        
+        .notes {
+            font-size: 0.85rem;
+            color: var(--gray-500);
+            font-style: italic;
+        }
+        
+        .credential-box {
+            background: var(--gray-100);
+            border: 1px solid var(--gray-200);
+            border-radius: 10px;
+            padding: 20px;
+            margin: 30px;
+        }
+        
+        .credential-box h3 {
+            color: var(--primary);
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .credential-item {
+            display: flex;
+            align-items: center;
+            padding: 10px;
+            background: white;
+            margin-bottom: 8px;
+            border-radius: 8px;
+            border-left: 4px solid var(--success);
+        }
+        
+        .credential-item .icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 15px;
+            font-size: 1.2rem;
+        }
+        
+        .credential-item .details {
+            flex: 1;
+        }
+        
+        .credential-item .name {
+            font-weight: 600;
+            color: var(--gray-700);
+        }
+        
+        .credential-item .value {
+            font-size: 0.85rem;
+            color: var(--gray-500);
+            font-family: monospace;
+        }
+        
+        .legend {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            padding: 20px;
+            background: white;
+            border-radius: 15px;
+            margin-bottom: 30px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .legend-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+        
+        .legend-dot.complete { background: var(--success); }
+        .legend-dot.partial { background: var(--warning); }
+        .legend-dot.missing { background: var(--danger); }
+        
+        .summary-section {
+            margin-top: 40px;
+        }
+        
+        .toc {
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            margin-bottom: 30px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+        }
+        
+        .toc h3 {
+            color: var(--primary);
+            margin-bottom: 15px;
+        }
+        
+        .toc-list {
+            columns: 3;
+            column-gap: 30px;
+        }
+        
+        .toc-list a {
+            display: block;
+            padding: 8px 0;
+            color: var(--primary);
+            text-decoration: none;
+            break-inside: avoid;
+        }
+        
+        .toc-list a:hover {
+            color: var(--secondary);
+        }
+        
+        @media (max-width: 768px) {
+            .toc-list {
+                columns: 1;
+            }
+            
+            .features-table {
+                font-size: 0.85rem;
+            }
+            
+            .features-table th,
+            .features-table td {
+                padding: 10px;
+            }
+        }
+        
+        .footer {
+            text-align: center;
+            color: white;
+            padding: 30px;
+            opacity: 0.9;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📚 Mero Kitab - Feature Analysis Report</h1>
+            <p class="subtitle">Cross-Platform Second-Hand Book Marketplace</p>
+            <p style="color: var(--gray-500); margin-top: 15px;">
+                Built with Expo + React Native (Android, iOS, Web) | Express + TypeScript Backend | PostgreSQL
+            </p>
+        </div>
+        
+        <div class="stats-grid">
+            <div class="stat-card complete">
+                <div class="number" id="completeCount">0</div>
+                <div class="label">Features Complete</div>
+            </div>
+            <div class="stat-card partial">
+                <div class="number" id="partialCount">0</div>
+                <div class="label">Partially Done</div>
+            </div>
+            <div class="stat-card missing">
+                <div class="number" id="missingCount">0</div>
+                <div class="label">Needs Implementation</div>
+            </div>
+            <div class="stat-card">
+                <div class="number" id="totalCount">0</div>
+                <div class="label">Total Features</div>
+            </div>
+        </div>
+        
+        <div class="legend">
+            <div class="legend-item">
+                <div class="legend-dot complete"></div>
+                <span>✅ Complete</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-dot partial"></div>
+                <span>⚠️ Partially Done</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-dot missing"></div>
+                <span>❌ Not Implemented</span>
+            </div>
+        </div>
+        
+        <div class="credential-box">
+            <h3>🔐 Production Credentials Evidence (.env.production)</h3>
+            <div class="credential-item">
+                <div class="icon" style="background: #DBEAFE; color: #1D4ED8;">🔑</div>
+                <div class="details">
+                    <div class="name">JWT_SECRET</div>
+                    <div class="value">0a572d39b10e778c897a44c20a0c6e09c59733b6008ed2a2f2b26c146d601bfa</div>
+                </div>
+            </div>
+            <div class="credential-item">
+                <div class="icon" style="background: #FEF3C7; color: #D97706;">🌐</div>
+                <div class="details">
+                    <div class="name">EXPO_PUBLIC_API_URL</div>
+                    <div class="value">https://merokitab.onrender.com</div>
+                </div>
+            </div>
+            <div class="credential-item">
+                <div class="icon" style="background: #FEE2E2; color: #DC2626;">🔴</div>
+                <div class="details">
+                    <div class="name">GOOGLE_OAUTH (3 Client IDs)</div>
+                    <div class="value">Android, iOS, Web OAuth configured</div>
+                </div>
+            </div>
+            <div class="credential-item">
+                <div class="icon" style="background: #D1FAE5; color: #059669;">💳</div>
+                <div class="details">
+                    <div class="name">eSewa & Khalti Payment Gateways</div>
+                    <div class="value">ESEWA_BASE_URL=https://epay.esewa.com.np | KHALTI_BASE_URL=https://khalti.com</div>
+                </div>
+            </div>
+            <div class="credential-item">
+                <div class="icon" style="background: #E0E7FF; color: #4338CA;">📧</div>
+                <div class="details">
+                    <div class="name">SMTP Email Service</div>
+                    <div class="value">SMTP: smtp.gmail.com | User: roshankshetri8848@gmail.com</div>
+                </div>
+            </div>
+            <div class="credential-item">
+                <div class="icon" style="background: #FEF9C3; color: #CA8A04;">🔒</div>
+                <div class="details">
+                    <div class="name">CHAT ENCRYPTION_KEY</div>
+                    <div class="value">6ba378fa6b3d578d615706167c0344685baf0ee9c330741d2ddb614e8ce1e24a (64 chars)</div>
+                </div>
+            </div>
+            <div class="credential-item">
+                <div class="icon" style="background: #CCFBF1; color: #0D948B;">☁️</div>
+                <div class="details">
+                    <div class="name">AZURE BLOB STORAGE</div>
+                    <div class="value">Container: merokitab-uploads</div>
+                </div>
+            </div>
+            <div class="credential-item">
+                <div class="icon" style="background: #F3E8FF; color: #7C3AED;">💰</div>
+                <div class="details">
+                    <div class="name">PAYMENT RECONCILIATION</div>
+                    <div class="value">PAYMENT_RECONCILE_TOKEN=dev-token-12345 | Interval: 300000ms</div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Table of Contents -->
+        <div class="toc">
+            <h3>📑 Table of Contents</h3>
+            <div class="toc-list">
+                <a href="#auth">1. Authentication & User Management</a>
+                <a href="#books">2. Book Management</a>
+                <a href="#shopping">3. Shopping & Cart</a>
+                <a href="#orders">4. Orders & Checkout</a>
+                <a href="#payments">5. Payments</a>
+                <a href="#wallet">6. Wallet & Points</a>
+                <a href="#chat">7. Real-Time Chat</a>
+                <a href="#reviews">8. Reviews & Ratings</a>
+                <a href="#notifications">9. Notifications</a>
+                <a href="#profiles">10. User Profiles</a>
+                <a href="#search">11. Search & Discovery</a>
+                <a href="#admin">12. Admin Panel</a>
+                <a href="#analytics">13. Analytics</a>
+                <a href="#security">14. Security</a>
+                <a href="#monitoring">15. Monitoring & Ops</a>
+                <a href="#monetization">16. Monetization & Ads</a>
+                <a href="#incomplete">17. Incomplete Features</a>
+            </div>
+        </div>
+        
+        <!-- 1. Authentication -->
+        <div class="section" id="auth">
+            <div class="section-header">
+                <h2>🔐 Authentication & User Management</h2>
+                <span class="count">11 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Email/Password Signup</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/routes/auth.ts</code></div>
+                            <div class="evidence">Route: <code>POST /api/auth/signup</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Email Verification</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Table: <code>email_verification_tokens</code></div>
+                            <div class="evidence">Route: <code>POST /api/auth/verify-email</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Login with Email/Password</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/auth/login</code></div>
+                            <div class="evidence">JWT-based with refresh tokens</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Social Login (Google OAuth)</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/services/social-auth.ts</code></div>
+                            <div class="evidence">Client IDs: Android, iOS, Web configured in <code>.env.production</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Password Reset</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Table: <code>password_reset_tokens</code></div>
+                            <div class="evidence">Route: <code>POST /api/auth/reset-password</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">2FA (Two-Factor Auth)</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Table: <code>two_factor_codes</code></div>
+                            <div class="evidence">Routes: <code>POST /api/auth/2fa/enable|disable</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Refresh Tokens</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/services/refresh-tokens.ts</code></div>
+                            <div class="evidence">Table: <code>refresh_tokens</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Avatar Upload</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/auth/avatar</code></div>
+                            <div class="evidence">60-day cooldown enforced</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Account Deletion</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>DELETE /api/auth/account</code></div>
+                            <div class="evidence">GDPR-compliant anonymization</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Privacy Data Export</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>GET /api/privacy/export</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Logout</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/auth/logout</code></div>
+                            <div class="evidence">Token revocation</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 2. Book Management -->
+        <div class="section" id="books">
+            <div class="section-header">
+                <h2>📚 Book Management</h2>
+                <span class="count">10 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Create Book Listing</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/routes/books.ts</code></div>
+                            <div class="evidence">Route: <code>POST /api/books</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Book Image Detection</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Function: <code>detectIfBookImage()</code></div>
+                            <div class="evidence">Validates book-likeliness heuristics</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Book PDF Upload</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Function: <code>compressPdfBuffer()</code></div>
+                            <div class="evidence">Magic byte validation</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Book Search/Filter</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>GET /api/books</code></div>
+                            <div class="evidence">Full-text search, filters, pagination</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Book Editing</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>PUT /api/books/:id</code></div>
+                            <div class="evidence">Owner-only access</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Book Deletion</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Status change to 'deleted'</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Book Detection (OCR)</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/books/detect</code></div>
+                            <div class="evidence">ISBN-like detection</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Nearby Books (Geo)</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Params: <code>near, radius, lat, lng</code></div>
+                            <div class="evidence">Index: <code>idx_books_geo</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Book Favorites</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Routes: <code>POST|DELETE /api/favorites/:bookId</code></div>
+                            <div class="evidence">Table: <code>favorites</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Book Recommendations</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/routes/recommendations.ts</code></div>
+                            <div class="evidence">Types: behavioral, collaborative, location, trending</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 3. Shopping & Cart -->
+        <div class="section" id="shopping">
+            <div class="section-header">
+                <h2>🛒 Shopping & Cart</h2>
+                <span class="count">4 Complete, 1 Partial</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Add to Cart</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/cart</code></div>
+                            <div class="evidence">Table: <code>cart</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Remove from Cart</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>DELETE /api/cart/:bookId</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Clear Cart</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>DELETE /api/cart</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Update Quantity</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>PUT /api/cart/:bookId</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">One Seller Per Checkout</td>
+                        <td><span class="status partial">⚠️ Partial</span></td>
+                        <td>
+                            <div class="evidence">Backend: Enforced (throws error)</div>
+                            <div class="notes">UI should show clear warning when cart has items from multiple sellers</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 4. Orders & Checkout -->
+        <div class="section" id="orders">
+            <div class="section-header">
+                <h2>📦 Orders & Checkout</h2>
+                <span class="count">5 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Place Order</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/routes/orders.ts</code></div>
+                            <div class="evidence">Route: <code>POST /api/orders</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Order History</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>GET /api/orders</code></div>
+                            <div class="evidence">File: <code>app/transactions.tsx</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Order Status Tracking</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Statuses: pending → paid → shipped → delivered</div>
+                            <div class="evidence">Route: <code>GET /api/orders/:id</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Order Notifications</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Push notification to seller</div>
+                            <div class="evidence">Uses Firebase Push</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Auto-confirm in Dev</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Env: <code>AUTO_CONFIRM_PAYMENTS_IN_DEV=false</code></div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 5. Payments -->
+        <div class="section" id="payments">
+            <div class="section-header">
+                <h2>💳 Payments</h2>
+                <span class="count">6 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">eSewa Integration</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/routes/payments.ts</code></div>
+                            <div class="evidence">Env: <code>ESEWA_BASE_URL=https://epay.esewa.com.np</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Khalti Integration</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Env: <code>KHALTI_BASE_URL=https://khalti.com</code></div>
+                            <div class="evidence">Webhook support</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Payment Verification</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/payments/verify</code></div>
+                            <div class="evidence">Server-side reconciliation</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Payment Audit Log</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Table: <code>payment_events</code></div>
+                            <div class="evidence">Route: <code>GET /api/payments/audit</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Payment Reconciliation</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/internal/payments/reconcile</code></div>
+                            <div class="evidence">Token: <code>PAYMENT_RECONCILE_TOKEN</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Wallet Payment</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Payment method: 'wallet'</div>
+                            <div class="evidence">Balance deduction on payment</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 6. Wallet & Points -->
+        <div class="section" id="wallet">
+            <div class="section-header">
+                <h2>💰 Wallet & Points</h2>
+                <span class="count">4 Complete, 1 Partial</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Wallet Balance</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Fields: <code>wallet_balance, wallet_pending</code></div>
+                            <div class="evidence">File: <code>app/wallet.tsx</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">View Transactions</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Table: <code>transactions</code></div>
+                            <div class="evidence">Debit/credit history</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Earn Points (Rewarded Ads)</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Function: <code>awardEarningPoints()</code></div>
+                            <div class="evidence">AdMob rewarded ads integration</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Donate Points</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Function: <code>donatePoints()</code></div>
+                            <div class="evidence">Predefined donation reasons</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Withdraw Funds</td>
+                        <td><span class="status partial">⚠️ Partial</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/wallet/withdraw</code></div>
+                            <div class="notes">Backend creates debit only - NO real eSewa/Khalti payout API integration</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 7. Real-Time Chat -->
+        <div class="section" id="chat">
+            <div class="section-header">
+                <h2>💬 Real-Time Chat</h2>
+                <span class="count">10 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Chat List</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>GET /api/chats</code></div>
+                            <div class="evidence">File: <code>app/chat/[id].tsx</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Send Messages</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/chats/:id/messages</code></div>
+                            <div class="evidence">Encrypted storage (ENCRYPTION_KEY)</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Edit Messages</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>PUT /api/chats/:id/messages/:messageId</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Delete Messages</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>DELETE /api/chats/:id/messages/:messageId</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Message Reactions</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/chats/:id/messages/:messageId/reaction</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Forward Messages</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/chats/:id/messages/:messageId/forward</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Image Sharing</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/chats/:id/image</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Real-time (Socket.IO)</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/routes/websocket.ts</code></div>
+                            <div class="evidence">Offline message queue</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Push Notifications</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Firebase Push integration</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Online Status</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Socket-based presence tracking</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 8. Reviews & Ratings -->
+        <div class="section" id="reviews">
+            <div class="section-header">
+                <h2>⭐ Reviews & Ratings</h2>
+                <span class="count">5 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Post Review</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/routes/reviews.ts</code></div>
+                            <div class="evidence">Route: <code>POST /api/reviews</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Edit Review</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>PUT /api/reviews/:id</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Delete Review</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>DELETE /api/reviews/:id</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">View Seller Reviews</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>GET /api/reviews/:userId</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Rating Aggregation</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Function: <code>refreshSellerReviewStats()</code></div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 9. Notifications -->
+        <div class="section" id="notifications">
+            <div class="section-header">
+                <h2>🔔 Notifications</h2>
+                <span class="count">4 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">In-App Notifications</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>app/notifications.tsx</code></div>
+                            <div class="evidence">Route: <code>GET /api/notifications</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Push Notifications</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Expo Push Tokens</div>
+                            <div class="evidence">Route: <code>POST /api/notifications/push-token</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Mark Read</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Routes: <code>PUT /api/notifications/:id/read</code></div>
+                            <div class="evidence">Route: <code>PUT /api/notifications/read-all</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Unread Count</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Badge support in app</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 10. User Profiles -->
+        <div class="section" id="profiles">
+            <div class="section-header">
+                <h2>👤 User Profiles</h2>
+                <span class="count">6 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">View Profile</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>GET /api/auth/me</code></div>
+                            <div class="evidence">File: <code>app/(tabs)/profile.tsx</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Edit Profile</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>PUT /api/auth/profile</code></div>
+                            <div class="evidence">File: <code>app/edit-profile.tsx</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">University Selection</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Nepal-based universities list</div>
+                            <div class="evidence">Edit profile includes university field</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Seller Level</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Function: <code>getSellerLevel()</code></div>
+                            <div class="evidence">Bronze → Silver → Gold based on sales</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Seller Dashboard</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>app/seller/[id].tsx</code></div>
+                            <div class="evidence">Route: <code>GET /api/sellers/:id</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Profile Visit Tracking</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Analytics pipeline integration</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 11. Search & Discovery -->
+        <div class="section" id="search">
+            <div class="section-header">
+                <h2>🔍 Search & Discovery</h2>
+                <span class="count">7 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Text Search</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Full-text search index</div>
+                            <div class="evidence">Index: <code>idx_books_search_fts</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Category Filter</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Param: <code>category</code></div>
+                            <div class="evidence">File: <code>app/categories.tsx</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Condition Filter</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Param: <code>condition</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Price Filter</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Params: <code>minPrice, maxPrice</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Location Filter</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Params: <code>near, radius, lat, lng</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Softcopy Filter</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Params: <code>softcopy, is_softcopy</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Sort Options</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Param: <code>sort</code></div>
+                            <div class="evidence">Options: price, date, popularity</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 12. Admin Panel -->
+        <div class="section" id="admin">
+            <div class="section-header">
+                <h2>🛡️ Admin Panel</h2>
+                <span class="count">4 Complete, 1 Missing</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Admin Route File</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/routes/admin.ts</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Manage Users</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Routes: <code>GET|PUT|DELETE /api/admin/users/:id</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Manage Books</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>PUT /api/admin/books/:id/status</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Reports Endpoint</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>GET /api/admin/reports</code></div>
+                            <div class="evidence">Table: <code>reports</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Admin UI (Mobile)</td>
+                        <td><span class="status missing">❌ Missing</span></td>
+                        <td>
+                            <div class="evidence">Directory: <code>app/admin/</code> is EMPTY</div>
+                            <div class="notes">No admin screens implemented yet</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 13. Analytics -->
+        <div class="section" id="analytics">
+            <div class="section-header">
+                <h2>📊 Analytics</h2>
+                <span class="count">6 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Screen Views</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Event: <code>screen_view</code></div>
+                            <div class="evidence">Table: <code>analytics_events</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Button Clicks</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Event: <code>button_click</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Funnel Steps</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Event: <code>funnel_step</code></div>
+                            <div class="evidence">Drop-off tracking</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Error Telemetry</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Table: <code>app_errors</code></div>
+                            <div class="evidence">Route: <code>POST /api/analytics/errors</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Performance Metrics</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Table: <code>app_performance_metrics</code></div>
+                            <div class="evidence">Route: <code>POST /api/analytics/performance</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Admin Insights API</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>GET /api/admin/analytics/insights</code></div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 14. Security -->
+        <div class="section" id="security">
+            <div class="section-header">
+                <h2>🔒 Security</h2>
+                <span class="count">9 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">JWT Enforcement</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Env: <code>JWT_SECRET</code> (64 chars)</div>
+                            <div class="evidence">Middleware: <code>authMiddleware</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Helmet Headers</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">CSP, HSTS, XSS protection</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">CORS Allowlist</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Env: <code>CORS_ORIGINS</code></div>
+                            <div class="evidence"><code>ALLOW_LOCALHOST_CORS=false</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Rate Limiting</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Redis-backed rate limiting</div>
+                            <div class="evidence">Endpoint-specific limits</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Zod Validation</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/routes/schemas.ts</code></div>
+                            <div class="evidence">All critical routes validated</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Secure Upload</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">MIME + magic bytes + dimensions</div>
+                            <div class="evidence">Book image detection</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Input Sanitization</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">SQL injection prevention</div>
+                            <div class="evidence">Parameterized queries</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Password Hashing</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">bcrypt with 12 salt rounds</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">HTTPS Enforcement</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Env: <code>ALLOW_INSECURE_HTTP_IN_PRODUCTION=false</code></div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 15. Monitoring & Ops -->
+        <div class="section" id="monitoring">
+            <div class="section-header">
+                <h2>📡 Monitoring & Ops</h2>
+                <span class="count">5 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Health Endpoints</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Routes: <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Winston Logging</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/utils/logger.ts</code></div>
+                            <div class="evidence">Structured logging</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Sentry Integration</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Env: <code>SENTRY_DSN</code></div>
+                            <div class="evidence"><code>SENTRY_TRACES_SAMPLE_RATE</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">DB Backup</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/internal/db/backup</code></div>
+                            <div class="evidence">Env: <code>DB_BACKUP_INTERVAL_MS</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Redis Caching</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>server/redis.ts</code></div>
+                            <div class="evidence">Socket.IO adapter</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 16. Monetization & Ads -->
+        <div class="section" id="monetization">
+            <div class="section-header">
+                <h2>💵 Monetization & Ads</h2>
+                <span class="count">7 Complete</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Status</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Rewarded Ads</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>lib/ads-util.ts</code></div>
+                            <div class="evidence">AdMob integration</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Banner Ads</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Component: <code>AdBanner.tsx</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Interstitial Ads</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">AdMob support in <code>lib/ads-util.ts</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Admin Ad Upload</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Route: <code>POST /api/admin/ads/upload</code></div>
+                            <div class="evidence">Azure Blob storage</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Premium Features</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">File: <code>lib/premium-features.ts</code></div>
+                            <div class="evidence">File: <code>app/features.tsx</code></div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Video Ads Module</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Feature: <code>video-ads</code> in features.tsx</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Google AdSense (Web)</td>
+                        <td><span class="status complete">✅ Complete</span></td>
+                        <td>
+                            <div class="evidence">Env: <code>EXPO_PUBLIC_ADSENSE_CLIENT</code></div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 17. Incomplete Features -->
+        <div class="section" id="incomplete">
+            <div class="section-header" style="background: linear-gradient(135deg, #DC2626, #EF4444);">
+                <h2>❌ Incomplete Features - Needs Implementation</h2>
+                <span class="count">4 Items</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Priority</th>
+                        <th>What Needs to be Done</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="feature-name">Admin Mobile UI</td>
+                        <td><span class="status missing" style="background: #FEE2E2; color: #DC2626;">HIGH</span></td>
+                        <td>
+                            <div class="evidence">Create screens in <code>app/admin/</code> directory</div>
+                            <div class="notes">User management, book moderation, reports viewing, analytics dashboard</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Wallet Withdrawal Payout</td>
+                        <td><span class="status missing" style="background: #FEE2E2; color: #DC2626;">HIGH</span></td>
+                        <td>
+                            <div class="evidence">Integrate real eSewa/Khalti payout APIs</div>
+                            <div class="notes">Currently only deducts balance, no actual money transfer</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Delivery Zone CRUD</td>
+                        <td><span class="status partial">MEDIUM</span></td>
+                        <td>
+                            <div class="evidence">Table <code>delivery_zones</code> exists</div>
+                            <div class="notes">Need admin endpoints to manage delivery zones</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Promo/Coupon System</td>
+                        <td><span class="status partial">MEDIUM</span></td>
+                        <td>
+                            <div class="evidence">Table <code>coupons</code> exists</div>
+                            <div class="notes">UI has placeholder but no actual code validation</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">PDF Review System</td>
+                        <td><span class="status partial">LOW</span></td>
+                        <td>
+                            <div class="evidence">Table <code>pdf_reviews</code> exists</div>
+                            <div class="notes">Need endpoints and UI for PDF review submissions</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="feature-name">Multi-Seller Warning UI</td>
+                        <td><span class="status partial">LOW</span></td>
+                        <td>
+                            <div class="evidence">Backend blocks multi-seller checkout</div>
+                            <div class="notes">Add clear warning message in cart when items from multiple sellers</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- Database Schema Summary -->
+        <div class="section">
+            <div class="section-header">
+                <h2>🗄️ Database Schema - 30 Tables</h2>
+                <span class="count">Fully Implemented</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Table Name</th>
+                        <th>Purpose</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td>users</td><td>User accounts and profiles</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>books</td><td>Book listings</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>favorites</td><td>User favorites</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>cart</td><td>Shopping cart</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>chats</td><td>Chat conversations</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>messages</td><td>Chat messages</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>notifications</td><td>User notifications</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>orders</td><td>Order records</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>order_items</td><td>Order line items</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>transactions</td><td>Wallet transactions</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>payment_events</td><td>Payment audit log</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>reviews</td><td>User reviews</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>reports</td><td>User reports</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>badges</td><td>Achievement badges</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>social_accounts</td><td>OAuth accounts</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>password_reset_tokens</td><td>Password reset</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>email_verification_tokens</td><td>Email verification</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>two_factor_codes</td><td>2FA codes</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>refresh_tokens</td><td>Token refresh</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>ads</td><td>Custom ads</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>coupons</td><td>Promo codes</td><td><span class="status partial">⚠️</span></td></tr>
+                    <tr><td>categories</td><td>Book categories</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>pdf_reviews</td><td>PDF ratings</td><td><span class="status partial">⚠️</span></td></tr>
+                    <tr><td>support_tickets</td><td>Help requests</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>delivery_zones</td><td>Delivery areas</td><td><span class="status partial">⚠️</span></td></tr>
+                    <tr><td>analytics_events</td><td>User analytics</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>app_errors</td><td>Error tracking</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>app_performance_metrics</td><td>Performance data</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>analytics_logs</td><td>Centralized logs</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>privacy_requests</td><td>GDPR requests</td><td><span class="status complete">✅</span></td></tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- API Endpoints Summary -->
+        <div class="section">
+            <div class="section-header">
+                <h2>🌐 API Endpoints - 80+ Routes</h2>
+                <span class="count">Fully Implemented</span>
+            </div>
+            <table class="features-table">
+                <thead>
+                    <tr>
+                        <th>Route File</th>
+                        <th>Routes</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td>auth.ts</td><td>Signup, Login, Social, 2FA, Reset, Avatar, Delete</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>books.ts</td><td>CRUD, Search, Favorites, Cart, Detect</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>orders.ts</td><td>Create, List, Details, Payment Status</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>payments.ts</td><td>eSewa, Khalti, Verify, Reconcile, Audit</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>chats.ts</td><td>Messages, Reactions, Forward, Images</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>reviews.ts</td><td>Create, Edit, Delete, List</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>notifications.ts</td><td>List, Mark Read, Push Token</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>wallet.ts</td><td>Balance, Withdraw</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>sellers.ts</td><td>List, Profile</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>admin.ts</td><td>Users, Books, Reports</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>analytics.ts</td><td>Events, Errors, Performance</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>recommendations.ts</td><td>Book Recommendations Engine</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>websocket.ts</td><td>Real-time Chat Socket</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>misc.ts</td><td>Health, i18n, Landing Page</td><td><span class="status complete">✅</span></td></tr>
+                    <tr><td>advanced-analytics.ts</td><td>Deep Analytics Insights</td><td><span class="status complete">✅</span></td></tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <div class="footer">
+            <p>📊 Mero Kitab Feature Analysis Report</p>
+            <p>Generated: March 2026 | Project: Cross-Platform Second-Hand Book Marketplace</p>
+            <p style="margin-top: 10px; opacity: 0.7;">Evidence sourced from: .env.production, server/routes/*.ts, app/**/*.tsx, server/database.ts</p>
+        </div>
+    </div>
+    
+    <script>
+        // Update stats dynamically
+        document.addEventListener('DOMContentLoaded', function() {
+            const completeFeatures = document.querySelectorAll('.status.complete').length;
+            const partialFeatures = document.querySelectorAll('.status.partial').length;
+            const missingFeatures = document.querySelectorAll('.status.missing').length;
+            
+            document.getElementById('completeCount').textContent = completeFeatures;
+            document.getElementById('partialCount').textContent = partialFeatures;
+            document.getElementById('missingCount').textContent = missingFeatures;
+            document.getElementById('totalCount').textContent = completeFeatures + partialFeatures + missingFeatures;
+        });
+    </script>
+</body>
+</html>

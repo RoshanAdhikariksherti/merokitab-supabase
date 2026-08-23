@@ -1,4 +1,4 @@
-import { Tabs } from "expo-router";
+import { Tabs, router } from "expo-router";
 import { BlurView } from "expo-blur";
 import { Platform, StyleSheet, View, Text } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -37,7 +37,7 @@ export default function TabLayout() {
 
 
 
-  if (isLoading || !isLoggedIn) return null;
+  if (isLoading) return null;
 
   function markAllNotifsRead() {
     if (setNotifications) {
@@ -104,6 +104,7 @@ export default function TabLayout() {
         name="index"
         options={{
           title: "Home",
+          tabBarButtonTestID: "tab-home",
           tabBarIcon: ({ color, focused }) => (
             <View>
               <Ionicons name={focused ? "home" : "home-outline"} size={22} color={color} />
@@ -124,6 +125,7 @@ export default function TabLayout() {
         name="browse"
         options={{
           title: "Browse",
+          tabBarButtonTestID: "tab-browse",
           tabBarIcon: ({ color, focused }) => (
             <View>
               <Ionicons name={focused ? "library" : "library-outline"} size={22} color={color} />
@@ -137,6 +139,7 @@ export default function TabLayout() {
         name="sell"
         options={{
           title: "Sell",
+          tabBarButtonTestID: "tab-sell",
           tabBarIcon: ({ color, focused }) => (
             <View style={[styles.sellBtn, { backgroundColor: colors.primary }]}>
               <Ionicons name="add" size={26} color="#fff" />
@@ -144,12 +147,22 @@ export default function TabLayout() {
           ),
           tabBarLabel: () => null,
         }}
-        listeners={{ tabPress: handleTabPress }}
+        listeners={{
+          tabPress: (e) => {
+            if (!isLoggedIn) {
+              e.preventDefault();
+              router.push("/login");
+              return;
+            }
+            handleTabPress();
+          },
+        }}
       />
       <Tabs.Screen
         name="cart"
         options={{
           title: "Cart",
+          tabBarButtonTestID: "tab-cart",
           tabBarIcon: ({ color, focused }) => (
             <View>
               <Ionicons name={focused ? "cart" : "cart-outline"} size={22} color={color} />
@@ -157,12 +170,22 @@ export default function TabLayout() {
             </View>
           ),
         }}
-        listeners={{ tabPress: handleTabPress }}
+        listeners={{
+          tabPress: (e) => {
+            if (!isLoggedIn) {
+              e.preventDefault();
+              router.push("/login");
+              return;
+            }
+            handleTabPress();
+          },
+        }}
       />
       <Tabs.Screen
         name="profile"
         options={{
           title: "Profile",
+          tabBarButtonTestID: "tab-profile",
           tabBarIcon: ({ color, focused }) => (
             <View>
               <Ionicons name={focused ? "person" : "person-outline"} size={22} color={color} />
@@ -170,7 +193,16 @@ export default function TabLayout() {
             </View>
           ),
         }}
-        listeners={{ tabPress: handleTabPress }}
+        listeners={{
+          tabPress: (e) => {
+            if (!isLoggedIn) {
+              e.preventDefault();
+              router.push("/login");
+              return;
+            }
+            handleTabPress();
+          },
+        }}
       />
     </Tabs>
   );

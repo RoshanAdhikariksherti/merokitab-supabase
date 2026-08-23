@@ -1,7 +1,6 @@
 {
   "expo": {
     "name": "Mero Kitab",
-    "owner": "merokitabs-organization",
     "slug": "merokitab",
     "platforms": [
       "android",
@@ -10,21 +9,20 @@
     ],
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
-    "scheme": "merokitab",
-    "userInterfaceStyle": "light",
     "jsEngine": "hermes",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/images/splash-icon.png",
+      "image": "./assets/images/icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#041D17"
+      "backgroundColor": "#031A14"
     },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.merokitab",
       "buildNumber": "1",
       "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "MeroKitab needs your location to show buyers and sellers near you.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "MeroKitab needs your location to show buyers and sellers near you.",
         "CFBundleURLTypes": [
           {
             "CFBundleURLSchemes": [
@@ -38,20 +36,13 @@
     "android": {
       "versionCode": 1,
       "package": "com.merokitab",
-      "adaptiveIcon": {
-        "backgroundColor": "#041D17",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
-      },
+      "adaptiveIcon": {},
       "intentFilters": [
         {
           "action": "VIEW",
           "autoVerify": true,
           "data": [
-            {
-              "scheme": "merokitab"
-            }
+            {}
           ],
           "category": [
             "BROWSABLE",
@@ -60,7 +51,11 @@
         }
       ],
       "permissions": [
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.READ_PHONE_STATE",
+        "android.permission.CALL_PHONE"
       ]
     },
     "plugins": [
@@ -81,21 +76,22 @@
       ],
       "expo-web-browser",
       "expo-image-picker",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow MeroKitab to use your location."
+        }
+      ],
     ],
+    "updates": {
+      "enabled": true,
+      "checkAutomatically": "ON_ERROR_RECOVERY",
+      "fallbackToCacheTimeout": 0
+    },
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    },
-    "extra": {
-      "eas": {
-        "projectId": "15580890-47e0-45b7-8825-2ff24d743d80"
-      }
-    },
-    "runtimeVersion": "1.0.0",
-    "updates": {
-      "enabled": false,
-      "checkAutomatically": "NEVER"
     }
   }
 }

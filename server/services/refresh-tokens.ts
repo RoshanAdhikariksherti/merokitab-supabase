@@ -25,8 +25,11 @@ export interface TokenPair {
  * Create a new access + refresh token pair for a user.
  * The refresh token is stored hashed in the database.
  */
-export async function createTokenPair(userId: string): Promise<TokenPair> {
-  const accessToken = jwt.sign({ userId }, JWT_SECRET, { expiresIn: ACCESS_TOKEN_EXPIRY });
+export async function createTokenPair(userId: string, knownTokenVersion?: number): Promise<TokenPair> {
+  const tokenVersion = typeof knownTokenVersion === "number"
+    ? knownTokenVersion
+    : ((await db.prepare("SELECT token_version FROM users WHERE id = ?").get(userId))?.token_version || 0);
+  const accessToken = jwt.sign({ userId, tokenVersion }, JWT_SECRET, { expiresIn: ACCESS_TOKEN_EXPIRY });
   const refreshToken = createSecureToken(48);
   const refreshTokenHash = buildHashedToken(refreshToken);
   const expiresAt = new Date(Date.now() + REFRESH_TOKEN_EXPIRY_MS).toISOString();

@@ -12,6 +12,7 @@ import {
   useSessionState,
 } from "@/context/AppContext";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getRecommendationsApi } from "@/lib/mobile-api";
 import { BookCard } from "@/components/BookCard";
 import { AdBanner } from "@/components/AdBanner";
 import type { BookCategory } from "@/context/AppContext";
@@ -44,6 +45,7 @@ export default function HomeScreen() {
   const [userUniversity, setUserUniversity] = useState<string>("");
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [showProfilePrompt, setShowProfilePrompt] = useState(false);
+  const [apiRecommendedBooks, setApiRecommendedBooks] = useState<any[]>([]);
   const topInset = Platform.OS === "web" ? 67 : insets.top;
 
   useEffect(() => {
@@ -76,6 +78,13 @@ export default function HomeScreen() {
         setRecentSearches(JSON.parse(d));
       }
     });
+
+    // Fetch API Recommendations
+    getRecommendationsApi(12)
+      .then(res => {
+        if (res.books) setApiRecommendedBooks(res.books);
+      })
+      .catch(err => console.error("Rec API Error:", err));
   }, [profile]);
 
   function handleDismissProfilePrompt() {
@@ -124,61 +133,6 @@ export default function HomeScreen() {
         return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       });
   }, [availableBooks, profile.id, profile.userId, profile.phone]);
-  
-  const recommendedBooks = useMemo(() => {
-    if (userInterests.length === 0 && recentSearches.length === 0 && !userUniversity) return [];
-
-    const scored = availableBooks.map(book => {
-      let score = 0;
-      
-      // Don't recommend own books
-      if (book.sellerPhone === profile.id || book.sellerPhone === profile.userId || book.sellerPhone === profile.phone) {
-        return { book, score: -1 };
-      }
-
-      const bookCategory = String(book.category || "").toLowerCase();
-      const bookCategories = Array.isArray(book.categories) ? book.categories.map(c => c.toLowerCase()) : [];
-      const bookTitle = String(book.title || "").toLowerCase();
-      const bookAuthor = String(book.author || "").toLowerCase();
-
-      // Interests (+10)
-      for (const interest of userInterests) {
-        const iLower = interest.toLowerCase();
-        if (bookCategory.includes(iLower) || bookCategories.includes(iLower)) {
-          score += 10;
-        }
-      }
-
-      // Search History (+5)
-      for (const query of recentSearches) {
-        const qLower = query.toLowerCase();
-        if (bookTitle.includes(qLower) || bookCategory.includes(qLower) || bookCategories.includes(qLower) || bookAuthor.includes(qLower)) {
-          score += 5;
-        }
-      }
-
-      // University (+3 for educational items)
-      if (userUniversity) {
-        if (bookCategory.includes("education") || bookCategories.includes("education") || bookCategory.includes("science")) {
-          score += 3;
-        }
-      }
-
-      // Slightly favor newer (+1) or nearer (+2) items
-      if (book.distance && book.distance <= 10) score += 2;
-      const daysOld = (Date.now() - new Date(book.createdAt).getTime()) / (1000 * 60 * 60 * 24);
-      if (daysOld < 7) score += 1;
-
-      return { book, score };
-    });
-
-    return scored
-      .filter(item => item.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .map(item => item.book)
-      .slice(0, 8); // Top 8 recommended
-
-  }, [availableBooks, userInterests, recentSearches, userUniversity, profile.id, profile.userId, profile.phone]);
 
   const softcopies = useMemo(() => availableBooks.filter((book) => book.isSoftcopy).slice(0, 6), [availableBooks]);
   const newArrivalsScrollable = useMemo(() => newArrivals.slice(0, 6), [newArrivals]);
@@ -229,7 +183,7 @@ export default function HomeScreen() {
   }, [availableBooks, profile.id, profile.userId, profile.phone]);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View testID="home-screen" style={[styles.container, { backgroundColor: colors.background }]}> 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
         {/* Header (Top Nav + User Info) */}
         <View style={[styles.header, { backgroundColor: colors.primary, paddingTop: topInset + 10 }]}>
@@ -322,7 +276,7 @@ export default function HomeScreen() {
         </View>
 
         {/* Recommended For You */}
-        {recommendedBooks.length > 0 && (
+        {apiRecommendedBooks.length > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
               <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>✨ Recommended For You</Text>
@@ -331,7 +285,7 @@ export default function HomeScreen() {
               </Pressable>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
-              {recommendedBooks.map((item, idx) => (
+              {apiRecommendedBooks.map((item, idx) => (
                 <View key={item.id || "rec-" + idx + "-" + (item.title || "book")} style={styles.horizontalRailItem}>
                   <BookCard book={item} colors={colors} />
                 </View>
