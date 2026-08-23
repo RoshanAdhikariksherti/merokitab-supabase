@@ -82,11 +82,11 @@
         {
           "locationAlwaysAndWhenInUsePermission": "Allow MeroKitab to use your location."
         }
-      ],
+      ]
     ],
     "updates": {
-      "enabled": true,
-      "checkAutomatically": "ON_ERROR_RECOVERY",
+      "enabled": false,
+      "checkAutomatically": "NEVER",
       "fallbackToCacheTimeout": 0
     },
     "experiments": {
