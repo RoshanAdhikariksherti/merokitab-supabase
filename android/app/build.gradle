@@ -130,12 +130,6 @@ android {
     androidResources {
         ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
     }
-
-    externalNativeBuild {
-        cmake {
-            buildDir = file("${rootDir}/../build/cmake")
-        }
-    }
 }
 
 // Apply static values from `gradle.properties` to the `android.packagingOptions`
