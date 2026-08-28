@@ -88,11 +88,13 @@ if (!databaseUrl) {
   throw new Error("DATABASE_URL is required. SQLite runtime has been removed.");
 }
 
+const IS_PRODUCTION_DB = process.env.NODE_ENV === "production";
 const poolOptions = {
   max: Math.max(2, Number(process.env.PG_POOL_MAX || 10)),
   idleTimeoutMillis: Math.max(1_000, Number(process.env.PG_IDLE_TIMEOUT_MS || 30_000)),
   connectionTimeoutMillis: Math.max(1_000, Number(process.env.PG_CONNECT_TIMEOUT_MS || 10_000)),
-  ssl: process.env.PG_SSL === "false" ? false : undefined,
+  // Enforce TLS/SSL in production unless explicitly disabled via PG_SSL=false
+  ssl: process.env.PG_SSL === "false" ? false : (IS_PRODUCTION_DB ? { rejectUnauthorized: false } : undefined),
 };
 
 const pool = new Pool({
@@ -980,13 +982,15 @@ export async function pruneOldBackups(_options?: { directory?: string; retention
 }
 
 async function seedDefaultAccounts() {
+  // Opt-in seeding: privileged accounts are never created implicitly.
+  // Set SEED_DEFAULT_ACCOUNTS=true and (recommended) DEFAULT_SEED_PASSWORD.
+  if (process.env.SEED_DEFAULT_ACCOUNTS !== "true") return;
+
   const bcryptjs = await import("bcryptjs");
-  const IS_PROD = process.env.NODE_ENV === "production";
-  const seedPwd = process.env.DEFAULT_SEED_PASSWORD?.trim() || (IS_PROD ? "" : "test1234");
-  if (IS_PROD && !seedPwd) {
-    console.warn("Skipping seed accounts: DEFAULT_SEED_PASSWORD not set in production");
-    return;
-  }
+  const explicitPwd = process.env.DEFAULT_SEED_PASSWORD?.trim() || "";
+  // When no explicit password is supplied, generate a strong one so deploys
+  // never carry a guessable default like "test1234".
+  const seedPwd = explicitPwd || crypto.randomBytes(12).toString("base64url");
   const passwordHash = bcryptjs.hashSync(seedPwd, 12);
 
   const accounts = [
@@ -1020,7 +1024,9 @@ async function seedDefaultAccounts() {
        VALUES ($1, $2, $3, $4, $5, $6, 1, 1, NOW(), 1)`,
       [id, account.userId, account.email, passwordHash, account.name, account.role]
     );
-    console.log(`Seeded default account: ${account.email} (role: ${account.role})`);
+    // Mask the address; never log the password alongside it.
+    const maskedEmail = account.email.replace(/^(.).*(@.*)$/, "$1***$2");
+    console.log(`Seeded default account ${maskedEmail} (role: ${account.role})${explicitPwd ? "" : " using a generated password"}`);
   }
 }
 

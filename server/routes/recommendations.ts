@@ -161,7 +161,8 @@ export class RecommendationEngine {
     try {
       let query = `
         SELECT
-          b.id, b.title, b.author, b.price, b.image_url, b.category, b.condition, b.location,
+          b.id, b.title, b.author, b.price, b.image_url, b.category, b.condition,
+          b.location_name AS location,
           u.id as seller_id, u.name as seller_name
         FROM books b
         JOIN users u ON b.seller_id = u.id
@@ -221,53 +222,67 @@ export class RecommendationEngine {
   }
 
   /**
-   * Generate collaborative filtering recommendations
+   * Generate collaborative filtering recommendations based on co-purchases.
+   *
+   * Purchases are recorded in orders/order_items (transactions is a wallet ledger).
+   * Since each physical copy is marked 'sold' once purchased, we recommend still-active
+   * books that share a category or seller with items bought by users who bought
+   * the same books as the current user.
    */
   async getCollaborativeRecommendations(userId: string, limit: number = 20): Promise<BookRecommendation[]> {
     try {
-      // Find similar users based on purchase history
-      const similarUsers = await db.prepare(`
-        SELECT DISTINCT u2.id, u2.name,
-               COUNT(DISTINCT CASE WHEN t1.book_id = t2.book_id THEN t1.book_id END) as common_purchases
-        FROM transactions t1
-        JOIN transactions t2 ON t1.book_id = t2.book_id AND t1.buyer_id != t2.buyer_id
-        JOIN users u2 ON t2.buyer_id = u2.id
-        WHERE t1.buyer_id = ? AND t2.buyer_id != ?
-        GROUP BY u2.id, u2.name
-        HAVING common_purchases > 0
-        ORDER BY common_purchases DESC
-        LIMIT 10
-      `).all(userId, userId) as any[];
-
-      if (similarUsers.length === 0) {
-        return [];
-      }
-
-      const similarUserIds = similarUsers.map(u => u.id);
-
-      // Get books purchased by similar users but not by current user
       const recommendations = await db.prepare(`
-        SELECT DISTINCT
-          b.id, b.title, b.author, b.price, b.image_url, b.category, b.condition, b.location,
-          u.id as seller_id, u.name as seller_name,
-          COUNT(t.id) as purchase_count
+        WITH my_purchases AS (
+          SELECT DISTINCT oi.book_id
+          FROM orders o
+          JOIN order_items oi ON oi.order_id = o.id
+          WHERE o.buyer_id = ? AND o.payment_status = 'completed'
+        ),
+        similar_users AS (
+          SELECT o2.buyer_id AS id, u2.name,
+                 COUNT(DISTINCT oi2.book_id) AS common_purchases
+          FROM my_purchases mp
+          JOIN order_items oi2 ON oi2.book_id = mp.book_id
+          JOIN orders o2 ON o2.id = oi2.order_id
+            AND o2.payment_status = 'completed'
+            AND o2.buyer_id != ?
+          JOIN users u2 ON u2.id = o2.buyer_id
+          GROUP BY o2.buyer_id, u2.name
+          ORDER BY common_purchases DESC
+          LIMIT 10
+        ),
+        seed_books AS (
+          SELECT DISTINCT b2.id, b2.category, b2.seller_id
+          FROM order_items oi3
+          JOIN orders o3 ON o3.id = oi3.order_id AND o3.payment_status = 'completed'
+          JOIN books b2 ON b2.id = oi3.book_id
+          WHERE o3.buyer_id IN (SELECT id FROM similar_users)
+            AND b2.id NOT IN (SELECT book_id FROM my_purchases)
+        )
+        SELECT
+          b.id, b.title, b.author, b.price, b.image_url, b.category, b.condition,
+          b.location_name AS location,
+          u.id AS seller_id, u.name AS seller_name,
+          (
+            (SELECT COUNT(*) FROM seed_books sb WHERE sb.category = b.category)
+            + (SELECT COUNT(*) FROM seed_books sb2 WHERE sb2.seller_id = b.seller_id)
+          ) AS purchase_count
         FROM books b
-        JOIN users u ON b.seller_id = u.id
-        JOIN transactions t ON b.id = t.book_id
-        WHERE t.buyer_id IN (${similarUserIds.map(() => '?').join(',')})
-          AND b.status = 'active'
+        JOIN users u ON u.id = b.seller_id
+        WHERE b.status = 'active'
           AND b.seller_id != ?
-          AND b.id NOT IN (
-            SELECT book_id FROM transactions WHERE buyer_id = ?
+          AND b.id NOT IN (SELECT book_id FROM my_purchases)
+          AND (
+            b.category IN (SELECT category FROM seed_books)
+            OR b.seller_id IN (SELECT seller_id FROM seed_books)
           )
-        GROUP BY b.id, b.title, b.author, b.price, b.image_url, b.category, b.condition, b.location, u.id, u.name
         ORDER BY purchase_count DESC, b.created_at DESC
         LIMIT ?
-      `).all(...similarUserIds, userId, userId, limit) as any[];
+      `).all(userId, userId, userId, limit) as any[];
 
       return recommendations.map(book => ({
         ...book,
-        similarity_score: book.purchase_count / 10, // Normalize score
+        similarity_score: Math.min(1, Number(book.purchase_count || 0) / 10),
         recommendation_type: 'collaborative' as const
       }));
 
@@ -278,30 +293,47 @@ export class RecommendationEngine {
   }
 
   /**
-   * Generate location-based recommendations
+   * Generate location-based recommendations.
+   * location_name is stored encrypted, so proximity is matched via plain
+   * latitude/longitude columns using a bounding box (~15km).
    */
   async getLocationBasedRecommendations(userId: string, limit: number = 20): Promise<BookRecommendation[]> {
     try {
       const userLocation = await db.prepare(`
-        SELECT location FROM users WHERE id = ?
+        SELECT latitude, longitude FROM users WHERE id = ?
       `).get(userId) as any;
 
-      if (!userLocation?.location) {
+      if (!userLocation || userLocation.latitude == null || userLocation.longitude == null) {
         return this.getTrendingRecommendations(limit);
       }
 
+      const latDelta = 0.135; // ~15 km
+      const lngDelta = 0.135 / Math.max(0.1, Math.cos(userLocation.latitude * Math.PI / 180));
+
       const recommendations = await db.prepare(`
         SELECT
-          b.id, b.title, b.author, b.price, b.image_url, b.category, b.condition, b.location,
-          u.id as seller_id, u.name as seller_name
+          b.id, b.title, b.author, b.price, b.image_url, b.category, b.condition,
+          b.location_name AS location,
+          u.id as seller_id, u.name as seller_name,
+          SQRT(POWER(b.latitude - ?, 2) + POWER(b.longitude - ?, 2)) AS distance
         FROM books b
         JOIN users u ON b.seller_id = u.id
         WHERE b.status = 'active'
           AND b.seller_id != ?
-          AND b.location = ?
-        ORDER BY b.created_at DESC
+          AND b.latitude BETWEEN ? AND ?
+          AND b.longitude BETWEEN ? AND ?
+        ORDER BY distance ASC, b.created_at DESC
         LIMIT ?
-      `).all(userId, userLocation.location, limit) as any[];
+      `).all(
+        userLocation.latitude,
+        userLocation.longitude,
+        userId,
+        userLocation.latitude - latDelta,
+        userLocation.latitude + latDelta,
+        userLocation.longitude - lngDelta,
+        userLocation.longitude + lngDelta,
+        limit
+      ) as any[];
 
       return recommendations.map(book => ({
         ...book,
@@ -322,17 +354,18 @@ export class RecommendationEngine {
     try {
       const recommendations = await db.prepare(`
         SELECT
-          b.id, b.title, b.author, b.price, b.image_url, b.category, b.condition, b.location,
+          b.id, b.title, b.author, b.price, b.image_url, b.category, b.condition,
+          b.location_name AS location,
           u.id as seller_id, u.name as seller_name,
           COUNT(ae.id) as view_count
         FROM books b
         JOIN users u ON b.seller_id = u.id
         LEFT JOIN analytics_events ae ON ae.properties_json LIKE '%' || b.id || '%'
           AND ae.event_name = 'book_view'
-          AND ae.created_at > datetime('now', '-7 days')
+          AND ae.created_at > NOW() - INTERVAL '7 days'
         WHERE b.status = 'active'
-          AND b.created_at > datetime('now', '-30 days')
-        GROUP BY b.id, b.title, b.author, b.price, b.image_url, b.category, b.condition, b.location, u.id, u.name
+          AND b.created_at > NOW() - INTERVAL '30 days'
+        GROUP BY b.id, b.title, b.author, b.price, b.image_url, b.category, b.condition, b.location_name, u.id, u.name
         ORDER BY view_count DESC, b.created_at DESC
         LIMIT ?
       `).all(limit) as any[];
@@ -489,10 +522,17 @@ export function registerRecommendationRoutes(app: Express) {
       const userId = req.userId!;
 
       await db.prepare(`
-        INSERT OR REPLACE INTO user_preferences (
+        INSERT INTO user_preferences (
           user_id, location, preferred_categories, preferred_price_min,
           preferred_price_max, preferred_conditions, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+        ) VALUES (?, ?, ?, ?, ?, ?, NOW())
+        ON CONFLICT (user_id) DO UPDATE SET
+          location = EXCLUDED.location,
+          preferred_categories = EXCLUDED.preferred_categories,
+          preferred_price_min = EXCLUDED.preferred_price_min,
+          preferred_price_max = EXCLUDED.preferred_price_max,
+          preferred_conditions = EXCLUDED.preferred_conditions,
+          updated_at = NOW()
       `).run(
         userId,
         input.location,

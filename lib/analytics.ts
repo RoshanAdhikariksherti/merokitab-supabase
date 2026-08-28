@@ -60,12 +60,20 @@ const ANALYTICS_SESSION_KEY = "mk_analytics_session";
 const ANALYTICS_QUEUE_KEY = "mk_analytics_queue";
 const MAX_QUEUE_SIZE = 250;
 const ANALYTICS_ENABLED = process.env.EXPO_PUBLIC_ANALYTICS_ENABLED !== "false";
+// Hot-path controls: AsyncStorage writes are debounced (write-behind) so tracking
+// an event never blocks on storage IO, and flushing posts concurrently.
+const QUEUE_PERSIST_DEBOUNCE_MS = 2000;
+const FLUSH_CONCURRENCY = 5;
 
 let initDone = false;
 let flushInProgress = false;
+let flushRequestedWhileRunning = false;
 let sessionPromise: Promise<string> | null = null;
 let activeUserId = "";
 let activeScreenName = "";
+// Lazily-loaded in-memory queue; AsyncStorage is only touched on debounce/flush.
+let queueCache: QueueEnvelope[] | null = null;
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
 function runtimeAppVersion() {
   const expoConfigVersion = (Constants.expoConfig?.version || "").trim();
@@ -108,7 +116,7 @@ async function getOrCreateSessionId() {
   return sessionPromise;
 }
 
-async function readQueue(): Promise<QueueEnvelope[]> {
+async function readQueueFromStorage(): Promise<QueueEnvelope[]> {
   const raw = await AsyncStorage.getItem(ANALYTICS_QUEUE_KEY);
   if (!raw) return [];
   try {
@@ -120,15 +128,41 @@ async function readQueue(): Promise<QueueEnvelope[]> {
   }
 }
 
-async function writeQueue(queue: QueueEnvelope[]) {
-  const trimmed = queue.slice(-MAX_QUEUE_SIZE);
-  await AsyncStorage.setItem(ANALYTICS_QUEUE_KEY, JSON.stringify(trimmed));
+async function loadQueue(): Promise<QueueEnvelope[]> {
+  if (queueCache) return queueCache;
+  try {
+    queueCache = await readQueueFromStorage();
+  } catch {
+    queueCache = [];
+  }
+  return queueCache;
+}
+
+async function persistQueue() {
+  if (!queueCache) return;
+  try {
+    await AsyncStorage.setItem(ANALYTICS_QUEUE_KEY, JSON.stringify(queueCache.slice(-MAX_QUEUE_SIZE)));
+  } catch {
+    // Storage write failures are non-fatal; the in-memory copy keeps accumulating.
+  }
+}
+
+function schedulePersist() {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    void persistQueue();
+  }, QUEUE_PERSIST_DEBOUNCE_MS);
 }
 
 async function enqueue(envelope: QueueEnvelope) {
-  const queue = await readQueue();
+  const queue = await loadQueue();
   queue.push(envelope);
-  await writeQueue(queue);
+  // Hard memory cap well above the persisted cap so nothing is lost mid-session.
+  if (queue.length > MAX_QUEUE_SIZE * 2) {
+    queue.splice(0, queue.length - MAX_QUEUE_SIZE);
+  }
+  schedulePersist();
 }
 
 async function sendEnvelope(envelope: QueueEnvelope) {
@@ -145,26 +179,49 @@ async function sendEnvelope(envelope: QueueEnvelope) {
 
 export async function flushAnalyticsQueue() {
   if (!ANALYTICS_ENABLED) return;
-  if (flushInProgress) return;
+  if (flushInProgress) {
+    // Another flush is running; make sure events queued since then get drained.
+    flushRequestedWhileRunning = true;
+    return;
+  }
   flushInProgress = true;
 
   try {
-    const queue = await readQueue();
+    const queue = await loadQueue();
     if (!queue.length) return;
 
-    const remaining: QueueEnvelope[] = [];
+    do {
+      flushRequestedWhileRunning = false;
 
-    for (let i = 0; i < queue.length; i += 1) {
-      const current = queue[i];
-      try {
-        await sendEnvelope(current);
-      } catch {
-        remaining.push(...queue.slice(i));
-        break;
+      const batch = queue.splice(0, queue.length);
+      const failed: QueueEnvelope[] = [];
+      let cursor = 0;
+
+      const workers = Array.from(
+        { length: Math.min(FLUSH_CONCURRENCY, batch.length) },
+        async () => {
+          while (cursor < batch.length) {
+            const envelope = batch[cursor];
+            cursor += 1;
+            try {
+              await sendEnvelope(envelope);
+            } catch {
+              failed.push(envelope);
+            }
+          }
+        },
+      );
+      await Promise.all(workers);
+
+      if (failed.length) {
+        queue.unshift(...failed);
       }
-    }
 
-    await writeQueue(remaining);
+      await persistQueue();
+
+      // Drain again only if new events arrived mid-flush AND progress was made,
+      // so a fully-offline queue never tight-loops on retries.
+    } while (flushRequestedWhileRunning && queue.length > 0);
   } finally {
     flushInProgress = false;
   }

@@ -67,7 +67,7 @@ export function registerChatRoutes(
       WHERE c.participant1_id = ? OR c.participant2_id = ?
       ORDER BY c.last_message_at DESC
     `).all(req.userId, req.userId, req.userId, req.userId, req.userId, req.userId, req.userId);
-    const hydratedChats = await Promise.all(chats.map(async (chat) => ({
+    const hydratedChats = await Promise.all(chats.map(async (chat: any) => ({
       ...chat,
       last_message: decryptField(chat.last_message || ""),
       other_online: (await isUserOnline(chat.other_id)) ? 1 : 0,
@@ -94,7 +94,7 @@ export function registerChatRoutes(
     `).all(...queryParams);
     const hasMore = messagesRaw.length > limitNumber;
     const visibleRows = hasMore ? messagesRaw.slice(0, limitNumber) : messagesRaw;
-    const messages = visibleRows.reverse().map((row) => mapChatMessageForResponse(row));
+    const messages = visibleRows.reverse().map((row: any) => mapChatMessageForResponse(row));
     const readResult = await db.prepare("UPDATE messages SET is_read = 1 WHERE chat_id = ? AND sender_id != ? AND is_read = 0").run(chat.id, req.userId);
     await db.prepare("UPDATE users SET last_seen_at = NOW(), updated_at = NOW() WHERE id = ?").run(req.userId);
     if (readResult?.changes > 0) {

@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MeroKitab — Complete Security Audit Report</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--card2:#233044;--border:#334155;--accent:#38bdf8;--accent2:#818cf8;--green:#22c55e;--amber:#f59e0b;--red:#ef4444;--muted:#94a3b8;--text:#e2e8f0;--text2:#cbd5e1}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:linear-gradient(135deg,#0f172a 0%,#1a1f3a 50%,#0f172a 100%);color:var(--text);line-height:1.6;min-height:100vh}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.container{max-width:1180px;margin:0 auto;padding:24px}
+.hero{background:linear-gradient(135deg,#1e3a5f 0%,#1e293b 50%,#312e81 100%);border:1px solid #334155;border-radius:20px;padding:36px;position:relative;overflow:hidden}
+.hero::before{content:"";position:absolute;top:-40px;right:-40px;width:180px;height:180px;background:radial-gradient(circle,#38bdf833,transparent 70%);border-radius:50%}
+.badge{display:inline-flex;align-items:center;gap:8px;background:#0ea5e922;border:1px solid #38bdf855;color:#7dd3fc;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:6px 12px;border-radius:999px}
+.hero h1{font-size:34px;letter-spacing:-.02em;margin:14px 0 8px}
+.hero h1 span{background:linear-gradient(90deg,#38bdf8,#818cf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.hero p{color:#cbd5e1;max-width:820px}
+.meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.meta span{background:#1e293bcc;border:1px solid #334155;padding:7px 12px;border-radius:10px;font-size:12px;color:#94a3b8}
+.meta b{color:#e2e8f0}
+.scoregrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
+.score{background:#0f172aab;border:1px solid #334155;border-radius:14px;padding:16px;text-align:center}
+.score .num{font-size:28px;font-weight:800}
+.score .label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
+.nav{position:sticky;top:0;z-index:20;background:#0f172af0;backdrop-filter:blur(10px);border:1px solid #334155;border-radius:14px;padding:10px;display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+.nav a{background:#1e293b;border:1px solid #334155;padding:8px 12px;border-radius:999px;font-size:12px;font-weight:600;color:#cbd5e1}
+.nav a:hover{background:#233044;color:#fff}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px;margin:16px 0}
+.card h2{font-size:20px;margin-bottom:6px;display:flex;align-items:center;gap:10px}
+.card h2 .icon{width:36px;height:36px;display:grid;place-items:center;background:#0f172a;border:1px solid #334155;border-radius:10px;font-size:18px}
+.card h3{font-size:15px;margin:18px 0 8px;color:#e2e8f0;border-left:3px solid var(--accent);padding-left:10px}
+.card h4{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8;margin:16px 0 8px}
+.sub{color:#94a3b8;font-size:13px;margin-bottom:12px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:900px){.grid2,.scoregrid{grid-template-columns:1fr}}
+.kpi{display:flex;gap:12px;flex-wrap:wrap}
+.kpi div{flex:1;min-width:160px;background:#0f172a;border:1px solid #334155;border-radius:12px;padding:14px}
+.kpi b{font-size:22px}
+.tag{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:4px 8px;border-radius:999px;border:1px solid}
+.pass{color:#22c55e;background:#22c55e18;border-color:#22c55e55}
+.fail{color:#ef4444;background:#ef444418;border-color:#ef444455}
+.warn{color:#f59e0b;background:#f59e0b18;border-color:#f59e0b55}
+.info{color:#38bdf8;background:#38bdf818;border-color:#38bdf855}
+table{width:100%;border-collapse:collapse;background:#0f172a;border:1px solid #334155;border-radius:12px;overflow:hidden}
+th{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;text-align:left;background:#1e293b;padding:10px 12px;border-bottom:1px solid #334155}
+td{padding:10px 12px;border-bottom:1px solid #1e293b;font-size:13px;vertical-align:top}
+tr:last-child td{border-bottom:none}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+code{background:#0f172a;border:1px solid #334155;padding:1px 6px;border-radius:6px;font-size:12px}
+pre{background:#0f172a;border:1px solid #334155;border-radius:12px;padding:14px;overflow:auto;font-size:12px;color:#cbd5e1}
+details{background:#0f172a;border:1px solid #334155;border-radius:12px;padding:12px;margin:10px 0}
+details summary{cursor:pointer;font-weight:700;color:#e2e8f0}
+.callout{border-left:4px solid var(--accent);background:#38bdf80f;border-radius:10px;padding:12px 14px;margin:12px 0;font-size:13px}
+.callout.red{border-color:var(--red);background:#ef44440f}
+.callout.amber{border-color:var(--amber);background:#f59e0b0f}
+.callout.green{border-color:var(--green);background:#22c55e0f}
+.steps{counter-reset:step;list-style:none}
+.steps li{position:relative;padding-left:38px;margin:10px 0;background:#0f172a;border:1px solid #334155;border-radius:10px;padding:12px 12px 12px 44px}
+.steps li::before{counter-increment:step;content:counter(step);position:absolute;left:10px;top:12px;width:24px;height:24px;display:grid;place-items:center;background:linear-gradient(135deg,#38bdf8,#818cf8);color:#0f172a;font-weight:800;border-radius:50%;font-size:12px}
+.gloss{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.gloss div{background:#0f172a;border:1px solid #334155;border-radius:12px;padding:12px}
+.gloss b{color:#7dd3fc}
+.footer{text-align:center;color:#64748b;font-size:12px;padding:20px}
+.btn{display:inline-flex;align-items:center;gap:8px;background:linear-gradient(90deg,#38bdf8,#818cf8);color:#0f172a;font-weight:800;padding:10px 16px;border-radius:999px;border:none;cursor:pointer}
+.toc{columns:2;gap:16px}
+@media(max-width:700px){.toc{columns:1}}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="hero">
+    <div class="badge">🔒 security.txt · 5 prompts merged · generated 29 Aug 2026</div>
+    <h1><span>MeroKitab</span> — Complete Security Audit Report</h1>
+    <p>A unified, plain-English analysis of all 5 prompts in <code>security.txt:1</code>. Each section explains <b>what the check means</b>, <b>why it matters</b>, <b>what we found (file:line)</b>, <b>risk level</b>, and <b>exact next steps with copy-paste commands</b>. Built for deployment sign-off.</p>
+    <div class="meta">
+      <span><b>Stack:</b> Expo 54 + Express 5 + Postgres + Redis + Socket.IO</span>
+      <span><b>Env model:</b> DOTENV_CONFIG_PATH + Render sync:false</span>
+      <span><b>Auth:</b> Bearer JWT 15m + refresh 30d + token_version</span>
+      <span><b>Scope:</b> server/ , app/ , lib/ , context/ , shared/</span>
+    </div>
+    <div class="scoregrid">
+      <div class="score"><div class="num" style="color:#22c55e">PASS</div><div class="label">Secrets (current tree)</div><div style="font-size:11px;color:#94a3b8">History: <b style="color:#ef4444">FAIL — rotate & purge</b></div></div>
+      <div class="score"><div class="num" style="color:#f59e0b">4 MED</div><div class="label">Data & Deploy Risks</div><div style="font-size:11px;color:#94a3b8">PII encrypted, logs redacted</div></div>
+      <div class="score"><div class="num" style="color:#38bdf8">STRONG</div><div class="label">Auth / Payments / Input</div><div style="font-size:11px;color:#94a3b8">2 medium logic gaps remain</div></div>
+      <div class="score"><div class="num" style="color:#ef4444">2 HIGH</div><div class="label">Attack Surface</div><div style="font-size:11px;color:#94a3b8">WS XSS + /uploads exposure</div></div>
+    </div>
+  </div>
+
+  <div class="nav">
+    <a href="#prompt1">Prompt 1 — Secrets</a>
+    <a href="#prompt2">Prompt 2 — Personal Data</a>
+    <a href="#prompt3">Prompt 3 — Deployment</a>
+    <a href="#prompt4">Prompt 4 — Auth / Payment / Input</a>
+    <a href="#prompt5">Prompt 5 — Attacker Paths</a>
+    <a href="#plan">Action Plan</a>
+    <a href="#glossary">Glossary</a>
+    <a href="#verify">Verify Fixes</a>
+  </div>
+
+  <div class="card" style="border-color:#38bdf855">
+    <h2><span class="icon">📋</span> How to Use This Report</h2>
+    <p class="sub">For each prompt: <b>Explain → Find → Fix → Verify</b>. Use the priority plan at the bottom for deployment sequencing. All file references are clickable patterns like <code>server/routes/auth.ts:101</code>.</p>
+    <div class="grid2">
+      <div class="callout green"><b>Reading order:</b> Start with <a href="#plan">Priority Plan</a> (P0 blockers), then drill into each prompt for the "how to fix" commands.</div>
+      <div class="callout"><b>Deployment rule:</b> Do not go live until every <span class="tag fail">P0</span> is closed and <code>git log -p --all | grep -E "GOCSPX|BEGIN PRIVATE KEY|BEGIN RSA|SMTP_PASS"</code> returns 0 hits.</div>
+    </div>
+    <div class="kpi" style="margin-top:12px">
+      <div><div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8">Critical (P0)</div><b style="color:#ef4444">2 — history purge + WS XSS</b><div style="font-size:12px;color:#94a3b8">Block deploy</div></div>
+      <div><div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8">High (P1)</div><b style="color:#f59e0b">4 — /uploads, readyz, admin escalation, order cancel</b><div style="font-size:12px;color:#94a3b8">Fix before public traffic</div></div>
+      <div><div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8">Medium (P2)</div><b style="color:#eab308">6 — rate limits, logs, storage</b><div style="font-size:12px;color:#94a3b8">Harden in 1–2 sprints</div></div>
+      <div><div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8">Overall posture</div><b style="color:#38bdf8">MODERATE — strong foundations</b><div style="font-size:12px;color:#94a3b8">Helmet, CORS, JWT, sanitize all landed</div></div>
+    </div>
+  </div>
+
+  <!-- ============ PROMPT 1 ============ -->
+  <div id="prompt1" class="card">
+    <h2><span class="icon">🔑</span> Prompt 1 — Full Secret Safety Pass <span class="tag pass">Current tree PASS</span> <span class="tag fail">History FAIL</span></h2>
+    <p class="sub">security.txt:1 — Move every API key/password/token/DB URL to env vars. No string-literal secrets anywhere. Special focus on Supabase, Stripe, DB strings, OAuth/JWT, third-party keys, frontend exposure, gitignore, logs, git history.</p>
+
+    <h3>1A. What This Means (plain English)</h3>
+    <div class="gloss">
+      <div><b>Secret / Credential</b> — Any value that authenticates you: API keys, DB URLs, passwords, private keys, webhook secrets. If leaked, attacker impersonates your app.</div>
+      <div><b>Environment variable (env var)</b> — Value injected at runtime from <code>.env</code> or hosting dashboard, not committed to git.</div>
+      <div><b>Hardcoded secret</b> — Secret written as <code>"sk_live_abc123"</code> in source. Scannable by bots.</div>
+      <div><b>EXPO_PUBLIC_ / NEXT_PUBLIC_</b> — Prefix that bundles the var into the client JavaScript. Anyone can read it via DevTools. Never put secrets there.</div>
+      <div><b>Supabase anon vs service_role</b> — anon is public but needs Row Level Security (RLS); service_role bypasses RLS and must never be client-side.</div>
+      <div><b>Git history</b> — Old commits remain even after you delete a file. Rotating the secret + purging history is required.</div>
+    </div>
+
+    <h3>1B. Findings</h3>
+    <table>
+      <tr><th>Check</th><th>Result</th><th>Evidence (file:line)</th><th>What to do</th></tr>
+      <tr><td>.env / .env.example / .gitignore</td><td><span class="tag pass">PASS</span></td><td><code>.env.example:1</code> placeholders only; <code>.gitignore:9</code> ignores <code>.env, .env.* , credentials.json, *.jks</code>; <code>render.yaml:26</code> secrets <code>sync:false</code></td><td>Keep.</td></tr>
+      <tr><td>Hardcoded secrets in server/lib/app</td><td><span class="tag pass">PASS</span></td><td>Grep <code>GOCSPX|BEGIN PRIVATE KEY|sk_live|AKIA</code> → 0 hits. All refs are <code>process.env.*</code> e.g. <code>server/routes/middleware.ts:22</code>, <code>server/services/payments.ts:112</code></td><td>Keep env-only pattern.</td></tr>
+      <tr><td>EXPO_PUBLIC_* exposure</td><td><span class="tag pass">PASS</span></td><td>96 hits but only public IDs: <code>context/AppContext.tsx:93</code> Google client IDs, <code>lib/ad-config.ts:8</code> AdMob IDs. Zero <code>EXPO_PUBLIC_*SECRET|KEY|TOKEN</code>.</td><td>Enforce rule: never add secret with EXPO_PUBLIC_ prefix.</td></tr>
+      <tr><td>service_role / Stripe secret client-side</td><td><span class="tag pass">PASS</span></td><td>0 hits. Payments use <code>ESEWA_SECRET_KEY / KHALTI_SECRET_KEY</code> server-only <code>server/services/payments.ts:106</code></td><td>Keep.</td></tr>
+      <tr><td>Logs leaking secrets</td><td><span class="tag pass">PASS gated</span></td><td><code>context/AppContext.tsx:858</code> logs gated by <code>__DEV__</code> + <code>EXPO_PUBLIC_DEBUG_GOOGLE_AUTH</code>; <code>server/utils/logger.ts:11</code> Winston filtered; <code>server/routes/auth.ts:116</code> dev tokens gated by <code>!IS_PRODUCTION && EXPOSE_DEV_TOKENS</code></td><td>Add <code>babel-plugin-transform-remove-console</code> for prod.</td></tr>
+      <tr><td><b>Git history contains live secrets</b></td><td><span class="tag fail">FAIL CRITICAL</span></td><td><code>git log -p --all</code> shows <code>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</code>, <code>BEGIN PRIVATE KEY</code> (merokitab-8848), <code>JWT_SECRET=9a842...</code>, <code>SMTP_PASS=xrvg bwiv...</code>, <code>ENCRYPTION_KEY=6ba378fa...</code>, <code>keystore passwords fe8dbc5...</code></td><td><b>P0 — rotate every exposed value + purge history</b> (see steps below).</td></tr>
+    </table>
+    <div class="callout red"><b>Critical:</b> Current working tree is clean, but attackers can still recover old secrets from history. Your <code>.env.production:1</code> header already says <code>"Previous commits contained live credentials — rotate them"</code> — now act on it before deploy.</div>
+
+    <h3>1C. How to Fix — Step by Step</h3>
+    <ol class="steps">
+      <li><b>Rotate every exposed secret in its provider</b> — Generate new values for: <code>JWT_SECRET</code> (node crypto), <code>ENCRYPTION_KEY</code>, <code>GOOGLE_WEB_CLIENT_SECRET</code> (Google Cloud Console), Gmail App Password, Firebase service account (regenerate JSON), Khalti/eSewa secrets, <code>PAYMENT_RECONCILE_TOKEN</code>, <code>DB_BACKUP_TOKEN</code>, <code>OPS_METRICS_TOKEN</code>. Never reuse old values.
+        <pre>node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"  # JWT_SECRET / ENCRYPTION_KEY
+node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))" # tokens</pre>
+      </li>
+      <li><b>Update Render dashboard</b> — Paste new values into Render → Environment (all <code>sync:false</code> vars in <code>render.yaml:26</code>). Do not commit them.</li>
+      <li><b>Purge git history</b> — Use git-filter-repo (recommended) or BFG:
+        <pre># Install: pip install git-filter-repo  OR  download BFG jar
+git clone --mirror https://github.com/org/merokitab.git
+cd merokitab.git
+git filter-repo --invert-paths --path .env --path .env.production --path .env.development --path credentials.json --path credentials/android/keystore.jks
+# OR with BFG:
+# java -jar bfg.jar --delete-files "{.env,credentials.json,keystore.jks}" --no-blob-protection
+git push --force --all
+git push --force --tags</pre>
+        <div style="margin-top:8px;font-size:12px;color:#94a3b8">Alternative if history is short: re-init repo (<code>rm -rf .git && git init && git add . && git commit -m "clean init"</code>) and force-push. Notify collaborators.</div>
+      </li>
+      <li><b>Verify clean</b>:
+        <pre>git log -p --all | grep -n "GOCSPX\|BEGIN PRIVATE KEY\|xrvg bwiv\|6ba378fa"
+# must return 0 lines
+git ls-files | grep -E "\.env|credentials\.json|\.jks"  # must show only .env.example</pre>
+      </li>
+      <li><b>Prevent regression</b> — Add pre-commit hook:
+        <pre>npx husky init
+echo 'npx --yes secretlint --secretlintrc .secretlintrc.json' > .husky/pre-commit
+# Also enable GitHub push protection: Settings → Code security → Secret scanning → Push protection ON</pre>
+      </li>
+    </ol>
+  </div>
+
+  <!-- ============ PROMPT 2 ============ -->
+  <div id="prompt2" class="card">
+    <h2><span class="icon">🛡️</span> Prompt 2 — Personal Data Flow Audit <span class="tag warn">MEDIUM risks</span></h2>
+    <p class="sub">security.txt:29 — Map every PII collection point → where it goes → where it ends up. Clean logs, audit third parties, hash passwords, cookie/storage flags, response filtering, deletion flow.</p>
+
+    <h3>2A. What This Means</h3>
+    <div class="gloss">
+      <div><b>PII (Personally Identifiable Information)</b> — email, phone, password, name, address, location, payment info, push tokens, etc.</div>
+      <div><b>Data flow map</b> — Entry (form) → transport (HTTPS) → storage (Postgres) → external (Google, FCM, Azure) → logs/responses.</div>
+      <div><b>Hashing (bcrypt/argon2/scrypt)</b> — One-way transform for passwords. Never store or log plaintext.</div>
+      <div><b>httpOnly / Secure / SameSite</b> — Cookie flags that block JS access, require HTTPS, restrict cross-site sending.</div>
+      <div><b>localStorage / AsyncStorage</b> — Browser/RN storage readable by any JS — unsafe for PII/secrets if XSS exists.</div>
+      <div><b>Field-level filtering</b> — API should return only needed fields, never password hashes or other users' data.</div>
+    </div>
+
+    <h3>2B. Data Collection Map</h3>
+    <table>
+      <tr><th>Collection point</th><th>Fields</th><th>Where stored</th><th>Where sent externally</th></tr>
+      <tr><td><code>POST /api/auth/signup</code> <code>server/routes/auth.ts:94</code></td><td>name, email, password</td><td><code>pending_signups</code> then <code>users</code> (bcrypt12)</td><td>SMTP (verification email)</td></tr>
+      <tr><td><code>PUT /api/auth/profile</code> <code>auth.ts:644</code></td><td>name, phone, address, bio, instagram, location</td><td><code>users.phone/address/location_name</code> AES-256-GCM encrypted (<code>server/utils/encryption.ts:9</code>)</td><td>None</td></tr>
+      <tr><td><code>POST /api/books</code> <code>books.ts:218</code></td><td>title, author, price, images, pdf, pickup_location</td><td><code>books</code> + Azure/Local uploads</td><td>Azure Blob Storage</td></tr>
+      <tr><td><code>POST /api/orders</code> <code>orders.ts:22</code></td><td>paymentMethod, deliveryAddress, geo from user row</td><td><code>orders</code> (address encrypted)</td><td>eSewa/Khalti (orderId/amount)</td></tr>
+      <tr><td><code>POST /api/chats/:id/messages</code> <code>chats.ts:108</code></td><td>message content, attachments</td><td><code>messages.content</code> encrypted</td><td>Socket.IO to recipient</td></tr>
+      <tr><td><code>PUT /api/location</code> <code>misc.ts:88</code></td><td>lat/lng/locationName</td><td><code>users</code> + <code>location_history</code></td><td>None</td></tr>
+      <tr><td><code>POST /api/analytics/*</code> <code>analytics.ts:65</code></td><td>screen, button, funnel, properties, device</td><td><code>analytics_events</code></td><td>Sentry (scrubbed)</td></tr>
+      <tr><td>Client extras <code>app/edit-profile.tsx:113</code></td><td>gender, university, interests</td><td><code>AsyncStorage mk_profile_extras</code> plaintext</td><td>None — <b>risk: local plaintext</b></td></tr>
+    </table>
+
+    <h3>2C. Findings</h3>
+    <table>
+      <tr><th>Check</th><th>Result</th><th>Evidence</th><th>Fix</th></tr>
+      <tr><td>Passwords hashed</td><td><span class="tag pass">PASS</span></td><td><code>bcryptjs@3.0.3</code> cost 12: <code>server/routes/auth.ts:101,377,699</code>. No MD5/SHA alone. Social placeholder random <code>auth.ts:423</code></td><td>Consider async <code>bcrypt.hash</code> to avoid blocking event loop.</td></tr>
+      <tr><td>Logs redacted</td><td><span class="tag warn">MED</span></td><td>Winston logger redacts; Sentry beforeSend scrubs email/Bearer <code>server/index.ts:64</code>. But <code>server/utils/encryption.ts:31,59</code> uses raw <code>console.error</code> bypassing logger.</td><td>Replace with <code>logger.error("Encryption error", {correlationId})</code> — never log raw key.</td></tr>
+      <tr><td>Third-party data</td><td><span class="tag info">INFO</span></td><td>Sentry (stack scrubbed), Firebase FCM (push_token), Azure (images), AdMob (device ID), Google OAuth (email+token) — all minimal. No Stripe/SendGrid.</td><td>Document consent for AdMob IDFA; add DPA links.</td></tr>
+      <tr><td>Cookies / Storage</td><td><span class="tag warn">MED</span></td><td>No cookies issued (Bearer only <code>middleware.ts:49</code>). Auth token in <code>SecureStore</code> with <code>AsyncStorage</code> fallback <code>lib/mobile-api.ts:47</code>. <code>mk_profile_extras</code> plaintext <code>app/edit-profile.tsx:256</code> + <code>public/api-client.js:11</code> localStorage.</td><td>Move extras to SecureStore or server; clear on account delete.</td></tr>
+      <tr><td>Response filtering</td><td><span class="tag pass">PASS</span></td><td><code>GET /api/auth/me</code> whitelist 20 fields <code>auth.ts:612</code> excludes password/token_version/push_token. Sellers/books projections safe.</td><td>Replace <code>SELECT *</code> with explicit columns everywhere.</td></tr>
+      <tr><td>Data deletion</td><td><span class="tag pass">PASS</span></td><td><code>anonymizeUserData()</code> <code>helpers.ts:998</code> transactional: deletes 20+ tables, bumps <code>token_version</code>, redacts orders/books. Endpoints <code>DELETE /api/auth/account</code> + <code>POST /api/privacy/delete</code> require password.</td><td>Also delete Redis cache, Azure blobs, Firebase token; add grace period docs.</td></tr>
+    </table>
+
+    <h3>2D. How to Fix (P2 items)</h3>
+    <ol class="steps">
+      <li><b>Move AsyncStorage PII to SecureStore</b> — In <code>app/edit-profile.tsx:256</code> and <code>context/AppContext.tsx</code>, replace <code>AsyncStorage.setItem("mk_profile_extras"</code> with <code>SecureStore</code> or store on server <code>user_preferences</code>. On delete: <code>AsyncStorage.removeItem("mk_profile_extras")</code> + <code>SecureStore.deleteItemAsync</code>.</li>
+      <li><b>Fix logger bypass</b> — Edit <code>server/utils/encryption.ts:31,59</code>:
+        <pre>import { logger } from "./logger";
+// replace console.error("Encryption error:", error) with:
+logger.error("Encryption error", { correlationId, error: error.message });</pre>
+      </li>
+      <li><b>Harden web client</b> — <code>public/api-client.js:4</code> already warns about localStorage XSS. For web, migrate to httpOnly cookies (requires <code>SameSite=Strict; Secure; httpOnly</code>) or at least shorten JWT expiry and add refresh rotation.</li>
+    </ol>
+  </div>
+
+  <!-- ============ PROMPT 3 ============ -->
+  <div id="prompt3" class="card">
+    <h2><span class="icon">🚀</span> Prompt 3 — Pre-Deployment Checks <span class="tag pass">7/7 core PASS</span></h2>
+    <p class="sub">security.txt:55 — Env vars, debug removal, error handling, security headers, rate limiting, CORS, DB TLS/SSL.</p>
+
+    <h3>3A. What This Means</h3>
+    <div class="gloss">
+      <div><b>Fail-closed</b> — App refuses to start if critical config missing, rather than running insecurely.</div>
+      <div><b>Security headers</b> — HTTP headers that tell browsers how to handle content (block framing, sniffing, enforce HTTPS).</div>
+      <div><b>Rate limiting</b> — Cap requests per IP/window to block brute force & spam.</div>
+      <div><b>CORS</b> — Controls which domains can call your API from browsers. <code>*</code> = any site can call it.</div>
+      <div><b>TLS/SSL</b> — Encryption for DB connections. Without it, credentials travel in cleartext.</div>
+      <div><b>Stack trace leak</b> — Returning <code>err.stack</code> to clients exposes file paths and internals.</div>
+    </div>
+
+    <h3>3B. Scorecard</h3>
+    <table>
+      <tr><th>#</th><th>Check</th><th>Result</th><th>Evidence</th></tr>
+      <tr><td>1</td><td>Env vars refuse to start</td><td><span class="tag pass">PASS</span></td><td><code>server/index.ts:24 validateCriticalEnv()</code> throws if <code>DATABASE_URL/JWT_SECRET/ENCRYPTION_KEY</code> missing; <code>middleware.ts:22</code> checks JWT length; <code>database.ts:86</code> & <code>redis.ts:7</code> duplicate guards</td></tr>
+      <tr><td>2</td><td>Debug code removal</td><td><span class="tag warn">PASS server / WARN client</span></td><td>Server: only <code>console.warn</code> for missing opt vars. Client: 63 <code>console.log</code> in <code>context/AppContext.tsx:859-2149</code> — gated by <code>__DEV__</code> but should be stripped via Babel.</td></tr>
+      <tr><td>3</td><td>Error handling (no stack leak)</td><td><span class="tag pass">PASS</span></td><td><code>server/index.ts:581 setupErrorHandler</code> returns <code>"Internal Server Error" + correlationId</code> for 500; stack only in server logs; <code>misc.ts:108</code> generic in prod</td></tr>
+      <tr><td>4</td><td>Security headers</td><td><span class="tag pass">PASS</span></td><td><code>helmet@7.1.0</code> at <code>server/index.ts:114</code>: <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: DENY</code>, HSTS 1yr, CSP <code>defaultSrc 'self'</code></td></tr>
+      <tr><td>5</td><td>Rate limiting</td><td><span class="tag pass">PASS</span></td><td>13 limiters Redis-backed in prod <code>server/index.ts:141-260</code>: login 5/min, forgot 3/hr, signup 3/15m, global 1000/min</td></tr>
+      <tr><td>6</td><td>CORS</td><td><span class="tag pass">PASS</span></td><td><code>server/index.ts:290 parseOrigins()</code>, fails closed in prod if no <code>CORS_ORIGINS</code>, no <code>*</code>, echoes only allowed origin</td></tr>
+      <tr><td>7</td><td>DB TLS</td><td><span class="tag pass">PASS</span></td><td><code>server/database.ts:92 PG_SSL=true</code> + <code>ssl: {rejectUnauthorized:false}</code> in prod; <code>render.yaml:39 PG_SSL=true</code></td></tr>
+    </table>
+    <div class="callout"><b>Heads-up:</b> CORS allowlist is correct, but you have a custom middleware — the <code>cors</code> npm package in <code>package.json:39</code> is unused. Either remove it or document that custom checker is canonical.</div>
+
+    <h3>3C. How to Harden Further</h3>
+    <ol class="steps">
+      <li><b>Strip client debug logs in prod</b> — Install <code>babel-plugin-transform-remove-console</code>:
+        <pre>npm i -D babel-plugin-transform-remove-console
+# babel.config.cjs:
+module.exports = { plugins: process.env.NODE_ENV==="production" ? ["transform-remove-console"] : [] }</pre>
+      </li>
+      <li><b>Tighten CSP</b> — In <code>server/index.ts:121</code> change <code>styleSrc ["'self'","https:"]</code> to <code>["'self'"]</code> + nonce if needed; remove <code>https:</code> wildcard.</li>
+      <li><b>Consider strict TLS</b> — Switch <code>server/database.ts:96 rejectUnauthorized:false</code> to <code>true</code> with CA bundle when Render provides cert pinning.</li>
+    </ol>
+  </div>
+
+  <!-- ============ PROMPT 4 ============ -->
+  <div id="prompt4" class="card">
+    <h2><span class="icon">⚔️</span> Prompt 4 — Critical Paths: Auth / Payment / Input <span class="tag pass">STRONG — 2 MED open</span></h2>
+    <p class="sub">security.txt:78 — Protected routes, IDOR, password reset, JWT, price calculation, webhook signatures, SQLi/XSS, file uploads.</p>
+
+    <h3>4A. What This Means</h3>
+    <div class="gloss">
+      <div><b>IDOR (Insecure Direct Object Reference)</b> — Endpoint uses ID from client without checking ownership. Attacker swaps <code>/orders/123</code> → <code>/orders/124</code> to see others' data.</div>
+      <div><b>Password reset token</b> — Must be random, single-use, 15min expiry, tied to one user, stored hashed.</div>
+      <div><b>JWT (JSON Web Token)</b> — Signed token proving login. Needs strong secret, short expiry, revocation on logout/password change.</div>
+      <div><b>Server-side pricing</b> — Never trust <code>total</code> sent by client; recalculate from DB prices.</div>
+      <div><b>Webhook signature</b> — HMAC proof that payment callback really came from eSewa/Khalti.</div>
+      <div><b>SQL injection</b> — Injecting <code>' OR 1=1 --</code> into a query to bypass logic.</div>
+      <div><b>XSS (Cross-Site Scripting)</b> — Injecting <code>&lt;script&gt;</code> that runs in victim's browser.</div>
+    </div>
+
+    <h3>4B. Auth Findings</h3>
+    <table>
+      <tr><th>Check</th><th>Result</th><th>Evidence</th><th>Exploit if broken</th></tr>
+      <tr><td>Protected routes + authMiddleware</td><td><span class="tag pass">PASS</span></td><td><code>middleware.ts:48</code> Bearer-only; all sensitive routes gated: <code>books.ts:219,393</code>, <code>orders.ts:22,124,169</code>, <code>chats.ts:54+</code>, <code>admin.ts:24</code> re-checks DB per request</td><td>Unauth access to orders/chats/wallet</td></tr>
+      <tr><td>IDOR</td><td><span class="tag pass">PASS</span> + 1 MED note</td><td>All <code>:id</code> check ownership: <code>orders.ts:210 WHERE buyer_id OR seller_id</code>, <code>chats.ts:81 participant check</code>, <code>notifications.ts:27 WHERE user_id</code></td><td>Data thief via ID swap</td></tr>
+      <tr><td>Password reset</td><td><span class="tag pass">STRONG</span></td><td><code>auth.ts:346 createSecureToken(32)</code> 256-bit, <code>helpers.ts:201 buildHashedToken</code> SHA256 stored, 15min expiry <code>auth.ts:351</code>, single-use <code>used_at</code> check, token_version bump</td><td>Account takeover via brute-force token</td></tr>
+      <tr><td>JWT</td><td><span class="tag pass">STRONG</span></td><td><code>middleware.ts:22</code> secret ≥32 chars, throws in prod; <code>refresh-tokens.ts:13</code> 15m access / 30d refresh; <code>middleware.ts:54 token_version</code> mismatch → 401; rotation detects reuse</td><td>Session hijack before expiry</td></tr>
+    </table>
+    <div class="callout amber"><b>MEDIUM — Order cancel logic:</b> <code>server/routes/orders.ts:124</code> allows cancel of a <i>paid</i> order if <code>delivery_status='pending'</code> (payment_status not checked). Seller's wallet_pending not rolled back, book re-activated. <b>Fix:</b> <code>WHERE id=? AND buyer_id=? AND delivery_status='pending' AND payment_status!='completed'</code> + refund logic + audit event. Wrap in <code>db.transaction</code>.</div>
+    <div class="callout amber"><b>MEDIUM — Admin privilege escalation:</b> <code>server/routes/admin.ts:107 PUT /api/admin/users/:id</code> any <code>is_admin=1</code> (including staff) can set <code>role=owner</code>. <b>Fix:</b> Add hierarchy — only <code>owner</code> can assign <code>owner</code>, prevent self-promotion if sole owner.</div>
+
+    <h3>4C. Payment Findings</h3>
+    <table>
+      <tr><th>Check</th><th>Result</th><th>Evidence</th></tr>
+      <tr><td>Client price trusted?</td><td><span class="tag pass">NO — fixed</span></td><td><code>orders.ts:31</code> pulls cart prices from DB; <code>orders.ts:49 orderTotal = sum(price*quantity)</code>; client <code>total</code> ignored; schema <code>schemas.ts:74</code> has no total field</td></tr>
+      <tr><td>Server calculates totals</td><td><span class="tag pass">YES</span></td><td><code>orderComm = round(total*RATE)</code> <code>helpers.ts:243</code>, validated 0–0.5</td></tr>
+      <tr><td>Webhook signatures</td><td><span class="tag pass">STRONG</span></td><td>eSewa HMAC-SHA256 base64 <code>payments.ts:123</code> + timingSafeEqual <code>payments.ts:132</code>; Khalti HMAC hex <code>payments.ts:132</code> + <code>timingSafeEqual</code>; missing secret → 503 in prod</td></tr>
+      <tr><td>Amount/order binding</td><td><span class="tag pass">PASS</span></td><td><code>payments.ts:155,216,245 purchase_order_id + total_amount paisa</code> re-checked after gateway lookup</td></tr>
+    </table>
+    <div class="callout"><b>LOW — Coupon not consumed:</b> <code>orders.ts:145 POST /api/coupons/validate</code> checks but never increments <code>uses_count</code>. <b>Fix:</b> In order txn: <code>UPDATE coupons SET uses_count=uses_count+1 WHERE id=? AND uses_count &lt; max_uses</code>.</div>
+
+    <h3>4D. Input Handling</h3>
+    <table>
+      <tr><th>Check</th><th>Result</th><th>Evidence</th></tr>
+      <tr><td>SQL injection</td><td><span class="tag pass">PASS</span></td><td><code>server/database.ts:8 compileSql</code> maps <code>?</code> → <code>$1</code>; all queries parameterized via <code>PgStatement</code>. No string concat.</td></tr>
+      <tr><td>XSS — stored</td><td><span class="tag pass">FIXED (REST)</span></td><td><code>helpers.ts:194 parseBody= sanitizeInput(parsed.data)</code> → <code>sanitize.ts:31 escapeHtml</code> on every string + proto pollution drop</td></tr>
+      <tr><td>XSS — reflected</td><td><span class="tag pass">FIXED</span></td><td><code>index.ts:517 escapeHtml(baseUrl)</code>, <code>auth.ts:554 safeDeepLinkAttr+toSafeJsString</code>, CSP <code>defaultSrc 'self'</code></td></tr>
+      <tr><td>File uploads</td><td><span class="tag pass">STRONG</span></td><td><code>helpers.ts:954 multer.memoryStorage</code> limits 8/12/25 MB, MIME allowlist + magic-byte sniff <code>helpers.ts:337</code>, path sanitization <code>425</code>, Sharp dimension check 200–6000px</td></tr>
+    </table>
+
+    <h3>4D. How to Fix Remaining</h3>
+    <pre>// server/routes/orders.ts:124 — replace cancel query
+const order = db.prepare(
+  "SELECT * FROM orders WHERE id=? AND buyer_id=? AND delivery_status='pending' AND payment_status!='completed'"
+).get(id, req.userId);
+if (!order) return res.status(404).json({ error: "Order not found or not cancellable" });
+// inside db.transaction: update books.status='active' AND rollback wallet + log audit
+
+// server/routes/admin.ts:107 — add hierarchy
+if (role === 'owner' && req.user.role !== 'owner') return res.status(403).json({error:"Only owners can assign owner role"});
+if (String(id) === String(req.userId) && role !== req.user.role) return res.status(403).json({error:"Cannot change own role"});
+
+// server/routes/auth.ts:269 — constant-time compare for 2FA/reconcile tokens
+import crypto from 'crypto';
+const ok = a.length===b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));</pre>
+  </div>
+
+  <!-- ============ PROMPT 5 ============ -->
+  <div id="prompt5" class="card">
+    <h2><span class="icon">🕵️</span> Prompt 5 — Attacker Mindset Pentest <span class="tag fail">1 CRITICAL open</span></h2>
+    <p class="sub">security.txt:98 — Try 7 attack paths: ID manipulation, login bypass, privilege escalation, feature abuse, content injection, internal exposure, business logic.</p>
+
+    <h3>5A. What Each Attack Means</h3>
+    <div class="gloss">
+      <div><b>1. ID manipulation</b> — Change IDs in URLs/bodies to access others' data.</div>
+      <div><b>2. Login bypass</b> — Call endpoints without token, with expired/malformed tokens, or use default admin creds.</div>
+      <div><b>3. Privilege escalation</b> — Regular user reaches admin endpoints by guessing URL or editing JWT role.</div>
+      <div><b>4. Feature abuse</b> — Spam signup, flood chats, fill storage, DDoS API, reuse promo codes.</div>
+      <div><b>5. Content injection</b> — Put JS in text fields; SQL in search/filter.</div>
+      <div><b>6. Internal exposure</b> — Reach DB panel, .env via URL, .git, Swagger docs, health leaks.</div>
+      <div><b>7. Business logic</b> — Pay negative amounts, stack discounts, restart trials, self-refer.</div>
+    </div>
+
+    <h3>5B. Results by Attack Path</h3>
+    <table>
+      <tr><th>Path</th><th>Result</th><th>Key evidence</th><th>Damage if exploited</th></tr>
+      <tr><td>1. ID manipulation</td><td><span class="tag pass">MITIGATED</span></td><td><code>orders.ts:205,217 chats.ts:81,180 reviews.ts:66 notifications.ts:26</code> all ownership checks. <code>reviews.ts:49</code> prevents self-review spoof via <code>resolveUserId</code>.</td><td>PII / payment_reference theft</td></tr>
+      <tr><td>2. Login bypass</td><td><span class="tag pass">MITIGATED</span></td><td><code>middleware.ts:53 jwt.verify</code> covers expired/alg:none; <code>database.ts:984 SEED_DEFAULT_ACCOUNTS</code> gated; refresh reuse detection <code>refresh-tokens.ts:55</code> revokes all.</td><td>Full account takeover</td></tr>
+      <tr><td>3. Privilege escalation</td><td><span class="tag pass">MITIGATED</span> + F2</td><td><code>adminMiddleware:77 SELECT is_admin FROM users</code> per request (never trusts JWT role); profile update cannot mass-assign <code>role</code> <code>auth.ts:644</code>.</td><td>Admin takeover</td></tr>
+      <tr><td>4. Feature abuse</td><td><span class="tag warn">GAPS</span></td><td>13 limiters OK but <code>POST /api/reports misc.ts:29</code>, <code>POST /api/analytics/* analytics.ts:65</code>, <code>POST /api/support/chat misc.ts:70</code> have no limiter beyond global 1000/min.</td><td>DB bloat, admin panel freeze</td></tr>
+      <tr><td>5. Content injection</td><td><span class="tag fail">1 CRITICAL — WS XSS</span></td><td>REST paths sanitized, but <code>server/routes/websocket.ts:324-376</code> inserts raw <code>content</code> without <code>sanitizeInput</code> nor <code>encryptField</code>.</td><td>Stored XSS → session hijack</td></tr>
+      <tr><td>6. Internal exposure</td><td><span class="tag warn">2 HIGH</span></td><td>Swagger not mounted (dead code). <code>.env/.git</code> not served. But <code>GET /uploads/* routes/index.ts:96</code> serves PDFs without auth; <code>GET /readyz index.ts:634</code> leaks infra JSON.</td><td>Piracy, recon for CVEs</td></tr>
+      <tr><td>7. Business logic</td><td><span class="tag pass">STRONG</span></td><td>Negative price blocked <code>schemas.ts:62</code> + <code>books.ts:241</code>; totals server-calculated; wallet <code>wallet_balance>=amount</code> <code>wallet.ts:43</code> anti-double-spend; no trials/referrals to abuse.</td><td>Financial loss</td></tr>
+    </table>
+
+    <div class="callout red"><b>🔴 F1 — CRITICAL — Stored XSS via WebSocket</b> — <code>server/routes/websocket.ts:369</code>:
+      <pre style="margin-top:8px">const normalizedContent = content.trim();
+// NO sanitizeInput, NO encryptField
+await db.prepare("INSERT INTO messages ... content ...").run(msgId, chatId, userId, normalizedContent)</pre>
+      <b>Attack:</b> <code>socket.emit("chat_message", {chatId, content:'&lt;img src=x onerror=alert(document.domain)&gt;'})</code> → victim loads chat → JS executes → token exfil. <b>Fix immediately</b> (patch below).
+    </div>
+
+    <div class="callout" style="border-color:#f59e0b;background:#f59e0b0f"><b>🟠 F2 — HIGH — /uploads serves sensitive files without auth</b> — <code>server/routes/index.ts:96 app.use("/uploads", express.static(...))</code>. Any logged-in user can <code>GET /uploads/books/&lt;uuid&gt;.pdf</code> after discovering URL from <code>GET /api/books/:id pdf_url</code> (public). <b>Fix:</b> Route PDFs through auth'd handler with purchase check + <code>Cache-Control: private</code>.</div>
+
+    <div class="callout" style="border-color:#f59e0b;background:#f59e0b0f"><b>🟡 F4 — MEDIUM — /readyz leaks infra</b> — <code>GET /readyz</code> returns <code>{"redisStatus","pushHealth":{"source":"env_json"}}</code>. <b>Fix:</b> Return generic <code>{"status":"ok"}</code> or gate with <code>OPS_METRICS_TOKEN</code>.</div>
+
+    <h3>5C. Patches (copy-paste)</h3>
+    <details open>
+      <summary>🔴 Fix F1 — WebSocket sanitize + encrypt (server/routes/websocket.ts)</summary>
+      <pre>import { sanitizeInput } from "../utils/sanitize";
+import { encryptField } from "../utils/encryption";
+
+// inside "chat_message" handler, replace:
+const normalizedContent = typeof content === "string" ? content.trim() : "";
+if (!normalizedContent) return;
+const clean = String(sanitizeInput(normalizedContent) || "").slice(0, 2000);
+if (!clean) return;
+const encrypted = encryptField(clean);
+const preview = clean.slice(0, 120);
+await db.prepare("INSERT INTO messages (id, chat_id, sender_id, content, ...) VALUES (?,?,?,?,...)")
+  .run(msgId, chatId, userId, encrypted, ...);
+await db.prepare("UPDATE chats SET last_message=? WHERE id=?").run(preview, chatId);</pre>
+    </details>
+    <details>
+      <summary>🟠 Fix F2 — Gate /uploads/books/*.pdf with purchase check</summary>
+      <pre>// server/routes/index.ts — replace static for books PDFs
+import path from "path";
+import { authMiddleware } from "./routes/middleware";
+// Remove: app.use("/uploads", express.static(UPLOAD_DIR))
+app.use("/uploads/avatars", express.static(path.join(UPLOAD_DIR, "avatars"), { maxAge: "1d" }));
+app.get("/uploads/books/:file", authMiddleware, async (req, res) => {
+  const file = path.basename(req.params.file).replace(/[^a-zA-Z0-9._-]/g,"_");
+  const row = db.prepare("SELECT book_id FROM books WHERE pdf_url LIKE ?").get(`%/uploads/books/${file}`);
+  if (!row) return res.status(404).end();
+  const bought = db.prepare("SELECT 1 FROM orders JOIN order_items oi ON oi.order_id=orders.id WHERE buyer_id=? AND oi.book_id=? AND payment_status='completed'").get(req.userId, row.book_id);
+  const owner = db.prepare("SELECT 1 FROM books WHERE id=? AND seller_id=?").get(row.book_id, req.userId);
+  if (!bought && !owner && req.user.role!=="admin") return res.status(403).json({error:"Purchase required"});
+  res.setHeader("Cache-Control","private, no-store");
+  res.sendFile(path.join(UPLOAD_DIR, "books", file));
+});</pre>
+    </details>
+    <details>
+      <summary>🟡 Fix F4 — Scrub /readyz + add limiters</summary>
+      <pre>// server/index.ts:634 — replace readyz body
+app.get("/readyz", (_req, res) => {
+  const ok = redisStatus==="ready";
+  res.status(ok?200:503).json({ status: ok ? "ok" : "degraded" });
+});
+// server/index.ts: add limiters
+const reportLimiter = buildLimiter({ windowMs: 60*60*1000, max: 20, message: "Too many reports" });
+const analyticsLimiter = buildLimiter({ windowMs: 60*1000, max: 200, message: "Too many analytics events" });
+app.use("/api/reports", reportLimiter);
+app.use("/api/analytics", analyticsLimiter);
+app.use("/api/support/chat", buildLimiter({windowMs:60*1000,max:30}));</pre>
+    </details>
+    <details>
+      <summary>Minor — Auth header case, to_tsquery, Bearer regex, coupon leak</summary>
+      <pre>// server/routes/middleware.ts:50
+const m = req.headers.authorization?.match(/^Bearer\s+(.+)$/i);
+const token = m?.[1]?.trim();
+if (!token) return res.status(401).json(...);
+
+// server/routes/books.ts:108 — wrap to_tsquery
+try { /* to_tsquery query */ } catch(e){ if(String(e.message).includes("syntax error")) return res.status(400).json({error:"Invalid search query"}); throw e; }
+
+// server/routes/orders.ts:160 — minimal coupon response
+return res.json({ valid:true, discount_type: coupon.discount_type, discount_value: coupon.discount_value });</pre>
+    </details>
+  </div>
+
+  <!-- ============ ACTION PLAN ============ -->
+  <div id="plan" class="card" style="border-color:#f59e0b88">
+    <h2><span class="icon">✅</span> Consolidated Action Plan — What To Do Next (In Order)</h2>
+    <p class="sub">Execute P0 before any public deploy. P1 before scaling. P2 within next sprint. Each item shows <b>who</b>, <b>how long</b>, and <b>how to verify</b>.</p>
+
+    <h3 style="color:#ef4444">P0 — BLOCK DEPLOY (do today)</h3>
+    <table>
+      <tr><th>#</th><th>Task</th><th>Owner</th><th>Time</th><th>Verify</th></tr>
+      <tr><td>P0-1</td><td><b>Rotate all secrets leaked in git history</b> (JWT_SECRET, ENCRYPTION_KEY, GOOGLE_WEB_CLIENT_SECRET, SMTP_PASS, Firebase key, Khalti/eSewa, PAYMENT_RECONCILE_TOKEN, keystore passwords)</td><td>Backend lead</td><td>2h</td><td>New values in Render, old values invalidated at providers</td></tr>
+      <tr><td>P0-2</td><td><b>Purge git history</b> via <code>git filter-repo</code> + force push; enable push protection</td><td>Backend lead</td><td>1h</td><td><code>git log -p --all | grep -E "GOCSPX|BEGIN PRIVATE"</code> → 0</td></tr>
+      <tr><td>P0-3</td><td><b>Patch WS stored XSS</b> <code>websocket.ts:324</code> — add <code>sanitizeInput + encryptField</code></td><td>Backend</td><td>15m</td><td><code>tests/chats.test.ts</code> + manual <code>&lt;img onerror&gt;</code> not executed</td></tr>
+    </table>
+
+    <h3 style="color:#f59e0b">P1 — BEFORE PUBLIC TRAFFIC (this week)</h3>
+    <table>
+      <tr><th>#</th><th>Task</th><th>File:Line</th><th>Verify</th></tr>
+      <tr><td>P1-1</td><td>Gate <code>/uploads/books/*.pdf</code> behind purchase check</td><td><code>routes/index.ts:96</code></td><td>Unauthed <code>GET /uploads/books/x.pdf</code> → 401/403</td></tr>
+      <tr><td>P1-2</td><td>Scrub <code>/readyz</code> response</td><td><code>server/index.ts:634</code></td><td><code>curl /readyz</code> returns <code>{"status":"ok"}</code> only</td></tr>
+      <tr><td>P1-3</td><td>Fix order cancel to check <code>payment_status!='completed'</code> + refund</td><td><code>orders.ts:124</code></td><td>Paid order cancel → 404, wallet unchanged</td></tr>
+      <tr><td>P1-4</td><td>Add admin role hierarchy (only owner → owner)</td><td><code>admin.ts:107</code></td><td>Staff <code>PUT /admin/users/:id {role:"owner"}</code> → 403</td></tr>
+      <tr><td>P1-5</td><td>Fix <code>Authorization</code> regex + timingSafeEqual for 2FA</td><td><code>middleware.ts:50</code></td><td><code>bearer &lt;token&gt;</code> accepted; timing test passes</td></tr>
+    </table>
+
+    <h3 style="color:#38bdf8">P2 — HARDEN (next sprint)</h3>
+    <table>
+      <tr><th>#</th><th>Task</th><th>File:Line</th></tr>
+      <tr><td>P2-1</td><td>Add limiters for <code>/api/reports, /analytics, /support/chat</code></td><td><code>misc.ts:29 analytics.ts:65</code></td></tr>
+      <tr><td>P2-2</td><td>Move <code>mk_profile_extras</code> to SecureStore; clear on delete</td><td><code>app/edit-profile.tsx:256</code></td></tr>
+      <tr><td>P2-3</td><td>Replace <code>console.error</code> in <code>encryption.ts:31,59</code> with <code>logger.error</code></td><td></td></tr>
+      <tr><td>P2-4</td><td>Strip client <code>console.log</code> via <code>babel-plugin-transform-remove-console</code></td><td></td></tr>
+      <tr><td>P2-5</td><td>Wire coupon <code>uses_count</code> increment in order txn; limit coupon response</td><td><code>orders.ts:145</code></td></tr>
+      <tr><td>P2-6</td><td>Handle <code>to_tsquery</code> syntax error → 400</td><td><code>books.ts:108</code></td></tr>
+      <tr><td>P2-7</td><td>Remove unused <code>swagger-jsdoc</code> or gate behind admin</td><td><code>index.ts:383</code></td></tr>
+      <tr><td>P2-8</td><td>Explicit column lists instead of <code>SELECT *</code>; add pagination to <code>admin.ts:65</code></td><td></td></tr>
+    </table>
+
+    <div class="callout green"><b>Definition of done:</b> <code>npm run ci:check</code> (lint + tsc + tests + build) passes with 0 warnings after each P0/P1 patch. Run <code>npm test</code> with <code>DOTENV_CONFIG_PATH=.env.test</code> and confirm <code>tests/auth-api.test, chats.test, payments.test</code> pass.</div>
+  </div>
+
+  <!-- ============ GLOSSARY ============ -->
+  <div id="glossary" class="card">
+    <h2><span class="icon">📖</span> Glossary — Every Term Explained</h2>
+    <div class="gloss">
+      <div><b>Secret scanning / Push protection</b> — GitHub feature that blocks commits containing known secret patterns.</div>
+      <div><b>Helmet</b> — Express middleware that sets security headers (HSTS, CSP, XFO) automatically.</div>
+      <div><b>CSP (Content-Security-Policy)</b> — Header that restricts where scripts/styles can load from; mitigates XSS.</div>
+      <div><b>HSTS</b> — Header forcing browsers to use HTTPS for 1 year.</div>
+      <div><b>Rate limiting (express-rate-limit + Redis)</b> — Sliding window counter per IP; Redis makes it distributed.</div>
+      <div><b>Parameterized query</b> — SQL with <code>?</code> placeholders + separate params; DB never interpolates user input as code.</div>
+      <div><b>Sanitization (escapeHtml)</b> — Converts <code>&lt;</code> → <code>&amp;lt;</code> so browser renders it as text, not code.</div>
+      <div><b>Magic-byte sniffing</b> — Reading first bytes of a file to verify its real type (e.g. <code>FF D8 FF</code> = JPEG) vs spoofed MIME.</div>
+      <div><b>HMAC signature</b> — Keyed hash proving a webhook payload is authentic and untampered.</div>
+      <div><b>timingSafeEqual</b> — Constant-time comparison preventing attackers from guessing secrets via response time differences.</div>
+      <div><b>Correlation ID</b> — Unique ID per request for tracing errors without leaking internals to clients.</div>
+      <div><b>SecureStore vs AsyncStorage</b> — SecureStore uses OS keychain (encrypted); AsyncStorage is plaintext file.</div>
+      <div><b>Token version / jti</b> — Incrementing counter invalidating old JWTs on password change; jti is per-token ID for denylist.</div>
+      <div><b>Anonymize vs Delete</b> — Anonymize replaces PII with <code>[REDACTED]/deleted@example.invalid</code> but keeps audit stubs (orders) for finance.</div>
+    </div>
+  </div>
+
+  <!-- ============ VERIFY ============ -->
+  <div id="verify" class="card">
+    <h2><span class="icon">🧪</span> How to Verify Fixes — Commands You Can Run</h2>
+    <pre># 1. Secrets clean?
+grep -R "GOCSPX\|BEGIN PRIVATE KEY\|sk_live\|AKIA" --exclude-dir=node_modules server app lib context  # expect 0
+git log -p --all | grep -c "GOCSPX"  # expect 0 after purge
+
+# 2. Env vars fail-closed?
+DOTENV_CONFIG_PATH=.env.example npm run server:dev  # should still start (placeholders ok)
+# Remove JWT_SECRET from .env.test and run:
+cross-env DOTENV_CONFIG_PATH=.env.test NODE_ENV=production node server_dist/index.js  # expect FATAL throw
+
+# 3. Headers present?
+curl -i http://localhost:10000/healthz | grep -E "X-Content-Type|X-Frame|Strict-Transport|Content-Security"
+curl -i http://localhost:10000/ -H "Origin: https://evil.com" | grep "Access-Control"  # expect 403 for /api
+
+# 4. Rate limits
+for i in $(seq 1 6); do curl -s -o /dev/null -w "%{http_code}\n" -X POST http://localhost:10000/api/auth/login -H "Content-Type: application/json" -d '{"email":"a@a.com","password":"x"}'; done  # 6th → 429
+
+# 5. WS XSS fixed?
+# Connect with valid token, emit '<svg onload=alert(1)>' → check DB: SELECT content FROM messages ORDER BY created_at DESC LIMIT 1;  # expect encrypted blob, not raw HTML
+
+# 6. /uploads gated?
+curl -i http://localhost:10000/uploads/books/test.pdf  # expect 401 without token, 403 without purchase
+
+# 7. Tests
+npm run test  # all green
+npm run typecheck:server
+npm run server:build</pre>
+    <div class="callout"><b>PR checklist before merge:</b> Each fix should include (a) code change, (b) test proving exploit blocked, (c) screenshot of <code>curl</code> verification, (d) update to <code>README.md</code> or <code>.env.example</code> if env var added.</div>
+  </div>
+
+  <div class="card" style="background:#0f172aab">
+    <h2><span class="icon">📌</span> Source Map — Where to Look</h2>
+    <p class="sub">Quick reference for auditors. All paths relative to repo root.</p>
+    <table>
+      <tr><th>Concern</th><th>Primary files</th></tr>
+      <tr><td>Secrets & env</td><td><code>.env.example:1</code>, <code>render.yaml:26</code>, <code>server/routes/middleware.ts:22</code>, <code>server/services/payments.ts:106</code>, <code>.gitignore:9</code></td></tr>
+      <tr><td>Auth / JWT</td><td><code>server/routes/middleware.ts:48</code>, <code>server/services/refresh-tokens.ts:13</code>, <code>server/routes/auth.ts:94-848</code></td></tr>
+      <tr><td>Data encryption</td><td><code>server/utils/encryption.ts:9</code>, <code>server/utils/sanitize.ts:31</code></td></tr>
+      <tr><td>Payments / webhooks</td><td><code>server/services/payments.ts:1</code>, <code>server/routes/payments.ts:64</code>, <code>server/routes/orders.ts:22</code></td></tr>
+      <tr><td>Headers / CORS / rate limit</td><td><code>server/index.ts:114</code> helmet, <code>:290</code> CORS, <code>:141</code> limiters</td></tr>
+      <tr><td>DB / TLS</td><td><code>server/database.ts:86</code>, <code>render.yaml:38</code></td></tr>
+      <tr><td>Chat / WS</td><td><code>server/routes/chats.ts:108</code>, <code>server/routes/websocket.ts:127</code></td></tr>
+      <tr><td>Deletion</td><td><code>server/routes/helpers.ts:998 anonymizeUserData</code></td></tr>
+    </table>
+  </div>
+
+  <div class="footer">
+    <div style="margin-bottom:8px"><span class="badge">MeroKitab Security Report · 29 Aug 2026 · 5 prompts merged</span></div>
+    Generated from <code>security.txt</code> audits. Re-run after each P0/P1 fix and update this file. Keep this HTML private — it describes attack surfaces.<br>
+    Next step: <b>Start with P0-1 → P0-3</b> above, then re-audit with <code>npm run ci:check</code>.
+  </div>
+</div>
+</body>
+</html>

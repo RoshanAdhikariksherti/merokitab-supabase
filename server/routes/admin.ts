@@ -14,6 +14,8 @@ import { db } from "../database";
 import { v4 as uuidv4 } from "uuid";
 import { adminMiddleware } from "./middleware";
 import { anonymizeUserData, parseBody, adUpload, saveUploadBuffer, compressAndSaveImage, validateFilesBuffer, ALLOWED_AD_MIME_TYPES } from "./helpers";
+import logger from "../utils/logger";
+import { decryptField } from "../utils/encryption";
 import { createCategorySchema } from "./schemas";
 import t from "../i18n";
 
@@ -51,20 +53,30 @@ export function registerAdminRoutes(app: Express) {
                 mimetype: finalMimetype
             });
         } catch (e: any) {
-            res.status(500).json({ error: e.message });
+            const correlationId = (req as any).correlationId || uuidv4();
+            logger.error("Admin ad upload failed", { error: e.message, correlationId, stack: e.stack });
+            res.status(500).json({ error: "Internal Server Error", correlationId });
         }
     });
 
   /** @route GET /api/admin/users — List all users (admin only) */
-  app.get("/api/admin/users", adminMiddleware, async (_req, res) => {
+  app.get("/api/admin/users", adminMiddleware, async (req, res) => {
     try {
       const users = await db.prepare(`
         SELECT id, user_id, email, name, phone, address, is_verified, is_admin, role, seller_level, created_at
         FROM users ORDER BY created_at DESC
       `).all();
-      res.json({ users });
+      // phone/address/location_name are stored encrypted; decrypt for admin display
+      const safeUsers = (users as any[]).map((u) => ({
+        ...u,
+        phone: u.phone ? decryptField(u.phone) : null,
+        address: u.address ? decryptField(u.address) : null,
+      }));
+      res.json({ users: safeUsers });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Admin list users failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
@@ -78,9 +90,16 @@ export function registerAdminRoutes(app: Express) {
         FROM users WHERE id = ?
       `).get(req.params.id);
       if (!user) return res.status(404).json({ error: t("auth.user_not_found") });
-      res.json({ user });
+      const safeUser = {
+        ...(user as any),
+        phone: (user as any).phone ? decryptField((user as any).phone) : null,
+        address: (user as any).address ? decryptField((user as any).address) : null,
+      };
+      res.json({ user: safeUser });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Admin get user failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
@@ -111,7 +130,9 @@ export function registerAdminRoutes(app: Express) {
       );
       res.json({ message: t("admin.user_updated") });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Admin update user failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
@@ -121,7 +142,9 @@ export function registerAdminRoutes(app: Express) {
       await anonymizeUserData(String(req.params.id));
       res.json({ message: t("admin.user_deleted") });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Admin delete user failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
@@ -135,12 +158,14 @@ export function registerAdminRoutes(app: Express) {
       await db.prepare("UPDATE books SET status = ?, updated_at = NOW() WHERE id = ?").run(status, req.params.id);
       res.json({ message: `Book status updated to ${status}` });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Admin update book status failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
   /** @route GET /api/admin/reports — List all reports (admin only) */
-  app.get("/api/admin/reports", adminMiddleware, async (_req, res) => {
+  app.get("/api/admin/reports", adminMiddleware, async (req, res) => {
     try {
       const reports = await db.prepare(`
         SELECT r.*, u.name as reporter_name, target.name as reported_name
@@ -151,17 +176,21 @@ export function registerAdminRoutes(app: Express) {
       `).all();
       res.json({ reports });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Admin list reports failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
   /** @route GET /api/admin/categories — List all categories */
-  app.get("/api/admin/categories", adminMiddleware, async (_req, res) => {
+  app.get("/api/admin/categories", adminMiddleware, async (req, res) => {
     try {
       const categories = await db.prepare("SELECT * FROM categories ORDER BY name ASC").all();
       res.json({ categories });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Admin list categories failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
@@ -176,7 +205,9 @@ export function registerAdminRoutes(app: Express) {
       );
       res.status(201).json({ id, message: "Category created successfully" });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Admin create category failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
@@ -186,7 +217,9 @@ export function registerAdminRoutes(app: Express) {
       await db.prepare("DELETE FROM categories WHERE id = ?").run(req.params.id);
       res.json({ message: "Category deleted successfully" });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Admin delete category failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
@@ -210,7 +243,9 @@ export function registerAdminRoutes(app: Express) {
       const reviews = await db.prepare(query).all(...params);
       res.json({ reviews });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Admin list pdf reviews failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
@@ -234,7 +269,9 @@ export function registerAdminRoutes(app: Express) {
 
       res.json({ message: t("pdf_review.status_updated" as any), book_status: bookStatus });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Admin update pdf review failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 }

@@ -27,7 +27,6 @@ class RedisCacheService {
       },
       // Performance optimizations for high concurrency
       enableReadyCheck: false,
-      retryDelayOnFailover: 100,
       connectTimeout: 60000,
       commandTimeout: 5000,
       // Connection pooling (ioredis handles this internally)
@@ -64,7 +63,9 @@ class RedisCacheService {
       if (!data) return null;
       return JSON.parse(data) as T;
     } catch (err) {
-      logger.warn("Cache GET error", { key, error: (err as Error).message });
+      // Redact userId from cache key (PII) before logging
+      const redactedKey = key.replace(/:[a-f0-9-]{8,}$/i, ":[REDACTED]");
+      logger.warn("Cache GET error", { key: redactedKey, error: (err as Error).message });
       return null;
     }
   }
@@ -82,7 +83,8 @@ class RedisCacheService {
         await this.client.set(key, stringValue);
       }
     } catch (err) {
-      logger.warn("Cache SET error", { key, error: (err as Error).message });
+      const redactedKey = key.replace(/:[a-f0-9-]{8,}$/i, ":[REDACTED]");
+      logger.warn("Cache SET error", { key: redactedKey, error: (err as Error).message });
     }
   }
 
@@ -93,7 +95,8 @@ class RedisCacheService {
     try {
       await this.client.del(key);
     } catch (err) {
-      logger.warn("Cache DEL error", { key, error: (err as Error).message });
+      const redactedKey = key.replace(/:[a-f0-9-]{8,}$/i, ":[REDACTED]");
+      logger.warn("Cache DEL error", { key: redactedKey, error: (err as Error).message });
     }
   }
 
@@ -163,7 +166,7 @@ export const redisService = new RedisCacheService();
 export const redisClient = redisService.instance; // Export specific instance for backward compatibility
 
 // Export wrapper functions for backward compatibility
-export const getCache = (key: string) => redisService.get(key);
+export const getCache = <T,>(key: string) => redisService.get<T>(key);
 export const setCache = (key: string, value: any, ttl: number) => redisService.set(key, value, ttl);
 export const deleteCache = (key: string) => redisService.delete(key);
 export const deleteCachePattern = (pattern: string) => redisService.deletePattern(pattern);

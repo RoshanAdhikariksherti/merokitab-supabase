@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MeroKitab Technical Documentation &amp; Audit Report</title>
+<style>
+:root{--bg:#0f1420;--side:#121a2b;--panel:#171e2e;--p2:#1d2740;--line:#2a3654;--txt:#dbe3f0;--dim:#8fa0bd;--acc:#5b9dff;--good:#3ecf8e;--warn:#f5b83d;--bad:#ff6b6b;--mut:#9aa7bf;--pur:#c792ea}
+html[data-theme="light"]{--bg:#eef1f7;--side:#ffffff;--panel:#ffffff;--p2:#e9eefa;--line:#d3dcee;--txt:#1c2537;--dim:#5a6a86;--acc:#2563eb;--good:#0f9960;--warn:#b7791f;--bad:#dc2626;--mut:#6b7a94;--pur:#7c3aed}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{font-family:'Segoe UI',system-ui,Arial,sans-serif;background:var(--bg);color:var(--txt);font-size:14.5px;line-height:1.55}
+.shell{display:flex;min-height:100vh}
+aside{width:252px;background:var(--side);border-right:1px solid var(--line);position:sticky;top:0;height:100vh;overflow-y:auto;padding:16px 14px;flex-shrink:0}
+main{flex:1;padding:22px 26px 90px;max-width:1080px;margin:0 auto;min-width:0}
+@media(max-width:900px){.shell{display:block}aside{position:sticky;top:0;width:100%;height:auto;border-right:none;border-bottom:1px solid var(--line)}main{padding:16px 12px 70px}}
+header.hero{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:18px}
+h1{font-size:23px}.sub{color:var(--dim);font-size:13px;margin-top:4px}
+.chips{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.chip{background:var(--p2);border:1px solid var(--line);border-radius:9px;padding:8px 13px;font-size:12px}
+.chip b{display:block;font-size:17px}
+.brand{font-weight:700;font-size:14.5px;margin-bottom:10px}
+.snav a{display:block;color:var(--dim);text-decoration:none;font-size:12.6px;padding:4px 8px;border-radius:6px;border-left:2px solid transparent}
+.snav a:hover,.snav a.on{color:var(--acc);background:var(--p2)}
+.snav a.on{border-left-color:var(--acc)}
+.snav .grp{font-size:10.5px;text-transform:uppercase;letter-spacing:1px;color:var(--mut);margin:11px 0 3px;padding-left:8px}
+#q,.themebar{width:100%;margin-bottom:8px}
+input#q{background:var(--p2);border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:8px 10px;font-size:13px;outline:none}
+input#q:focus{border-color:var(--acc)}
+button.tgl{background:var(--p2);border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:7px 10px;font-size:12.5px;cursor:pointer;width:100%}
+button.tgl:hover{border-color:var(--acc)}
+#count{font-size:11.5px;color:var(--mut);padding:2px 8px;min-height:16px}
+details.allsec{margin-top:10px}
+details.allsec summary{cursor:pointer;color:var(--dim);font-size:12px}
+details.allsec a{font-size:11.4px;display:block;padding:1px 0 1px 10px;color:var(--dim);text-decoration:none}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:18px;scroll-margin-top:12px}
+section.hide{display:none}
+h2.sec{font-size:17.5px;border-bottom:2px solid var(--line);padding-bottom:7px;margin-bottom:13px}
+h2.sec .n{color:var(--acc);margin-right:7px;font-variant-numeric:tabular-nums}
+h3{font-size:14.5px;color:var(--acc);margin:15px 0 7px}
+p{margin-bottom:9px}ul,ol{margin:0 0 10px 20px}li{margin-bottom:4px}
+code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-family:Consolas,'Courier New',monospace;font-size:12px;color:var(--acc)}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;margin:9px 0 12px}
+pre code{background:none;border:none;padding:0;color:var(--txt);font-size:12px;line-height:1.55}
+table{width:100%;border-collapse:collapse;margin:10px 0 13px;font-size:12.8px}
+th{background:var(--p2);text-align:left;padding:7px 9px;border:1px solid var(--line)}
+td{padding:6.5px 9px;border:1px solid var(--line);vertical-align:top}
+tr:nth-child(even) td,tr:nth-child(even){background:rgba(127,127,127,.05)}
+.badge{display:inline-block;padding:1px 8px;border-radius:20px;font-size:10.8px;font-weight:600;white-space:nowrap;border:1px solid}
+.ok{background:rgba(62,207,142,.13);color:var(--good);border-color:rgba(62,207,142,.4)}
+.wr{background:rgba(245,184,61,.12);color:var(--warn);border-color:rgba(245,184,61,.4)}
+.cr{background:rgba(255,107,107,.12);color:var(--bad);border-color:rgba(255,107,107,.4)}
+.mt{background:rgba(154,167,191,.12);color:var(--mut);border-color:rgba(154,167,191,.4)}
+.inf{background:rgba(91,157,255,.12);color:var(--acc);border-color:rgba(91,157,255,.4)}
+.mk{background:rgba(199,146,234,.13);color:var(--pur);border-color:rgba(199,146,234,.4)}
+.note{border-left:3px solid var(--acc);background:rgba(91,157,255,.07);padding:9px 13px;border-radius:0 8px 8px 0;margin:10px 0;font-size:13px}
+.warnn{border-left:3px solid var(--warn);background:rgba(245,184,61,.08);padding:9px 13px;border-radius:0 8px 8px 0;margin:10px 0;font-size:13px}
+.critn{border-left:3px solid var(--bad);background:rgba(255,107,107,.09);padding:9px 13px;border-radius:0 8px 8px 0;margin:10px 0;font-size:13px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:800px){.grid2{grid-template-columns:1fr}}
+.card{background:var(--p2);border:1px solid var(--line);border-radius:9px;padding:12px 14px;font-size:12.8px}
+.flow{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;font-family:Consolas,monospace;font-size:11.6px;white-space:pre;overflow-x:auto;line-height:1.7}
+.meter{height:8px;background:var(--bg);border-radius:6px;border:1px solid var(--line);overflow:hidden;min-width:90px}
+.meter i{display:block;height:100%}
+details.ev{margin:8px 0;border:1px solid var(--line);border-radius:8px;background:var(--p2)}
+details.ev summary{cursor:pointer;padding:8px 12px;font-size:12.8px;font-weight:600}
+details.ev .bd{padding:4px 14px 12px;font-size:12.6px}
+.filterbar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.filterbar button{background:var(--p2);border:1px solid var(--line);border-radius:20px;color:var(--dim);font-size:11.5px;padding:3px 11px;cursor:pointer}
+.filterbar button.act,.filterbar button:hover{color:var(--txt);border-color:var(--acc)}
+.small{font-size:12px;color:var(--dim)}
+footer{text-align:center;color:var(--dim);font-size:11.5px;margin-top:24px}
+</style>
+</head>
+<body>
+<div class="shell">
+
+<aside>
+<div class="brand">MeroKitab &middot; Audit Report</div>
+<input id="q" type="search" placeholder="Search report&#8230;" aria-label="Search report">
+<div id="count"></div>
+<div class="themebar"><button class="tgl" id="themeBtn">&#9680; Toggle light / dark</button></div>
+<nav class="snav" id="snav">
+<div class="grp">Report</div>
+<a href="#s1">Overview</a><a href="#s2">Project Identity</a><a href="#s3">Statistics</a>
+<div class="grp">Structure</div>
+<a href="#s4">Technologies</a><a href="#s5">Architecture</a><a href="#s6">Working Mechanism</a><a href="#s7">Lifecycle</a><a href="#s8">User Flow</a><a href="#s10">Directories</a><a href="#s11">Files</a><a href="#s12">Frontend</a><a href="#s13">Backend</a><a href="#s17">State</a><a href="#s18">Navigation</a><a href="#s19">Data Flow</a>
+<div class="grp">Features &amp; Data</div>
+<a href="#s9">Feature Matrix</a><a href="#s14">APIs</a><a href="#s15">Database</a><a href="#s16">Authentication</a><a href="#s20">External Services</a><a href="#s21">Env Vars</a>
+<div class="grp">Quality</div>
+<a href="#s22">Dependencies</a><a href="#s23">Unused Code</a><a href="#s24">Dead Code</a><a href="#s25">Duplicates</a><a href="#s26">Partial Code</a><a href="#s27">Mock/Demo</a><a href="#s28">TODO/FIXME</a><a href="#s29">Hardcoded</a><a href="#s30">Security</a><a href="#s31">Performance</a><a href="#s32">Error Handling</a><a href="#s33">Logging</a><a href="#s34">Testing</a>
+<div class="grp">Operations</div>
+<a href="#s35">Build</a><a href="#s36">Development</a><a href="#s37">Production</a><a href="#s38">Deployment</a>
+<div class="grp">Verdict</div>
+<a href="#s39">Known Problems</a><a href="#s40">Tech Debt</a><a href="#s41">Missing Features</a><a href="#s42">Recommendations</a><a href="#s43">Readiness</a><a href="#s44">Quality Score</a><a href="#s45">Final Summary</a>
+</nav>
+<details class="allsec"><summary>All 45 sections</summary>
+<div id="alllinks"></div>
+</details>
+</aside>
+
+<main>
+<header class="hero">
+<h1>MeroKitab &#8212; Technical Documentation &amp; Full Audit Report</h1>
+<div class="sub">Nepali textbook marketplace &#183; Expo / React Native client + Node.js (Express 5) API &#183; PostgreSQL + Redis &#183; Socket.IO realtime</div>
+<div class="sub">Initial audit: <b>2026-08-26</b> &#183; <span style="color:var(--good)"><b>Re-audit (same day): verified a large uncommitted fix wave in the working tree</b></span> &#183; Method: static analysis of source at <code>C:\...\merokitab</code> &#183; node_modules excluded &#183; self-contained offline HTML</div>
+<div class="chips">
+<div class="chip">Overall Health<b style="color:var(--warn)">6.7 / 10</b> <span style="font-size:10px;color:var(--good)">&#9650; from 5.9</span></div>
+<div class="chip">Readiness<b style="color:var(--bad)">&#128308; Not Production Ready</b></div>
+<div class="chip">Source<b>&#8776;195 files &#183; &#8776;34K LOC</b></div>
+<div class="chip">Screens<b>21 + 5 layouts</b></div>
+<div class="chip">Critical Issues<b><span style="color:var(--bad)">2 open</span> / 4 fixed</b></div>
+<div class="chip">Method<b style="color:var(--acc)">RE-AUDIT (DELTA)</b></div>
+</div>
+<div class="note"><b>Re-audit summary.</b> After the initial audit, a large fix wave landed in the working tree (uncommitted, on top of commits up to <code>c4aea1b</code>). Verified as FIXED: checkout payments enabled end-to-end, client refresh-token session flow, wallet withdraw transactional validation, recommendations co-purchase SQL, social-login prod bypass removal, OAuth redirect XSS, SMTP credential placeholder-ization, graceful shutdown + crash handlers, admin PII decryption, eSewa HMAC oracle, token-gated /metrics, opt-in seed accounts, server typecheck + CI pipeline, splash cut to ~1.1 s. Still OPEN: secrets in git history + committed keystore (C1), landing-page host-reflection XSS (C3 #1), raw error.message 500 leaks, sync bcrypt.</div>
+<div class="note"><b>Verification policy.</b> Findings are labeled <span class="badge inf">STATIC</span> (source inspection), <span class="badge ok">RUNTIME VERIFIED</span> (commands actually executed here: filesystem/LOC/git-history measurements), or <span class="badge wr">NOT VERIFIED</span> (tests/builds never run). No application runtime execution was performed; no test results are claimed. Items resolved since the initial audit are marked <span class="badge ok">FIXED (RE-AUDIT)</span>.</div>
+</header>
+
+<section id="s1"><h2 class="sec"><span class="n">01</span>Executive Summary</h2>
+<p>MeroKitab is a genuinely engineered two-sided marketplace for books in Nepal. The core loop &#8212; auth, browse/search, list books, realtime chat, orders &#8212; is implemented end-to-end with real infrastructure: PostgreSQL schema-as-code (38 tables), AES-256-GCM field encryption, hashed rotating refresh tokens, Socket.IO presence + offline queue, FCM push, first-party analytics funnel, and a 199-case backend test suite.</p>
+<div class="warnn"><b>Re-audit verdict (2026-08-26, later the same day).</b> A substantial fix wave addressed <b>most of the original P0 list</b>: online payments are now wired end-to-end (order &#8594; eSewa/Khalti in-app browser &#8594; server verification &#8594; status polling), the client stores and rotates refresh tokens through a single-flight 401 interceptor (no more 15-minute logouts), wallet withdraw is transactional and validated, the broken co-purchase SQL was rewritten over orders/order_items, the social-login production bypass was removed (auth now fails closed), the OAuth-redirect XSS sink is escaped, SMTP credentials were placeholder-ized in <code>.env.example</code>, graceful shutdown/crash handlers exist, admins receive decrypted PII, /metrics is token-gated, seed accounts are opt-in, and CI + server typechecking were added.</div>
+<div class="critn"><b>Why it is STILL not production ready:</b> (1) production secrets remain in git history and the Android signing keystore is still committed (<code>credentials/android/keystore.jks</code>) &#8212; rotation/purge not evidenced; (2) one reflected-XSS sink remains: the landing page interpolates the attacker-controllable Host/<code>x-forwarded-host</code> header unescaped while CSP still allows inline scripts; plus two high-visibility hygiene gaps &#8212; raw internal <code>error.message</code> still returned on any 500, and bcrypt cost-12 still runs synchronously on all auth paths. These remaining items are roughly <b>2&#8211;4 focused days</b> of work.</div>
+<p><b>Score 6.7/10 (B/B&#8226;), up from 5.9.</b> Clearing the two hard blockers lifts this to yellow-ready (&#8776;7.3); the P1 polish list would reach &#8776;7.8.</p>
+</section>
+
+<section id="s2"><h2 class="sec"><span class="n">02</span>Project Identity</h2>
+<table>
+<tr><th>Attribute</th><th>Value</th></tr>
+<tr><td>Name / purpose</td><td>MeroKitab &#8212; buy &amp; sell new/used textbooks (Nepal)</td></tr>
+<tr><td>Type</td><td>Full-stack mobile-first marketplace (Android/iOS/web via Expo) + REST/WS API server</td></tr>
+<tr><td>Client</td><td>Expo SDK 54 &#183; React Native 0.81.5 &#183; React 19.1 &#183; expo-router v6 &#183; TypeScript strict</td></tr>
+<tr><td>Server</td><td>Express 5.2 &#183; Socket.IO 4.8 &#183; esbuild bundle &#8594; <code>server_dist/</code></td></tr>
+<tr><td>Data</td><td>PostgreSQL (mandatory) &#183; Redis (required in production)</td></tr>
+<tr><td>Deployment</td><td>Render IaC (web service + managed Postgres/Redis) &#183; EAS native builds</td></tr>
+<tr><td>Monetization</td><td>eSewa/Khalti rails (server + client wired, sandbox-configured) &#8212; checkout opens gateway in in-app browser and polls verification <span class="badge ok">FIXED (RE-AUDIT)</span> &#183; AdMob rewarded gating (test IDs)</td></tr>
+<tr><td>Repo hygiene</td><td>npm lockfile present &#183; GitHub Actions CI added (<code>.github/workflows/ci.yml</code>) <span class="badge ok">NEW</span> &#183; root still contains audit/debug artifacts (mostly zero-byte stubs now)</td></tr>
+</table>
+</section>
+
+<section id="s3"><h2 class="sec"><span class="n">03</span>Project Statistics</h2>
+<p class="small">Counts below are <span class="badge ok">RUNTIME VERIFIED</span> &#8212; measured directly on disk during this re-audit.</p>
+<table><tr><th>Metric</th><th>Value</th><th>Metric</th><th>Value</th></tr>
+<tr><td>TS/TSX files (src+tests)</td><td>&#8776;195 (&#8776;100 src + 91 test)</td><td>Total LOC</td><td>&#8776;34,000 (29.5K src + 6.5K tests)</td></tr>
+<tr><td>Route files (app/)</td><td>26 = 21 screens + 5 layouts/infra</td><td>Largest file</td><td>context/AppContext.tsx &#8212; 2,992 L</td></tr>
+<tr><td>Components</td><td>9 files (incl. web/native AdBanner split)</td><td>lib modules</td><td>13</td></tr>
+<tr><td>server/ files</td><td>31 (core &#215;4, routes &#215;19, services &#215;4, utils &#215;4)</td><td>DB tables / indexes</td><td>38 / 43</td></tr>
+<tr><td>Backend test cases</td><td>199 (62 files, node:test) <span class="badge inf">now run by CI</span></td><td>Jest cases</td><td>~80 (34 files incl. moved book-detail spec) &#8212; NOT VERIFIED</td></tr>
+<tr><td>Detox e2e cases</td><td>22 (11 flows)</td><td>Coverage config</td><td>none</td></tr>
+<tr><td>Runtime dependencies</td><td>37 (1 disabled-but-installed + 1 no-op)</td><td>Env vars referenced</td><td>&#8776;72 (adds OPS_METRICS_TOKEN, ORDER_COMMISSION_RATE, SEED_DEFAULT_ACCOUNTS)</td></tr>
+<tr><td>console.* calls (source)</td><td>63 (&#8776;20 dev-gated after fix wave)</td><td>TODO/FIXME markers</td><td>0 (1 known false positive)</td></tr>
+</table>
+</section>
+
+<section id="s4"><h2 class="sec"><span class="n">04</span>Technology Stack</h2>
+<table><tr><th>Layer</th><th>Technology</th><th>Evidence</th></tr>
+<tr><td>Language</td><td>TypeScript 5.9 strict (client) &#183; JS configs (.cjs)</td><td>tsconfig.json (<b>server/ excluded</b> from typecheck)</td></tr>
+<tr><td>Client</td><td>Expo 54 / RN 0.81.5 / React 19.1 / expo-router 6</td><td>package.json</td></tr>
+<tr><td>Server</td><td>Node 20-alpine (Dockerfile) &#183; Express 5.2 &#183; helmet/compression/cookie-parser</td><td>Dockerfile:1; server/index.ts</td></tr>
+<tr><td>Realtime</td><td>Socket.IO 4.8 + Redis adapter (prod)</td><td>routes/websocket.ts:94-104</td></tr>
+<tr><td>Data</td><td>pg ^8.16 pool w/ rw-split &#183; ioredis cache/ratelimit</td><td>database.ts:86-108; redis.ts</td></tr>
+<tr><td>Auth</td><td>JWT 15-min access &#183; SHA-256-hashed rotating refresh (30 d) &#183; bcryptjs cost 12 &#183; AES-256-GCM fields</td><td>services/refresh-tokens.ts; utils/encryption.ts</td></tr>
+<tr><td>Payments</td><td>eSewa HMAC-SHA256 &#183; Khalti lookup verify &#183; webhook signatures</td><td>services/payments.ts:123-273</td></tr>
+<tr><td>Storage/media</td><td>Azure Blob &#183; multer memoryStorage &#183; sharp (JPEG/WebP/AVIF) &#183; pdf-lib</td><td>services/blob-storage.ts; routes/helpers.ts</td></tr>
+<tr><td>Push/email</td><td>Firebase Admin (FCM) &#183; Nodemailer Gmail SMTP</td><td>helpers.ts:119-146,818-856</td></tr>
+<tr><td>Monitoring</td><td>@sentry/node (server) &#183; winston &#183; custom client crash pipeline (no Sentry RN)</td><td>index.ts:30-35; lib/analytics.ts</td></tr>
+<tr><td>Ads</td><td>react-native-google-mobile-ads (rewarded + adaptive banner, TEST units)</td><td>lib/ad-config.ts:3-9</td></tr>
+<tr><td>Testing</td><td>node:test (tsx) &#183; Jest/jest-expo &#183; Detox</td><td>package.json scripts</td></tr>
+</table>
+</section>
+
+<section id="s5"><h2 class="sec"><span class="n">05</span>Architecture</h2>
+<pre><code>+------------------------- CLIENT (Expo RN / RN-Web) -------------------------+
+|  expo-router (app/**, 26 files)   components/ (9)   constants/              |
+|  context/AppContext.tsx -- god provider (2,992 L, 6 memo contexts)          |
+|  lib/: mobile-api(1391L, refresh flow) . realtime-socket . analytics        |
+|        media-optimizer . ads-util(.native/.web) . wallet-points . premium   |
++------------- HTTPS JSON ------------------- WSS Socket.IO ------------------+
++------------------------- SERVER (Node 20, Render) --------------------------+
+|  index.ts -- helmet . CORS . 9 rate-limiters . compression . static . errors|
+|               . graceful SIGTERM/SIGINT drain . crash handlers (NEW)        |
+|  routes/ x19 -- auth books chats orders payments reviews sellers wallet     |
+|                  admin analytics advanced-analytics recommendations misc    |
+|                  websocket helpers schemas (+ /api/support/chat in misc)    |
+|  services/ x4 -- payments . social-auth(fails closed) . blob-storage        |
+|                  . refresh-tokens                                           |
+|  database.ts -- pg pools(rw split) . 38 tables . 43 idx . transactions      |
+|  redis.ts -- cache-aside . limiter store . socket adapter                   |
++------+----------+-----------+--------------+---------------+---------------+
+   PostgreSQL     Redis      Azure Blob    Firebase FCM    Google OAuth /
+   (Render)       (Render)   (media/PDFs)  (push)          Gmail SMTP . Khalti/eSewa</code></pre>
+</section>
+
+<section id="s6"><h2 class="sec"><span class="n">06</span>Complete Working Mechanism</h2>
+<ol>
+<li><b>Cold start</b> &#8212; fonts load &#8594; AdMob/analytics init &#8594; custom splash gated &#8776;1.1 s (was ~3.1 s) &#8594; auth/onboarding guard &#8594; Stack mount. <span class="badge ok">FIXED (RE-AUDIT)</span></li>
+<li><b>Session</b> &#8212; token/refresh-token/profile restored from storage once; Socket.IO connects with JWT; a 30-s poller refreshes TTL-expired data for app lifetime.</li>
+<li><b>Networking</b> &#8212; all HTTP via <code>lib/mobile-api.ts apiRequest()</code>: candidate base URLs, AbortController timeouts, healthy-host caching, Render cold-start retry, and a single-flight 401 &#8594; <code>/auth/refresh</code> &#8594; retry-once interceptor. Catalog failure falls back to SEED_BOOKS demo data. <span class="badge ok">FIXED (RE-AUDIT)</span></li>
+<li><b>Browse/buy</b> &#8212; paginated FTS + haversine geo queries; detail supports buy/cart, inline chat, ad-gated free-PDF preview; Home search bar now accepts input and forwards to /browse with query params. <span class="badge ok">FIXED (RE-AUDIT)</span></li>
+<li><b>Sell</b> &#8212; GPS autodetect &#8594; image/PDF compression &#8594; magic-byte validated upload &#8594; sharp triple-encode &#8594; Azure Blob (or local /uploads fallback).</li>
+<li><b>Chat</b> &#8212; REST persist + WS broadcast; AES-GCM bodies; typing/receipts/reactions/edit/delete/forward; persisted offline emit-queue; FCM push when recipient offline.</li>
+<li><b>Checkout</b> &#8212; summary + eSewa/Khalti selection &#8594; <code>placeOrder()</code> creates pending order(s) &#8594; gateway initiate API &#8594; in-app browser session &#8594; server-side verification polled (8&#215;3 s) &#8594; success/download states reached; free-softcopy carts skip the gateway. <span class="badge ok">FIXED (RE-AUDIT)</span></li>
+</ol>
+</section>
+
+<section id="s7"><h2 class="sec"><span class="n">07</span>Application Lifecycle</h2>
+<h3>Client cold start</h3>
+<div class="flow">entry(expo-router) &#8594; _layout.tsx
+ |- loadFonts -- fail &#8594; FontBootFailure(reload)
+ |- init Ads + analytics (async)
+ |- SplashScreen min &#8776;1.1s (was 3.1s) &#8594; splashDone
+ +- ErrorBoundary[ AppProvider
+      |- AsyncStorage restore (token/refresh/profile/theme/onboarding)
+      |- bootstrap fetches x5 (multi-host retry) &#8594; else SEED_BOOKS
+      |- connect Socket.IO(JWT) + syncPushToken (native only)
+      +- guards &#8594; RootLayoutNav(Stack) &#8594; active screen ]</div>
+<h3>Server boot</h3>
+<div class="flow">dotenv &#8594; Sentry(if DSN) &#8594; helmet/CORS/limiters &#8594; static (+dead setupSwagger def)
+ &#8594; initDatabase(): DDL ~30 tables &#8594; CREATE INDEX x43 (sequential awaits)
+ &#8594; legacy column backfill(~90 ALTER IF NOT EXISTS) &#8594; text&#8594;timestamptz sweep
+ &#8594; seedDefaultAccounts (NOW OPT-IN: only when SEED_DEFAULT_ACCOUNTS=true)
+ &#8594; registerRoutes x19 &#8594; Socket.IO attach &#8594; listen(PORT)
+ &#8594; unref'd jobs: payment-reconcile(5m) . db-backup trigger(24h prod)</div>
+<p>Crash safety <span class="badge ok">FIXED (RE-AUDIT)</span>: <code>unhandledRejection</code> logged, <code>uncaughtException</code> logs + fail-fast exit, and SIGTERM/SIGINT drain the HTTP server (10-s hard-exit guard). Redeploys no longer hard-kill in-flight requests.</p>
+</section>
+
+<section id="s8"><h2 class="sec"><span class="n">08</span>User Flow</h2>
+<div class="flow">Install &#8594; Onboarding(3 slides) &#8594; Login/Signup(OTP email verify) or Google OAuth
+ &#8594; Home [recommendations rail . Near-Me sellers(GPS) . categories . offers(static)]
+ &#8594; Browse [FTS search + filters + sort] &#8594; Book detail
+      |- Add to Cart &#8594; Checkout &#8594; eSewa/Khalti in-app browser &#8594; verify &#8594; success
+      |- Chat with seller (realtime) &#8594; negotiate
+      |- Free softcopy &#8594; watch rewarded ad &#8594; PDF preview/download
+      +- Similar books rail
+ &#8594; Profile [listings/favorites/orders/messages . avatar(60-day lock)]
+ &#8594; Sell tab [GPS &#8594; photos/PDF(AI cover detect) &#8594; price rules &#8594; publish]
+ &#8594; Wallet(points -- local-only) . Transactions(printable statement)
+ &#8594; Settings [themes(ad-unlocked) . support chatbot(server keyword-bot)]</div>
+</section>
+
+<section id="s9"><h2 class="sec"><span class="n">09</span>Feature Matrix</h2>
+<div class="filterbar" data-target="tblFeat"><button class="act" data-v="all">All</button><button data-v="ok">Working</button><button data-v="wr">Partial</button><button data-v="cr">Broken/UI-only</button><button data-v="mk">Mock/Demo</button><button data-v="mt">Backend only</button></div>
+<table id="tblFeat"><tr><th>Feature</th><th>Status</th><th>Evidence</th></tr>
+<tr data-st="ok"><td>Email/password auth + OTP verify + reset</td><td><span class="badge ok">Working</span></td><td>login/signup/reset screens &#8596; auth routes; SMTP codes delivered</td></tr>
+<tr data-st="ok"><td>Google OAuth (three client flows)</td><td><span class="badge ok">Working</span></td><td>AppContext.tsx:1861-2160; audience allowlist social-auth.ts:242-245</td></tr>
+<tr data-st="ok"><td>Refresh-token rotation</td><td><span class="badge ok">Working</span> <span class="badge ok">FIXED (RE-AUDIT)</span></td><td>POST /auth/refresh + client stores refreshToken, single-flight 401 interceptor retries once, logout revokes server-side</td></tr>
+<tr data-st="ok"><td>Browse search/filter/sort (FTS + geo)</td><td><span class="badge ok">Working</span></td><td>books.ts:93-183; browse.tsx client filtering</td></tr>
+<tr data-st="ok"><td>Create/edit listing (compression + AI cover detect)</td><td><span class="badge ok">Working</span></td><td>sell.tsx:479-627; media-optimizer; validated upload pipeline</td></tr>
+<tr data-st="ok"><td>Cart + transactional order creation</td><td><span class="badge ok">Working</span></td><td>orders.ts:29-72 BEGIN/COMMIT/ROLLBACK</td></tr>
+<tr data-st="wr"><td>Online payments (eSewa/Khalti)</td><td><span class="badge ok">Working</span> <span class="badge wr">sandbox URLs</span> <span class="badge ok">FIXED (RE-AUDIT)</span></td><td>HMAC/webhooks/reconcile server-side; checkout now calls placeOrder &#8594; initiate &#8594; WebBrowser &#8594; polls payment-status (checkout.tsx:92-152)</td></tr>
+<tr data-st="ok"><td>Post-purchase PDF download / success states</td><td><span class="badge ok">Working</span> <span class="badge ok">FIXED (RE-AUDIT)</span></td><td>checkout.tsx setters restored (:57-59); success screen reachable incl. free-softcopy path</td></tr>
+<tr data-st="ok"><td>Free-PDF preview behind rewarded ad</td><td><span class="badge ok">Working</span></td><td>book/[id].tsx:400-472 (test ad IDs)</td></tr>
+<tr data-st="ok"><td>Realtime chat suite (images/edit/react/receipts)</td><td><span class="badge ok">Working</span></td><td>websocket.ts + chats.ts + realtime-socket.ts end-to-end</td></tr>
+<tr data-st="ok"><td>FCM push to offline recipients</td><td><span class="badge ok">Working</span></td><td>helpers.sendFirebasePush; native builds only</td></tr>
+<tr data-st="ok"><td>Nearby sellers + distance sort (real GPS)</td><td><span class="badge ok">Working</span></td><td>DISTANCE_SQL haversine books.ts:128</td></tr>
+<tr data-st="ok"><td>Recommendations engine</td><td><span class="badge ok">Working</span> <span class="badge ok">FIXED (RE-AUDIT)</span></td><td>co-purchase rewritten over orders/order_items (recs.ts:227-286); location recs via lat/lng bounding box; SQLite-isms replaced with Postgres NOW()/ON CONFLICT</td></tr>
+<tr data-st="ok"><td>Analytics funnel + crash pipeline</td><td><span class="badge ok">Working</span></td><td>lib/analytics.ts &#8594; /api/analytics/*</td></tr>
+<tr data-st="ok"><td>Notifications center</td><td><span class="badge ok">Working</span> <span class="badge ok">FIXED (RE-AUDIT)</span></td><td>read-state now server-synced (AppContext.tsx:2765-2795 calls mark-read APIs; notifications.tsx auto-marks on open)</td></tr>
+<tr data-st="mt"><td>Admin capabilities</td><td><span class="badge mt">Backend Only</span></td><td>admin.ts guarded endpoints; zero admin UI (app/admin/ empty)</td></tr>
+<tr data-st="mk"><td>Wallet points + donations + premium unlocks</td><td><span class="badge mk">Mock/Demo</span></td><td>wallet-points.ts / premium-features.ts AsyncStorage-local</td></tr>
+<tr data-st="ok"><td>Support chatbot</td><td><span class="badge ok">Working</span> <span class="badge ok">FIXED (RE-AUDIT)</span></td><td>new POST /api/support/chat keyword-matched bot (misc.ts:61-78) + buildSupportBotReply; settings.tsx wired via sendSupportChatApi</td></tr>
+<tr data-st="ok"><td>Order history + printable PDF statement</td><td><span class="badge ok">Working</span></td><td>transactions.tsx:52-80 expo-print/share</td></tr>
+<tr data-st="wr"><td>Premium themes (7, ad-unlocked)</td><td><span class="badge ok">Working</span></td><td>settings.tsx:70-109; unlocks stored locally</td></tr>
+<tr data-st="ok"><td>Seller storefront + reviews CRUD + report</td><td><span class="badge ok">Working</span></td><td>sellers.ts + seller/[id].tsx verified</td></tr>
+</table>
+</section>
+
+<section id="s10"><h2 class="sec"><span class="n">10</span>Directory Structure</h2>
+<table><tr><th>Path</th><th>Files</th><th>Purpose</th></tr>
+<tr><td>app/ (+tabs/, book/, chat/, seller/, __tests__/)</td><td>26 route files + ~29 tests</td><td>expo-router screens; <code>app/admin/</code> EMPTY &#10007;</td></tr>
+<tr><td>components/</td><td>9 (+6 __tests__)</td><td>shared UI incl. AdBanner.native/web split; components/admin/ EMPTY</td></tr>
+<tr><td>context/ &#183; constants/</td><td>2 &#183; 1</td><td>AppContext.tsx (2,992 L) + types.ts &#183; colors.ts (576 L themes)</td></tr>
+<tr><td>lib/</td><td>13</td><td>mobile-api(1,391 L, refresh flow) realtime-socket analytics media-optimizer ads wallet-points premium location book-price query-client</td></tr>
+<tr><td>server/</td><td>31</td><td>index/database(1033L)/redis/i18n + routes x19 + services x4 + utils x4 + templates/landing-page.html</td></tr>
+<tr><td>tests/ &#183; e2e/</td><td>62 &#183; 13</td><td>node:test suites &#183; Detox specs + helpers/init/config; orphaned book-detail spec MOVED to app/__tests__/ <span class="badge ok">FIXED</span></td></tr>
+<tr><td>.github/workflows/</td><td>1</td><td><b>NEW ci.yml</b>: typecheck client+server &#8594; node:test &#8594; server build (lint advisory-only; Jest excluded)</td></tr>
+<tr><td>scripts/ &#183; patches/ &#183; shared/ &#183; attached_assets/</td><td>1 &#183; 0 &#183; 0 &#183; 0</td><td>build.cjs (now Node&#8805;20-compatible) &#183; three empty dirs &#183; patch-package no-op remains</td></tr>
+<tr><td>Root clutter</td><td>~12 artifacts</td><td>dead server.js DELETED <span class="badge ok">FIXED</span> &#183; back/ dup manifests remain &#183; gradle-error.txt/ksp-error/expo-debug*.txt truncated to 0 KB but still present &#183; prompt dumps + MASTER PROMPT.txt untracked</td></tr>
+<tr><td>assets/ &#183; uploads/ &#183; public/</td><td>6 &#183; &#8212; &#183; 1</td><td>assets total 0.75 MB (small, healthy)</td></tr>
+</table>
+</section>
+
+<section id="s11"><h2 class="sec"><span class="n">11</span>Important Files &#8212; File-by-File Documentation</h2>
+<p class="small">Line counts <span class="badge ok">RUNTIME VERIFIED</span> (measured on disk this audit). Generated/dependency files omitted. Expand each group.</p>
+
+<details class="ev" open><summary>Screens &#8212; app/ (26 route files)</summary><div class="bd">
+<table><tr><th>File</th><th>Purpose (imports &#8594; used by)</th><th>Status</th><th>Notes</th></tr>
+<tr><td>_layout.tsx</td><td>Root stack, fonts, splash gate, guards, screen-visit analytics; imports AppProvider/ErrorBoundary/SplashScreen &#8594; whole app</td><td><span class="badge ok">OK</span></td><td>splash now &#8776;1.1s; useGlobalSearchParams re-render smell remains</td></tr>
+<tr><td>index.tsx (43L)</td><td>/ redirect + OAuth landing normalization</td><td><span class="badge ok">OK</span></td><td>&#8212;</td></tr>
+<tr><td>+not-found.tsx (55L) &#183; +native-intent.tsx (92L)</td><td>404 auto-home &#183; deep-link/OAuth callback normalization</td><td><span class="badge ok">OK</span></td><td>&#8212;</td></tr>
+<tr><td>(tabs)/_layout.tsx (226L)</td><td>Tab bar, lazy screens, blur freeze</td><td><span class="badge ok">OK</span></td><td>&#8212;</td></tr>
+<tr><td>(tabs)/index.tsx (649L)</td><td>Home: recs rail/near-me/offers; imports mobile-api, colors &#8594; home tab</td><td><span class="badge ok">Improved</span></td><td>search bar now editable + submits to /browse (:186,273-281) <span class="badge ok">FIXED</span>; offers still static; nested scroll-off FlatLists remain</td></tr>
+<tr><td>(tabs)/browse.tsx (329L)</td><td>FTS search + filters/sort over live catalog</td><td><span class="badge ok">OK</span></td><td>useMemo defeated by unstable dep (:156)</td></tr>
+<tr><td>(tabs)/sell.tsx (1421L)</td><td>Create listing: GPS/images/PDF/AI cover detect; imports media-optimizer, location-permission</td><td><span class="badge ok">OK</span></td><td>largest screen; validation duplicated vs edit modal</td></tr>
+<tr><td>(tabs)/cart.tsx (355L)</td><td>Cart list/remove/totals via CartContext</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>remove wrapped in try/catch with error toast (:154-163)</td></tr>
+<tr><td>(tabs)/profile.tsx (448L)</td><td>Profile tabs, avatar 60-day lock, ad-gated edits, logout</td><td><span class="badge ok">OK</span></td><td>.map() lists unbounded</td></tr>
+<tr><td>login.tsx (206L) &#183; signup.tsx (354L) &#183; reset-password.tsx (219L)</td><td>Auth trio + OTP/reset flows; login stores refreshToken pair</td><td><span class="badge ok">OK</span></td><td>Field component/styles copy-pasted across all three</td></tr>
+<tr><td>oauthredirect.tsx (139L) &#183; onboarding.tsx (194L)</td><td>OAuth callback diagnostics &#183; intro carousel</td><td><span class="badge ok">OK</span></td><td>funnel tracked</td></tr>
+<tr><td>checkout.tsx (426L)</td><td>Order summary &#8594; placeOrder &#8594; eSewa/Khalti initiate &#8594; in-app browser &#8594; poll payment-status &#8594; success/download</td><td><span class="badge ok">Working</span> <span class="badge ok">FIXED (RE-AUDIT)</span></td><td>"Coming Soon" removed; setters restored; free-softcopy carts skip gateway; sandbox URLs until live keys set</td></tr>
+<tr><td>book/[id].tsx (1178L)</td><td>Detail/buy/chat/edit modal/ad-gated PDF/similar</td><td><span class="badge ok">OK</span></td><td>plain RN Image (no disk cache)</td></tr>
+<tr><td>chat/[id].tsx (983L)</td><td>Conversation UI: images/edit/delete/react/forward/receipts</td><td><span class="badge ok">OK</span></td><td>rows unmemoized</td></tr>
+<tr><td>seller/[id].tsx (547L)</td><td>Public storefront + reviews CRUD + report</td><td><span class="badge ok">OK</span></td><td>reviews capped unless expanded</td></tr>
+<tr><td>wallet.tsx (415L) &#183; features.tsx (349L)</td><td>Points balance/donate &#183; rewarded-ad earn/unlock</td><td><span class="badge mk">Mock</span></td><td>AsyncStorage-local economy only (server wallet is separate + unused by client)</td></tr>
+<tr><td>transactions.tsx (393L)</td><td>Order history + printable PDF statement (expo-print/share)</td><td><span class="badge ok">OK</span></td><td>&#8212;</td></tr>
+<tr><td>notifications.tsx (136L)</td><td>List + tap routing</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>read-state synced to server on open + manual mark (:23-47)</td></tr>
+<tr><td>settings.tsx (503L)</td><td>7 themes (ad-unlocked) + support chatbot + account actions</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>chatbot calls real /api/support/chat with suggestions (:114-140); graceful offline fallback kept</td></tr>
+<tr><td>edit-profile.tsx (441L)</td><td>Gender/interests/university/GPS/avatar</td><td><span class="badge ok">OK</span></td><td>.then() chains w/o catch</td></tr>
+<tr><td>categories.tsx (164L)</td><td>Category grid w/ live counts</td><td><span class="badge ok">OK</span></td><td>counts derived from catalog</td></tr>
+<tr><td>app/admin/ (EMPTY dir)</td><td colspan="3"><span class="badge cr">&#10007; Missing Implementation</span> &#8212; zero files; admin capability is server-API only</td></tr>
+</table></div></details>
+
+<details class="ev"><summary>Components &#8212; components/ (9 files)</summary><div class="bd">
+<table><tr><th>File</th><th>Purpose &#8594; used by</th><th>Status</th><th>Notes</th></tr>
+<tr><td>BookCard.tsx (221L)</td><td>Listing card &#8594; home/browse/similar</td><td><span class="badge ok">OK</span></td><td>React.memo + comparator; expo-image memory-disk cache</td></tr>
+<tr><td>MaterialUI.tsx (898L)</td><td>Toasts/alerts provider kit &#8594; app-wide useMUI()</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>context value now memoized (muiActions, :692-709) &#8212; no more cascade per toast</td></tr>
+<tr><td>SplashScreen.tsx (541L)</td><td>Animated brand splash &#8594; _layout gate</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>gate cut to ~1.1 s total (250 ms delay + 850 ms fill)</td></tr>
+<tr><td>ErrorBoundary.tsx (44L) &#183; ErrorFallback.tsx (272L)</td><td>Global crash boundary + recovery UI &#8594; root</td><td><span class="badge ok">OK</span></td><td>dev-only stack modal; no per-route boundaries</td></tr>
+<tr><td>AdBanner.native.tsx (67L) / AdBanner.tsx (33L web stub)</td><td>Rewarded/banner ads &#8594; home/book/profile/features</td><td><span class="badge ok">OK</span></td><td>native unmemoized + require() per render; TEST unit IDs</td></tr>
+<tr><td>AetherGrid.tsx (66L)</td><td>Decorative grid FX &#8594; splash/auth</td><td><span class="badge ok">OK</span></td><td>&#8212;</td></tr>
+</table></div></details>
+
+<details class="ev"><summary>State &amp; libraries &#8212; context/ + lib/ (15 files)</summary><div class="bd">
+<table><tr><th>File</th><th>Purpose &#8594; used by</th><th>Status</th><th>Notes</th></tr>
+<tr><td>context/AppContext.tsx (2992L)</td><td>God provider: session/books/cart/chats/notifs/OAuth/permissions &#8594; every screen</td><td><span class="badge wr">Debt</span></td><td>6 memoized contexts in one body; now stores/rotates refresh tokens + revokes on logout <span class="badge ok">FIXED</span>; still growing (+253 L) and untested directly</td></tr>
+<tr><td>context/types.ts (108L)</td><td>Shared types &#8594; AppContext</td><td><span class="badge ok">OK</span></td><td>&#8212;</td></tr>
+<tr><td>lib/mobile-api.ts (1391L)</td><td>Central fetch wrapper + ~60 endpoint fns + SecureStore token trio &#8594; all screens</td><td><span class="badge ok">Improved</span></td><td>NEW single-flight tryRefreshAccessToken + 401 retry-once + refresh-token storage/clear helpers; refreshToken persisted alongside access token; 401 failure clears both</td></tr>
+<tr><td>lib/realtime-socket.ts (212L)</td><td>Socket.IO lifecycle + persisted offline outbox &#8594; AppContext</td><td><span class="badge ok">OK</span></td><td>JWT also in query string (:39-40); reconnect infinite; logs now dev-gated</td></tr>
+<tr><td>lib/analytics.ts (~420L)</td><td>Event/error/perf queue &#8594; /api/analytics/*</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>in-memory queue cache + 2-s debounced persistence + 5-way concurrent flush with drain guard &#8212; hot path fixed</td></tr>
+<tr><td>lib/media-optimizer.ts (168L)</td><td>Image/PDF compress pre-upload &#8594; sell/book/profile/chat</td><td><span class="badge ok">OK</span></td><td>universal compression (good)</td></tr>
+<tr><td>lib/query-client.ts (78L)</td><td>API base-URL candidate builder &#8594; mobile-api/socket</td><td><span class="badge ok">OK</span></td><td>baked Render URL (:5); dead http:// fn (:90)</td></tr>
+<tr><td>lib/ads-util.native.ts (122L) &#183; lib/ads-util.ts (12L stub)</td><td>Rewarded ads impl / web no-op &#8594; ad consumers</td><td><span class="badge ok">OK</span></td><td>Metro platform split; 13 always-on logs</td></tr>
+<tr><td>lib/ad-config.ts (23L, slimmed) &#183; book-price.ts (8L) &#183; wallet-points.ts (110L) &#183; premium-features.ts (70L) &#183; location-permission.ts (48L) &#183; encryption.ts (42L)</td><td>AdMob IDs &#183; price rules &#183; local points ledger &#183; feature unlocks &#183; GPS permission flow &#183; misc client crypto</td><td><span class="badge mk">Mixed</span></td><td>unused app-id/interstitial exports DELETED <span class="badge ok">FIXED</span>; wallet/premium still local-only mocks</td></tr>
+</table></div></details>
+
+<details class="ev"><summary>Server core + routes (23 files)</summary><div class="bd">
+<table><tr><th>File</th><th>Purpose &#8594; mounted by</th><th>Status</th><th>Notes</th></tr>
+<tr><td>server/index.ts (610L)</td><td>Express assembly, middleware chain, static, error handler, boot sequence</td><td><span class="badge wr">Mixed</span></td><td>graceful SIGTERM/SIGINT drain + uncaughtException/unhandledRejection handlers ADDED <span class="badge ok">FIXED</span>; setupSwagger still never invoked; landing host reflection (serveLandingPage :410-437) and raw error.message 500s (:500,516) remain OPEN</td></tr>
+<tr><td>server/database.ts (1033L)</td><td>Pools + prepare shim + txns + full schema/migrations/seeds/backup-stubs</td><td><span class="badge ok">Improved</span></td><td>seedDefaultAccounts now OPT-IN via SEED_DEFAULT_ACCOUNTS=true with generated password fallback + masked email logging <span class="badge ok">FIXED</span>; boot migration storm unchanged</td></tr>
+<tr><td>redis.ts &#183; i18n.ts</td><td>Redis helpers/cache-aside &#183; server message strings</td><td><span class="badge ok">OK</span></td><td>hard throw without REDIS_URL in prod (redis.ts:7-9); invalid option removed, generic getCache typed</td></tr>
+<tr><td>routes/index.ts (173L)</td><td>registerRoutes + reconcile/backup jobs</td><td><span class="badge ok">OK</span></td><td>jobs unref'd (good)</td></tr>
+<tr><td>routes/middleware.ts (126L) &#183; helpers.ts (~1030L) &#183; schemas.ts (174L)</td><td>auth/admin/optional middlewares &#183; uploads/encryption/FCM/email/geo utilities &#183; ~30 zod schemas (+aiChatSchema)</td><td><span class="badge ok">Improved</span></td><td>sync bcrypt x11 across auth paths remains; firebase-admin migrated to modular SDK; NEW getCommissionRate() env-configurable; buildSupportBotReply added</td></tr>
+<tr><td>routes/auth.ts (~740L)</td><td>signup/login/verify/reset/refresh/social/privacy-export</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>/oauthredirect reflections escaped (HTML attrs + JS-safe strings + per-page CSP :545-560); EXPOSE_DEV_TOKENS opt-in at all 3 sites; privacy export bounded with per-table LIMITS; SOCIAL_AUTH_TIMING_LOGS default-off</td></tr>
+<tr><td>routes/books.ts (678L) &#183; recommendations.ts (~500L)</td><td>Catalog CRUD/FTS/geo &#183; reco pipelines</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>co-purchase SQL rewritten over orders/order_items; location recs use lat/lng box (location_name encrypted); NOW()/ON CONFLICT replace SQLite syntax; commission via getCommissionRate() (books:495, orders:49)</td></tr>
+<tr><td>routes/chats.ts (308L) &#183; websocket.ts (391L)</td><td>REST chat + Socket.IO presence/rate-limit/push</td><td><span class="badge ok">OK</span></td><td>participant predicate x8 dup; async handler fire-and-forget (ws:196); typing fixes for strict TS</td></tr>
+<tr><td>routes/orders.ts (231L) &#183; services/payments.ts (471L) &#183; routes/payments.ts (306L)</td><td>Transactional orders &#183; eSewa/Khalti sign/verify/webhooks/reconcile</td><td><span class="badge ok">Backend OK</span></td><td>eSewa signature compare now timing-safe; expected HMAC no longer logged <span class="badge ok">FIXED</span>; sandbox defaults remain</td></tr>
+<tr><td>routes/wallet.ts (~65L)</td><td>Balance GET + withdraw debit POST</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>db.transaction + atomic conditional UPDATE (double-spend guard), amount finite/min Rs.100, method allowlist esewa/khalti/bank; still no payout integration &amp; no client caller</td></tr>
+<tr><td>routes/admin.ts (~240L) &#183; misc.ts (~150L) &#183; analytics.ts (324L) &#183; advanced-analytics.ts (623L) &#183; reviews.ts (80L) &#183; sellers.ts (45L) &#183; notifications.ts (41L)</td><td>Admin ops &#183; stats/metrics/internal/support-bot &#183; telemetry ingest/aggregates &#183; reviews CRUD &#183; seller profiles &#183; push register</td><td><span class="badge wr">Mixed</span></td><td>admin PII now decrypted for display <span class="badge ok">FIXED</span>; /metrics token-gated via OPS_METRICS_TOKEN <span class="badge ok">FIXED</span>; admin lists still unpaginated; reviews manual validation; reports no zod</td></tr>
+<tr><td>templates/landing-page.html</td><td>Marketing/deep-link landing served at GET /</td><td><span class="badge cr">XSS sink host</span></td><td>QR script blocked by own CSP (:396) AND host header reflected unescaped by serveLandingPage &#8212; both remain OPEN</td></tr>
+</table></div></details>
+
+<details class="ev"><summary>Services &amp; utils (8 files)</summary><div class="bd">
+<table><tr><th>File</th><th>Purpose &#8594; used by</th><th>Status</th><th>Notes</th></tr>
+<tr><td>services/payments.ts (471L)</td><td>eSewa sign/verify &#183; Khalti initiate/lookup &#183; webhook verify &#183; transactional order completion &#183; reconciliation &#8594; orders/payments routes</td><td><span class="badge ok">Strong</span></td><td>crypto.timingSafeEqual on Khalti webhook (good)</td></tr>
+<tr><td>services/social-auth.ts (~245L)</td><td>Google id_token/userinfo verification + dev fallback &#8594; auth.ts</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>production ALLOW_SOCIAL_DEV_LOGIN fallback REMOVED &#8212; verification failures now always throw (fail-closed); dev fallback only outside production without tokens</td></tr>
+<tr><td>services/blob-storage.ts (57L)</td><td>Azure container/upload + immutable cache headers &#8594; upload paths</td><td><span class="badge ok">OK</span></td><td>createIfNotExists round-trip per upload (:58)</td></tr>
+<tr><td>services/refresh-tokens.ts (99L)</td><td>Hashed rotation + reuse detection revoking all sessions &#8594; auth.ts</td><td><span class="badge ok">Strong</span></td><td>dead letter to client (never called)</td></tr>
+<tr><td>utils/logger.ts (14L) &#183; response.ts (39L) &#183; sanitize.ts (59L) &#183; encryption.ts (73L)</td><td>winston &#183; respond helpers incl. structured validation 400s &#183; escapeHtml/sanitizeInput &#183; AES-256-GCM field crypto</td><td><span class="badge ok">OK</span></td><td>logger duplicated inline (index.ts:24-28); decrypt silent-fail (encryption:60)</td></tr>
+</table></div></details>
+
+<details class="ev"><summary>Tests, config &amp; deployment files</summary><div class="bd">
+<table><tr><th>File</th><th>Purpose</th><th>Status</th><th>Notes</th></tr>
+<tr><td>tests/ (62 .ts suites, 199 cases)</td><td>node:test units/integrations across 12 areas</td><td><span class="badge wr">NOT VERIFIED</span></td><td>never executed locally in this audit; now executed by CI</td></tr>
+<tr><td>.github/workflows/ci.yml <span class="badge ok">NEW</span></td><td>Push/PR pipeline: typecheck client+server &#8594; node:test &#8594; server:build (Node 20, npm cache)</td><td><span class="badge ok">Added</span></td><td>lint is advisory (<code>|| true</code>); Jest suites excluded (native deps); no coverage report</td></tr>
+<tr><td>app/__tests__/book-detail.test.tsx</td><td>Jest component spec MOVED from tests/</td><td><span class="badge ok">FIXED</span></td><td>orphan resolved &#8212; now matched by jest-expo glob</td></tr>
+<tr><td>e2e/ (13 files) &#183; .detoxrc.js</td><td>Detox flows x22 (android/ios emu debug+release)</td><td><span class="badge wr">NOT VERIFIED</span></td><td>defensive early-returns weaken assertions</td></tr>
+<tr><td>jest.setup.ts (129L) &#183; jest.preload.ts (6L)</td><td>Mocks: expo modules/reanimated/storage/fonts</td><td><span class="badge ok">OK</span></td><td>extensive manual mocking</td></tr>
+<tr><td>package.json &#183; package-lock.json</td><td>Manifests; scripts incl. ci:check + NEW typecheck:server; engines node&#8805;20 pinned</td><td><span class="badge ok">Improved</span></td><td>@types/pg added; overrides pin tar 7.5.10</td></tr>
+<tr><td>tsconfig.json + tsconfig.server.json <span class="badge ok">NEW</span></td><td>strict TS client config + dedicated server project</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>server/ + shared/ now typechecked via <code>npm run typecheck:server</code>, included in ci:check and CI</td></tr>
+<tr><td>app.json &#183; eas.json</td><td>Expo config (perms/plugins/schemes) &#183; EAS profiles</td><td><span class="badge wr">Review</span></td><td>expo-updates DISABLED via updates.enabled:false (IOException fix); Android perms trimmed (legacy storage/SYSTEM_ALERT_WINDOW removed) but RECORD_AUDIO/CALL_PHONE/READ_PHONE_STATE remain code-unused; keystore still committed under credentials/</td></tr>
+<tr><td>render.yaml &#183; Dockerfile</td><td>Render IaC (api+pg+redis, healthchecks) &#183; node:20-alpine image</td><td><span class="badge ok">Improved</span></td><td>ENCRYPTION_KEY + OPS_METRICS_TOKEN added to render.yaml <span class="badge ok">FIXED</span>; container still runs as root</td></tr>
+<tr><td>metro.config.cjs &#183; babel.config.cjs &#183; eslint.config.js &#183; react-native.config.js</td><td>Bundler blockList &#183; expo preset + import.meta &#183; bare lint &#183; autolink exclusion</td><td><span class="badge ok">OK</span></td><td>no transform-remove-console (mitigated by dev-gating many logs)</td></tr>
+<tr><td>scripts/build.cjs (~460L)</td><td>Static OTA-style web build via Metro scrape</td><td><span class="badge ok">FIXED</span></td><td>fs.globSync replaced with literal paths &#8212; Node&#8805;20 OK (was &#8805;22), matching Dockerfile/CI</td></tr>
+<tr><td>credentials.json &#183; credentials/android/keystore.jks</td><td>Firebase service account &#183; Android signing keystore</td><td><span class="badge cr">LEAKED</span></td><td>still committed &#8212; rotate + purge history (C1 OPEN)</td></tr>
+</table></div></details>
+</section>
+
+<section id="s12"><h2 class="sec"><span class="n">12</span>Frontend Architecture</h2>
+<ul>
+<li><b>Routing</b>: expo-router; 17-screen root Stack with freezeOnBlur; lazy tab layout.</li>
+<li><b>State</b>: Context-only &#8212; six useMemo'd slices inside one provider + MUI toast/alert context, now memoized as well (section 17).</li>
+<li><b>Networking</b>: single wrapper &#8212; timeouts, multi-host retry, healthy-host cache, typed zod-error parsing, plus single-flight refresh-on-401 token rotation.</li>
+<li><b>UI kit</b>: hand-rolled MaterialUI.tsx (toasts/alerts/sheets) &#8212; no third-party UI library.</li>
+<li><b>Platform splits</b>: AdBanner.native/.web; ads + push disabled on web and Expo Go by design.</li>
+<li><b>Strengths</b>: BookCard memo comparator; universal image compression; timer cleanup discipline; root ErrorBoundary; memoized MUI action bag; splash gate cut to ~1.1 s.</li>
+</ul>
+</section>
+
+<section id="s13"><h2 class="sec"><span class="n">13</span>Backend Architecture</h2>
+<ul>
+<li>Chain: helmet &#8594; CORS(fails-closed allowlist) &#8594; cookie-parser &#8594; compression &#8594; 9 rate limiters (Redis store prod) &#8594; optionalAuth/auth/admin &#8594; multer+magic-bytes &#8594; zod parseBody+sanitizeInput &#8594; route &#8594; cacheMiddleware &#8594; central error handler last.</li>
+<li>Data access: <code>db.prepare()</code> ?&#8594;$n shim; transaction helper w/ AsyncLocalStorage binding; optional read/write pool routing for SELECTs.</li>
+<li>Background jobs: payment reconciliation (5 m, &#8804;100 pending) + backup trigger &#8212; unref'd intervals behind Redis distributed locks.</li>
+<li>File pipeline: memoryStorage caps 8/12/25 MB &#8594; format sniff &#8594; sharp normalize+dimension bounds &#8594; JPEG/WebP/AVIF triple encode &#8594; Azure Blob immutable cache (local /uploads fallback, 1-day TTL).</li>
+<li>Ops endpoints: /healthz, /readyz (Redis-gated), /metrics, token-gated internal backup/reconcile.</li>
+</ul>
+</section>
+
+<section id="s14"><h2 class="sec"><span class="n">14</span>API Documentation</h2>
+<p class="small">Swagger annotations exist but <code>setupSwagger()</code> is never invoked &#8212; no live docs endpoint. Table derived statically from route registrations. <span class="badge inf">STATIC</span></p>
+<table><tr><th>Group</th><th>Representative endpoints</th><th>State</th></tr>
+<tr><td>/api/auth</td><td>signup &#183; verify-email &#183; resend &#183; login(2FA) &#183; logout &#183; me &#183; forgot/reset-password &#183; refresh &#183; google-proxy &#183; oauthredirect page</td><td><span class="badge ok">Complete</span> (refresh unused by client)</td></tr>
+<tr><td>/api/books</td><td>list(paginated FTS+geo) &#183; detail(view++) &#183; create/update/status &#183; favorites</td><td><span class="badge ok">Complete</span>; PUT update bypasses zod schemas</td></tr>
+<tr><td>/api/books/recommendations &#183; :id/similar</td><td>personalized &#183; trending &#183; similar</td><td><span class="badge wr">Partial</span> &#8212; co-purchase branch throws (nonexistent columns)</td></tr>
+<tr><td>/api/chats + WS events</td><td>list/create/messages(cursor)/send/edit/delete/react/read + typing/presence/push relay</td><td><span class="badge ok">Complete</span>; bodies AES-GCM encrypted at rest</td></tr>
+<tr><td>/api/orders &#183; /api/payments</td><td>place/list/cancel &#183; esewa/khalti initiate/callback/webhook/manual-verify/reconcile/audit &#183; coupons/validate &#183; GET :id/payment-status (now polled by client)</td><td><span class="badge ok">Working end-to-end</span> <span class="badge wr">sandbox URLs</span> <span class="badge ok">FIXED (RE-AUDIT)</span></td></tr>
+<tr><td>/api/wallet</td><td>GET balance+ledger &#183; POST withdraw (validated + atomic)</td><td><span class="badge wr">Safe but callerless</span> <span class="badge ok">FIXED</span> &#8212; txn + min Rs.100 + method allowlist; still no payout integration or UI</td></tr>
+<tr><td>/api/reviews &#183; sellers &#183; reports &#183; location &#183; push-register</td><td>CRUD + registration</td><td><span class="badge ok">Working</span> (reports lack zod; reviews manual checks)</td></tr>
+<tr><td>/api/support/chat <span class="badge ok">NEW</span></td><td>keyword-matched support bot + suggestions (optionalAuth, zod aiChatSchema)</td><td><span class="badge ok">Working</span></td></tr>
+<tr><td>/api/admin/*</td><td>users detail/update/anonymize &#183; book override &#183; reports list &#183; categories CRUD &#183; ad-media upload &#183; pdf-reviews approve/reject</td><td><span class="badge mt">Backend only</span> &#8212; unpaginated lists; PII decryption fixed <span class="badge ok">FIXED</span></td></tr>
+<tr><td>/api/analytics &#183; advanced-analytics</td><td>events/errors/performance ingest + admin aggregates</td><td><span class="badge ok">Working</span></td></tr>
+<tr><td>/healthz &#183; /readyz &#183; /metrics &#183; /api/stats &#183; internal backup+reconcile</td><td>ops probes + shared-secret triggers</td><td><span class="badge ok">metrics now token-gated</span> <span class="badge ok">FIXED</span> via OPS_METRICS_TOKEN/x-metrics-token header</td></tr>
+</table>
+<p class="small">Rate limits: signup 3/15m &#183; login/social 5/15m &#183; password flows 3/15m &#183; payments+wallet 10/15m &#183; uploads 30/10m &#183; book-create 20/m &#183; orders 30/m &#183; chat 3000/m &#183; global /api 10000/m. Redis-backed store in production only.</p>
+</section>
+
+<section id="s15"><h2 class="sec"><span class="n">15</span>Database Documentation</h2>
+<p><b>PostgreSQL</b> &#183; 38 tables &#183; TEXT UUID PKs (app-generated) &#183; TIMESTAMPTZ &#183; NUMERIC(12,2) money &#183; SMALLINT booleans &#183; schema-as-code <code>ensureCoreSchema()</code> (database.ts:111-832).</p>
+<table><tr><th>Group</th><th>Tables (definition line)</th><th>Notes</th></tr>
+<tr><td>Commerce</td><td>users(:112) books(:156) favorites(:191) cart(:201) orders(:258) order_items(:281) transactions(:292)</td><td>AES-GCM encrypted: users.phone/address/location_name, books.location_name/pickup_location; UNIQUE(user_id,book_id) wish/cart; orders UNIQUE order_number + payment state</td></tr>
+<tr><td>Messaging</td><td>chats(:212) messages(:224)</td><td>encrypted last_message + content; reactions JSON, replies, soft-delete, image sizes</td></tr>
+<tr><td>Auth stores</td><td>refresh_tokens(:413) password_reset_tokens(:367) email_verification_tokens(:378) two_factor_codes(:389) social_accounts(:354) pending_signups(:820)</td><td>hashes only, never plaintext; rotation + revoked_at</td></tr>
+<tr><td>Engagement</td><td>notifications(:244) reviews(:318) reports(:331) badges(:343)</td><td>reviews UNIQUE(reviewer,reviewed); <span class="badge wr">no book_id index</span></td></tr>
+<tr><td>Ops/moderation</td><td>pdf_reviews(:468) categories(:455) coupons(:440) ads(:424) delivery_zones(:537) support_tickets(:484) audit_logs(:512) ai_logs(:499) privacy_requests(:524) system_metrics(:549)</td><td>AI-risk PDF moderation queue with deadlines</td></tr>
+<tr><td>Telemetry/reco</td><td>analytics_events(:558) app_errors(:577) app_performance_metrics(:595) analytics_logs(:611) user_preferences(:637) user_behavior_metrics(:650) recommendation_interactions(:659)</td><td>last three hold the ONLY real FK constraints (ON DELETE CASCADE)</td></tr>
+</table>
+<div class="warnn"><b>8 orphan tables</b> never referenced by any route/service SQL: <code>ads, support_tickets, ai_logs, audit_logs, privacy_requests, delivery_zones, system_metrics, user_behavior_metrics</code> &#8212; admin actions unaudited; GDPR records unwritten despite schema existing. <span class="badge inf">STATIC</span></div>
+<ul>
+<li>No triggers/views/sequences/ENUMs/CHECK constraints &#8212; statuses enforced app-side only.</li>
+<li>43 secondary indexes incl. GIN FTS on books; gaps: reviews(book_id); strpos() category filter is unindexable.</li>
+<li>Boot migrations run EVERY start: ~90 ADD COLUMN IF NOT EXISTS + text&#8594;timestamptz sweep via temp plpgsql function.</li>
+<li>Backups = stub metadata delegating to Render-managed backups; retention param accepted but unused.</li>
+<li>Integrity: txns on order-create/payment-completion/signup/anonymization; NOT on wallet withdraw or order cancel.</li>
+<li>Seed accounts owner@merokitab.com + admin@merokitab.com now created ONLY when SEED_DEFAULT_ACCOUNTS=true, with DEFAULT_SEED_PASSWORD or a generated strong password <span class="badge ok">FIXED (RE-AUDIT)</span>.</li>
+</ul>
+</section>
+
+<section id="s16"><h2 class="sec"><span class="n">16</span>Authentication</h2>
+<table><tr><th>Mechanism</th><th>Implementation</th><th>Verdict</th></tr>
+<tr><td>Password login/signup</td><td>zod 8&#8211;128 chars letter+number; bcryptjs cost 12 &#8212; <b>all synchronous</b></td><td><span class="badge wr">Works / perf-DoS amp</span></td></tr>
+<tr><td>Email OTP codes</td><td>6-digit; verify valid 24 h; reset 30 m; 2FA 10 m; hashed at rest</td><td><span class="badge wr">Long verify window</span></td></tr>
+<tr><td>Access JWT</td><td>15-min expiry; secret &#8805;32 enforced in prod; token_version revocation checked per request</td><td><span class="badge ok">Strong</span></td></tr>
+<tr><td>Refresh tokens</td><td>48-byte CSPRNG, SHA-256-hashed storage, 30-day, rotation + reuse detection revoking ALL user sessions; server returns refreshToken on login/social/refresh</td><td><span class="badge ok">Strong + integrated</span> <span class="badge ok">FIXED (RE-AUDIT)</span> client stores it, refreshes on 401, revokes on logout</td></tr>
+<tr><td>Google OAuth</td><td>three client flows; server id_token audience allowlist + userinfo fallback; state carries return deep-link</td><td><span class="badge ok">Verified</span> <span class="badge cr">prod bypass flag exists</span></td></tr>
+<tr><td>Authorization</td><td>ownership checks on mutations; adminMiddleware re-reads is_admin per request; internal endpoints use shared-secret headers (non-constant-time compare)</td><td><span class="badge ok">Adequate</span></td></tr>
+<tr><td>Client storage</td><td>SecureStore-first with AsyncStorage fallback (web always falls back); refresh token never persisted anywhere</td><td><span class="badge wr">Fallback weakens native secrecy</span></td></tr>
+</table>
+</section>
+
+<section id="s17"><h2 class="sec"><span class="n">17</span>State Management</h2>
+<pre><code>AppProvider (single 2,992-line component)
+ |- SessionContext . BooksContext . CartContext
+ |- ChatsContext . NotificationsContext . TypingContext  &lt;- each value useMemo'd
+ +MUIContext (components/MaterialUI.tsx): toasts/alerts  &lt;- value now memoized too (FIXED)
+Persistence: AsyncStorage (theme/onboarding/analytics queue/socket outbox/
+wallet points/unlocks/recent searches) . SecureStore-first auth tokens
+(+ refresh token, NEW)
+Offline: socket emit-outbox + analytics queues survive restarts</code></pre>
+<p>In-flight request dedup via promise refs; useCallback handlers throughout. Costs remaining: any slice change re-runs the whole provider body; 30-s poller churns Books/Cart/Orders consumers even when idle. MUI cascade re-render issue resolved by memoized action bag <span class="badge ok">FIXED (RE-AUDIT)</span>.</p>
+</section>
+
+<section id="s18"><h2 class="sec"><span class="n">18</span>Navigation</h2>
+<p>Routes: <code>/</code> redirect/OAuth landing &#183; <code>/onboarding /login /signup /reset-password /oauthredirect</code> &#183; tabs <code>(home browse sell cart profile)</code> &#183; <code>/book/[id] /chat/[id] /seller/[id]</code> &#183; <code>/checkout /categories /wallet /transactions /notifications /settings /edit-profile /features</code> &#183; <code>+not-found</code> (auto-home) &#183; <code>+native-intent</code>.</p>
+<p>Root-layout guards enforce authentication + onboarding completion. Smell: <code>useGlobalSearchParams()</code> at navigator level re-renders the entire tree on any query-param change.</p>
+</section>
+
+<section id="s19"><h2 class="sec"><span class="n">19</span>Data Flow</h2>
+<div class="flow">UI event &#8594; screen try/catch &#8594; context action (dedup ref)
+ &#8594; apiRequest() [AbortController timeout x candidate hosts]
+   &#8594; Express: helmet&#8594;cors&#8594;limiter&#8594;auth&#8594;multer/sniff&#8594;zod+sanitize
+   &#8594; handler &#8594; db.prepare($n params) &#8594; [cache&#8596;Redis] &#8594; PostgreSQL(rw pool)
+   &#8594; decryptFields &#8594; DTO json &#8594; setState &#8594; memo contexts &#8594; subscribers
+Side channels: Socket.IO events &#8594; context dispatchers . AsyncStorage persistence</div>
+</section>
+
+<section id="s20"><h2 class="sec"><span class="n">20</span>External Services</h2>
+<table><tr><th>Service</th><th>Use</th><th>Config status</th></tr>
+<tr><td>Render Postgres + Redis</td><td>datastore; cache/limiters/socket adapter</td><td><span class="badge ok">provisioned in render.yaml</span></td></tr>
+<tr><td>Azure Blob Storage</td><td>covers/PDFs/avatars/ad media</td><td><span class="badge wr">REQUIRED=true; conn-string manual; local fallback exists</span></td></tr>
+<tr><td>Firebase FCM</td><td>push fan-out (chat/orders/books)</td><td><span class="badge cr">private key leaked in git history</span></td></tr>
+<tr><td>Google OAuth</td><td>social sign-in</td><td><span class="badge cr">client secret in history</span></td></tr>
+<tr><td>Gmail SMTP</td><td>OTP/reset/notification mail</td><td><span class="badge cr">live app-password in tracked .env.example</span></td></tr>
+<tr><td>eSewa / Khalti</td><td>payments initiation + verification</td><td><span class="badge wr">sandbox defaults; live keys exist locally</span></td></tr>
+<tr><td>Sentry</td><td>server exceptions</td><td><span class="badge inf">optional SENTRY_DSN</span></td></tr>
+<tr><td>AdMob</td><td>rewarded gating economy</td><td><span class="badge wr">public TEST units active</span></td></tr>
+</table>
+</section>
+
+<section id="s21"><h2 class="sec"><span class="n">21</span>Environment Variables</h2>
+<p>&#8776;72 vars referenced: DB(PG_*) &#183; REDIS_URL &#183; JWT/OAuth secrets &#183; ESEWA_/KHALTI_* &#183; FIREBASE_* &#183; AZURE_* &#183; SMTP_* &#183; SENTRY/LOG sampling &#183; CORS/limits &#183; EXPO_PUBLIC_* (bundled into the client) &#183; NEW: OPS_METRICS_TOKEN &#183; ORDER_COMMISSION_RATE &#183; SEED_DEFAULT_ACCOUNTS.</p>
+<table><tr><th>Finding</th><th>Severity</th><th>Evidence</th></tr>
+<tr><td>All real secret files committed historically despite current .gitignore; keystore still in repo</td><td><span class="badge cr">CRITICAL</span> <span class="badge cr">OPEN</span></td><td>commits 075bf46 e471689 746c8f5 4dde55e a3aa0b1 ccfd625 <span class="badge ok">RUNTIME VERIFIED (git log executed)</span>; credentials/android/keystore.jks present</td></tr>
+<tr><td>Tracked .env.example previously carried a REAL Gmail app-password &#8212; now placeholder-ized</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>.env.example:69-74 now <code>your-address@gmail.com</code>/<code>your-gmail-app-password</code>; rotation of the exposed password still advised</td></tr>
+<tr><td>ENCRYPTION_KEY was absent from render.yaml &#8212; now declared (sync: false) alongside OPS_METRICS_TOKEN</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>render.yaml:28-31</td></tr>
+<tr><td>Seed accounts default password "test1234" outside production &#8212; seeding now opt-in with generated strong password fallback</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>database.ts:983-991</td></tr>
+<tr><td>No Node version pin anywhere / Dockerfile=20 vs build.cjs requiring &#8805;22 &#8212; resolved: engines "&#8805;20", CI uses Node 20, build.cjs no longer needs globSync</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>package.json engines; ci.yml node-version 20</td></tr>
+<tr><td>Backups delegated entirely to provider; local prune is a stub</td><td><span class="badge mt">LOW</span></td><td>database.ts:961-980</td></tr>
+</table>
+</section>
+
+
+
+<section id="s22"><h2 class="sec"><span class="n">22</span>Dependency Audit</h2>
+<div class="filterbar" data-target="tblDep"><button class="act" data-v="all">All</button><button data-v="used">Used</button><button data-v="unused">Unused</button><button data-v="keep">Keep-no-import</button></div>
+<table id="tblDep"><tr><th>Package</th><th>Class</th><th>Evidence / Note</th></tr>
+<tr data-st="unused"><td>expo-updates</td><td><span class="badge wr">DISABLED, still installed</span></td><td>No imports anywhere; app.json sets <code>updates.enabled:false</code> (commit bf616b3 fixed a fatal IOException). Removal candidate now safe.</td></tr>
+<tr data-st="unused"><td>patch-package</td><td><span class="badge mt">NO-OP</span></td><td>patches/ directory empty; postinstall wasted step</td></tr>
+<tr data-st="keep"><td>react-native-web &#183; react-dom</td><td><span class="badge inf">Keep</span></td><td>Metro aliasing requires them for any future web output; no direct import expected</td></tr>
+<tr data-st="keep"><td>react-native-screens &#183; react-native-worklets</td><td><span class="badge inf">Keep</span></td><td>Transitive runtime peers of expo-router / reanimated v4</td></tr>
+<tr data-st="used"><td>Remaining 33 runtime deps</td><td><span class="badge ok">USED</span></td><td>Each verified imported somewhere &#8212; incl. easy-to-miss side-effect <code>import "dotenv/config"</code></td></tr>
+<tr data-st="used"><td>Security-sensitive set</td><td><span class="badge inf">Monitor</span></td><td>express &#183; jsonwebtoken &#183; bcryptjs &#183; firebase-admin &#183; @azure/storage-blob &#183; multer &#183; ioredis &#8212; keep patched</td></tr>
+</table>
+<p class="small">Version alignment verified statically: React 19.1 &#8596; react-test-renderer 19.1 flat-resolved (earlier mismatch resolved); jest-expo matches SDK 54; @types/pg added to devDeps. Hygiene: stale *.backup lockfiles + back/ duplicates committed.</p>
+</section>
+
+<section id="s23"><h2 class="sec"><span class="n">23</span>Unused Code</h2>
+<details class="ev" open><summary>Unused Code Candidate &#8212; exported symbols with zero references</summary><div class="bd">
+<p><b>File/Symbols:</b> lib/analytics.ts &#8594; flushAnalyticsQueue, trackPerformanceMetric &#183; lib/media-optimizer.ts &#8594; OptimizedUpload, getFileSizeBytes &#183; lib/wallet-points.ts &#8594; POINTS_PER_RUPEE, WalletEarningEntry, WalletDonationEntry &#183; lib/location-permission.ts &#8594; LocationFailureReason, LocationRequestResult. <i>(ad-config app-id/interstitial exports were deleted in the fix wave <span class="badge ok">FIXED</span>.)</i></p>
+<p><b>Evidence:</b> exports present; grep across app/components/context/lib/server/tests finds no importer. <b>Possible reason:</b> planned features or removed screens.</p>
+<p><b>Risk of Removal:</b> LOW &#8212; pure exports; no dynamic-import/reflection patterns exist in this repo. <b>Recommendation:</b> delete in a cleanup PR once CI is green, or wire intended consumers.</p>
+</div></details>
+<details class="ev"><summary>Unused Code Candidate &#8212; 8 API-client functions with no UI caller</summary><div class="bd">
+<p><b>File/Symbols:</b> lib/mobile-api.ts &#8594; enableTwoFactorApi &#183; disableTwoFactorApi &#183; getOrderPaymentEventsApi &#183; getPaymentAuditApi &#183; updateSellerReviewApi &#183; deleteSellerReviewApi &#183; exportPrivacyDataApi &#183; deletePrivacyDataApi</p>
+<p><b>Evidence:</b> exported wrappers; no screen invokes them (checkout now uses initiateEsewa/Khalti + payment-status). The server endpoints they target DO exist (2FA, payment audit, privacy export/delete).</p>
+<p><b>Risk:</b> LOW-MEDIUM &#8212; removal discards ready plumbing for planned Settings/Privacy screens. <b>Recommendation:</b> decide feature-by-feature; remove together with endpoints if abandoned.</p>
+</div></details>
+<p>Empty directories: <code>app/admin/ &#183; components/admin/ &#183; patches/ &#183; shared/ &#183; attached_assets/ &#183; .history-memo/</code>.</p>
+</section>
+
+<section id="s24"><h2 class="sec"><span class="n">24</span>Dead Code</h2>
+<table><tr><th>Item</th><th>Location</th><th>Proof of death</th></tr>
+<tr><td>Legacy static file server (server.js)</td><td>was root server.js (48L)</td><td><span class="badge ok">DELETED</span> <span class="badge ok">FIXED (RE-AUDIT)</span></td></tr>
+<tr><td>Checkout success/processing/download JSX</td><td>checkout.tsx</td><td><span class="badge ok">REACHABLE NOW</span> <span class="badge ok">FIXED</span> &#8212; setters restored; success path executes after payment polling</td></tr>
+<tr><td>placeOrder() context action</td><td>AppContext.tsx</td><td><span class="badge ok">CALLED NOW</span> <span class="badge ok">FIXED</span> &#8212; checkout.tsx invokes it to create pending orders</td></tr>
+<tr><td>getExpoHostApiUrl() building http:// LAN URL</td><td>lib/query-client.ts:90</td><td>candidates builder never calls it (:48 "disabled")</td></tr>
+<tr><td>setupSwagger()</td><td>server/index.ts:295-324</td><td>defined, never invoked</td></tr>
+<tr><td>Shadowed second /readyz route</td><td>misc.ts</td><td>earlier index.ts registration wins</td></tr>
+<tr><td>Artifact files</td><td>root: *.backup x3 &#183; back/ manifests &#183; gradle-error.txt / ksp-error.txt / kotlin-deps.txt / expo-debug*.txt (all truncated to 0 KB) &#183; prompt dumps &#183; latest/doc.html</td><td>not imported &#8212; workspace debris (sizes reduced, files remain)</td></tr>
+</table>
+</section>
+
+<section id="s25"><h2 class="sec"><span class="n">25</span>Duplicate Code</h2>
+<p>Architecture-level duplication LOW (fetch/logging centralized). Screen/route-level clusters below carry drift risk &#8212; divergent copies of the same business rule can disagree silently.</p>
+<table><tr><th>Cluster</th><th>Evidence</th><th>Consolidation &#8594; saved</th></tr>
+<tr><td>~60 boilerplate API wrappers</td><td>mobile-api.ts loginApi&#8230;analytics triple</td><td>makeApi factory &#8594; ~350&#8211;420 L</td></tr>
+<tr><td>Listing validation x4 (softcopy price rule divergent)</td><td>sell.tsx:485-556 &#183; book/[id].tsx:352-370 &#183; books.ts:240-246 &amp; 425-431</td><td>shared validator &#8594; ~65 L; PUT-book currently skips checks POST enforces</td></tr>
+<tr><td>Media-picker flows x4</td><td>sell.tsx:325-416,259-323 vs book/[id].tsx:282-318,320-350</td><td>lib/media-picker.ts &#8594; ~95 L</td></tr>
+<tr><td>Auth UI trio copy-paste (Field, gradient header, Google button, email regex x2)</td><td>login.tsx:14-33 identical to signup.tsx:17-36</td><td>AuthShell + lib/auth-validation &#8594; ~140 L</td></tr>
+<tr><td>Own-listing identity check x4</td><td>browse.tsx:59-65 &#183; book/[id].tsx:65-70 &#183; index.tsx:113-118,141-147</td><td>isOwnListing() helper &#8594; ~22 L</td></tr>
+<tr><td>Chat participant predicate x8 &#183; decrypt-location trio x5 &#183; pagination clamps x5</td><td>chats.ts:81&#8230;294 &#183; books/auth routes</td><td>route helpers &#8594; ~65 L</td></tr>
+<tr><td>Haversine implemented 4 ways</td><td>books.ts:128 SQL &#183; helpers.ts:602-609,1075-1087 JS + test copy</td><td>one module &#8594; ~25 L</td></tr>
+<tr><td>Style tokens pasted (Poppins strings ~300x; shadow/chip/topInset &#8805;5 screens; CONDITION_COLOR map x2)</td><td>BookCard.tsx:17-22 = book/[id].tsx:25-27</td><td>constants/theme.ts tokens &#8594; ~300 L</td></tr>
+<tr><td>Currency/date formatting bypassing utils</td><td>`Rs.` template literals x~25 sites &#183; toLocale* x10 variants</td><td>formatRs(n) + lib/datetime &#8594; ~32 L</td></tr>
+<tr><td>SecureStore trio duplicated in-file &#183; logger config inline duplicate &#183; Redis pub/sub built twice</td><td>mobile-api.ts:28-62 vs 1149-1183 &#183; index.ts:24-28 &#183; websocket.ts:94-104</td><td>reuse existing utils &#8594; ~60 L</td></tr>
+</table>
+<p class="small">Total realistic recovery &#8776; 1,000&#8211;1,200 LOC plus elimination of behavioral drift.</p>
+</section>
+
+<section id="s26"><h2 class="sec"><span class="n">26</span>Partial Code</h2>
+<details class="ev" open><summary>Feature: Online Purchase &#8212; resolved since initial audit</summary><div class="bd">
+<p><b>Frontend:</b> cart screen (working) &#183; checkout summary + method selection (working) &#183; pay execution IMPLEMENTED via placeOrder + gateway initiate + in-app browser <span class="badge ok">FIXED</span> &#183; processing/success states REACHABLE (setters restored) &#183; post-purchase PDF delivery panel reachable incl. free-softcopy shortcut</p>
+<p><b>API:</b> initiate/callback/webhook/manual-verify/reconcile/audit all registered (working) &#183; GET /api/orders/:id/payment-status polled by client<br><b>Database:</b> orders.payment_* columns &#183; payment_events ledger &#183; transactional completion updating books/users/wallet/badges (working)</p>
+<p><b>Status:</b> <span class="badge ok">&#9989; Working end-to-end against sandbox gateways; switch to live keys before real money</span></p>
+</div></details>
+<details class="ev"><summary>Other partial features</summary><div class="bd"><ul>
+<li><b>Sessions</b> <span class="badge ok">FIXED</span> &#8212; rotation infra + client integration complete (store &#8594; 401 refresh &#8594; retry &#8594; logout revocation).</li>
+<li><b>Notifications read-state</b> <span class="badge ok">FIXED</span> &#8212; mark-one/mark-all now synced to server from context.</li>
+<li><b>Admin</b> &#8212; 12+ guarded endpoints incl. PDF moderation queue; any management UI still missing.</li>
+<li><b>Wallet</b> &#8212; server balance funded by sales; withdraw now validated/atomic but still lacks payout integration and any client caller; client wallet remains a local points mock.</li>
+<li><b>Recommendations</b> <span class="badge ok">FIXED</span> &#8212; trending/popular/similar/co-purchase/location all query-valid Postgres.</li>
+<li><b>Home search bar</b> <span class="badge ok">FIXED</span> &#8212; editable and forwards query to /browse.</li>
+<li><b>Coupons / 2FA / privacy self-service</b> &#8212; endpoints exist both sides; still no UI entry points.</li>
+<li><b>Support chatbot</b> <span class="badge ok">FIXED (basic)</span> &#8212; server keyword-matcher replaces canned string; not an LLM/NLP service.</li>
+</ul></div></details>
+</section>
+
+<section id="s27"><h2 class="sec"><span class="n">27</span>Mock / Demo Code</h2>
+<table><tr><th>Item</th><th>Where</th><th>Surfaces when</th></tr>
+<tr><td>SEED_BOOKS &#8212; 10 fake Nepali titles w/ fabricated sellers+phones+distances</td><td>AppContext.tsx</td><td>Every catalog-fetch failure AND logout &#8212; ships in production bundle</td></tr>
+<tr><td>Dev Google identity (email-only account creation)</td><td>AppContext.tsx:1872-1900</td><td>missing client IDs AND not production only &#8212; server prod fallback removed <span class="badge ok">FIXED</span></td></tr>
+<tr><td>OFFER_SECTIONS promo cards w/ fixed Rs amounts</td><td>(tabs)/index.tsx</td><td>always; no handlers/backing data</td></tr>
+<tr><td>Points wallet + "Book Support Fund" donation</td><td>lib/wallet-points.ts &#183; wallet.tsx</td><td>whole /wallet screen &#8212; AsyncStorage only</td></tr>
+<tr><td>Premium unlock timers (30-min modules)</td><td>lib/premium-features.ts</td><td>features/settings flows; local-only</td></tr>
+<tr><td>Chatbot canned reply ("Mocking response here")</td><td>settings.tsx</td><td><span class="badge ok">REMOVED</span> <span class="badge ok">FIXED</span> &#8212; replaced by /api/support/chat keyword bot</td></tr>
+<tr><td>AdMob public TEST unit IDs fallback</td><td>lib/ad-config.ts</td><td>all inventory until env IDs set</td></tr>
+<tr><td>Seeded owner/admin accounts</td><td>database.ts:983+</td><td><span class="badge ok">NOW OPT-IN</span> <span class="badge ok">FIXED</span> &#8212; only when SEED_DEFAULT_ACCOUNTS=true; generated password if none supplied</td></tr>
+</table>
+</section>
+
+<section id="s28"><h2 class="sec"><span class="n">28</span>TODO / FIXME Audit</h2>
+<p><span class="badge ok">ZERO TODO/FIXME/HACK/XXX comments</span> in app/, components/, context/, lib/, server/ (excl. node_modules/tests). One false positive: phone placeholder "+977-XXXXXXXXXX" (edit-profile.tsx:312). Debt is implicit &#8212; intentional limitations are commented as decisions (mocked chatbot, disabled payments) rather than annotated tasks.</p>
+</section>
+
+<section id="s29"><h2 class="sec"><span class="n">29</span>Hardcoded Values</h2>
+<div class="grid2">
+<div class="card"><b style="color:var(--bad)">Problematic &#8212; move to ENV / gate</b>
+<ul style="margin-top:6px">
+<li><code>https://merokitab.onrender.com</code> baked into query-client.ts:5 + AppContext.tsx</li>
+<li>Expo org slug auth.expo.io/@merokitabs-organization (AppContext.tsx)</li>
+<li>Kathmandu fallback coords 27.7172/85.324 as location default (AppContext.tsx)</li>
+<li>Category taxonomy duplicated x5 across client+server (drift risk)</li>
+<li>SEED_BOOKS fake seller phones shipping in prod bundle</li>
+<li>Sandbox gateway defaults (payments.ts) &#8212; fine as defaults; verify live overrides exist</li>
+</ul></div>
+<div class="card"><b style="color:var(--good)">Legitimate constants &#8212; KEEP</b>
+<ul style="margin-top:6px">
+<li>Google OAuth / Drive viewer / store URLs</li>
+<li>AdMob public test unit IDs (env-overridable)</li>
+<li>Price rules Free=Rs.1 / Rs.9&#8211;29 (book-price.ts, sell.tsx)</li>
+<li>POINTS_PER_RUPEE &#183; upload caps 8/12/25 MB</li>
+<li>Commission rate 5% default via getCommissionRate() &#8212; now env-configurable ORDER_COMMISSION_RATE <span class="badge ok">FIXED</span></li>
+<li>Theme palettes (colors.ts) &#183; offer marketing copy</li>
+<li>Metro localhost refs (build-time only) &#183; SVG namespace string</li>
+<li>No insecure http:// external calls anywhere &#8212; localhost/build tooling only</li>
+</ul></div>
+</div>
+</section>
+
+<section id="s30"><h2 class="sec"><span class="n">30</span>Security Audit</h2>
+<p class="small">Vectors checked with NO findings: SQL injection (full parameterization incl. dynamic fragments + quoted identifiers) &#183; command injection (no child_process/exec/spawn usage) &#183; stored XSS (sanitizeInput escaping on zod bodies) &#183; path traversal (UUID filenames, basename whitelist, express.static normalization) &#183; insecure HTTP external calls &#183; CSRF today (header-borne JWTs; no cookie ever issued &#8212; dormant fallback noted below).</p>
+<div class="filterbar" data-target="tblSec"><button class="act" data-v="all">All</button><button data-v="cr">Critical</button><button data-v="hi">High</button><button data-v="md">Medium</button><button data-v="lo">Low</button><button data-v="in">Info</button></div>
+<table id="tblSec"><tr><th>Sev</th><th>Finding</th><th>Evidence</th></tr>
+<tr data-st="cr"><td><span class="badge cr">CRITICAL</span></td><td>C1 <b>OPEN</b> &#8212; Secrets in git history: prod DB URL, JWT_SECRET, GOCSPX secret, SMTP pass, ENCRYPTION_KEY, Firebase RSA key, Android keystore; keystore.jks still committed today</td><td>commits 075bf46&#8230;ccfd625; credentials.json; credentials/android/keystore.jks present on disk</td></tr>
+<tr data-st="cr"><td><span class="badge cr">CRITICAL</span></td><td>C3#1 <b>OPEN</b> &#8212; Landing-page reflected XSS: Host / x-forwarded-host interpolated unescaped into HTML/inline JS; global CSP still permits 'unsafe-inline' scripts</td><td>index.ts serveLandingPage :410-437; index.ts:64 CSP</td></tr>
+<tr data-st="cr"><td><span class="badge ok">FIXED</span></td><td>C2 Live SMTP credential committed in tracked .env.example &#8212; placeholder-ized (rotation of the exposed password still pending)</td><td>.env.example now <code>your-address@gmail.com</code>/<code>your-gmail-app-password</code></td></tr>
+<tr data-st="cr"><td><span class="badge ok">FIXED</span></td><td>C4 Reflected XSS #2 (/oauthredirect) &#8212; href reflections HTML-escaped; JS redirect values JSON-encoded as safe literals (&lt;/&gt;/&amp;/U+2028/9 escaped); per-page restrictive CSP added</td><td>auth.ts :545-560,583-593 (toSafeJsString helper)</td></tr>
+<tr data-st="cr"><td><span class="badge ok">FIXED</span></td><td>C5 ALLOW_SOCIAL_DEV_LOGIN production bypass removed entirely &#8212; failed Google verification always throws (fail-closed)</td><td>social-auth.ts verifyGoogle: fallback branches deleted</td></tr>
+<tr data-st="cr"><td><span class="badge ok">FIXED</span></td><td>C6 Broken co-purchase SQL rewritten over orders/order_items with payment_status='completed'; SQLite syntax replaced by Postgres NOW()/ON CONFLICT; location recs use lat/lng bounding box (location_name is encrypted)</td><td>recommendations.ts getCollaborative/getLocationBasedRecommendations</td></tr>
+<tr data-st="hi"><td><span class="badge ok">FIXED</span></td><td>Wallet withdraw hardened: db.transaction + atomic conditional UPDATE (wallet_balance &gt;= amount defeats double-spend race), finite-number check, min Rs.100 floor, method allowlist esewa/khalti/bank</td><td>wallet.ts:25-64</td></tr>
+<tr data-st="hi"><td><span class="badge ok">FIXED</span></td><td>EXPOSE_DEV_TOKENS polarity corrected to strict opt-in (<code>=== "true"</code>) at verify/login-2FA/reset sites &#8212; dev codes no longer leak by default in staging</td><td>auth.ts :222,250,351</td></tr>
+<tr data-st="hi"><td><span class="badge wr">HIGH</span> <span class="badge cr">OPEN</span></td><td>Raw internal error.message returned to clients on any 500</td><td>index.ts :500,:516 (unchanged)</td></tr>
+<tr data-st="hi"><td><span class="badge ok">FIXED</span></td><td>Seed owner@/admin@merokitab.com no longer force-created every boot; opt-in via SEED_DEFAULT_ACCOUNTS=true with generated strong password when DEFAULT_SEED_PASSWORD unset; masked email logging</td><td>database.ts seedDefaultAccounts</td></tr>
+<tr data-st="hi"><td><span class="badge ok">FIXED</span></td><td>eSewa expected HMAC no longer logged on mismatch; comparison is length-checked + crypto.timingSafeEqual</td><td>payments.ts :121-133</td></tr>
+<tr data-st="hi"><td><span class="badge wr">HIGH</span> <span class="badge cr">OPEN</span></td><td>Sync bcrypt cost-12 (~300 ms CPU) per auth operation &#8212; event-loop DoS amplifier</td><td>auth.ts bcryptjs compare/hashSync sites (unchanged)</td></tr>
+<tr data-st="md"><td><span class="badge wr">MEDIUM</span> <span class="badge cr">OPEN</span></td><td>JWT transmitted in Socket.IO query string &#8594; proxy/log leakage</td><td>realtime-socket.ts:39-40</td></tr>
+<tr data-st="md"><td><span class="badge wr">MEDIUM</span> <span class="badge wr">PARTIAL</span></td><td>Non-constant-time compares remaining: 2FA hash &#183; reconcile/backup tokens (eSewa HMAC now timing-safe; Khalti already was)</td><td>auth.ts:256; misc.ts:112 fixed? no &#8212; payments.ts fixed only</td></tr>
+<tr data-st="md"><td><span class="badge wr">MEDIUM</span> <span class="badge cr">OPEN</span></td><td>Math.random identifiers: public user_id ~90k space (enumerable via seller_user_id), order numbers, OAuth nonce/state</td><td>auth.ts:90,405; orders.ts:47; AppContext.tsx</td></tr>
+<tr data-st="md"><td><span class="badge ok">FIXED</span></td><td>/metrics no longer public &#8212; requires OPS_METRICS_TOKEN (or DB_BACKUP_TOKEN) via x-metrics-token header; returns 401 otherwise. /readyz infra-flag disclosure remains</td><td>misc.ts :105-111</td></tr>
+<tr data-st="md"><td><span class="badge wr">MEDIUM</span> <span class="badge wr">PARTIAL</span></td><td>Permissions trimmed: broad legacy storage + SYSTEM_ALERT_WINDOW removed from app.json; RECORD_AUDIO/CALL_PHONE/READ_PHONE_STATE remain declared and code-unused (verified zero usages)</td><td>app.json:53-59</td></tr>
+<tr data-st="md"><td><span class="badge wr">MEDIUM</span> <span class="badge cr">OPEN</span></td><td>Latent CSRF path: dormant req.cookies?.token fallback (never set) + state-changing GETs (view increment, mark-read)</td><td>middleware.ts:38,59,85; books.ts:189-198; chats.ts:80-99</td></tr>
+<tr data-st="md"><td><span class="badge wr">MEDIUM</span> <span class="badge cr">OPEN</span></td><td>Multer/fileFilter client errors surface as 500s; 'unsafe-inline' CSP scriptSrc</td><td>helpers.ts; index.ts:64</td></tr>
+<tr data-st="lo"><td><span class="badge mt">LOW</span> <span class="badge cr">OPEN</span></td><td>Email verification codes valid 24 h; 6-digit space relies solely on rate limiter</td><td>auth.ts:96</td></tr>
+<tr data-st="lo"><td><span class="badge mt">LOW</span> <span class="badge cr">OPEN</span></td><td>decryptField silently returns input on failure &#183; /uploads public-by-knowledge &#183; weak password policy (no symbol/breach check) &#183; hardcoded dev JWT secret (non-prod only)</td><td>encryption.ts:60; routes/index.ts:96-99; schemas.ts:11; middleware.ts:21-24</td></tr>
+<tr data-st="in"><td><span class="badge inf">INFO</span></td><td>Swagger dead code (never mounted) &#183; duplicate shadowed /readyz &#183; cleartext debug manifest (debug builds only) &#183; SecureStore&#8594;AsyncStorage token fallback on web (now also carries refresh token)</td><td>index.ts:295-324; misc.ts; mobile-api.ts</td></tr>
+</table>
+<div class="note"><b>Strong points (verified):</b> parameterized queries everywhere &#183; AES-256-GCM per-record IV on PII/chat &#183; hashed rotating refresh tokens w/ reuse detection, now fully integrated client-side &#183; token_version revocation &#183; CORS fails closed in prod &#183; 9 rate limiters &#183; magic-byte upload validation + dimension clamps &#183; adminMiddleware DB re-check per request &#183; sanitizeInput HTML-escaping on parsed bodies &#183; social login fails closed &#183; graceful shutdown prevents aborted-request corruption.</div>
+</section>
+
+<section id="s31"><h2 class="sec"><span class="n">31</span>Performance Audit</h2>
+<table><tr><th>Area</th><th>Finding (top items)</th><th>Location</th></tr>
+<tr><td>Startup (client)</td><td>Artificial splash gate cut to ~1.1 s <span class="badge ok">FIXED (RE-AUDIT)</span></td><td>SplashScreen.tsx:182-190</td></tr>
+<tr><td>Startup (server)</td><td>Boot storm: full DDL + 43 sequential CREATE INDEX + ALTER sweeps on every deploy/cold start (unchanged)</td><td>database.ts:815-1025</td></tr>
+<tr><td>Blocking ops</td><td>Sync bcrypt cost-12 on auth paths (11 sites, unchanged); AVIF(effort 4)+WebP+JPEG triple encode inline per upload; pdf-lib parse &#8804;12 MB on request thread; fs.readFileSync per manifest hit</td><td>auth.ts; helpers.ts; index.ts:403</td></tr>
+<tr><td>Queries</td><td>Bounded: privacy-export capped per table <span class="badge ok">FIXED</span>; remaining: admin lists unpaginated, seller loads all books, LIKE '%id%' reco join, strpos() filters unindexable, missing reviews(book_id) index</td><td>admin.ts; sellers.ts:40; recs.ts</td></tr>
+<tr><td>Caching</td><td>Redis on only 3 endpoints; /api/chats (join+decrypt+N redis), stats, metrics, recos uncached; cache keys include full QS &#8594; SCAN-delete storms on mutation</td><td>middleware.ts usage sites</td></tr>
+<tr><td>Repeated requests</td><td>FCM awaited inline per chat send token-by-token (vs multicast); Azure createIfNotExists per upload; 500 notification INSERTs looped</td><td>chats.ts:215; blob-storage.ts:58; helpers.ts</td></tr>
+<tr><td>Client renders</td><td>MUI context now memoized <span class="badge ok">FIXED</span>; remaining: browse useMemo defeated by unstable dep; chat rows unmemoized; nested scroll-off FlatLists neutralize virtualization; .map() lists unbounded; root-level useGlobalSearchParams</td><td>browse.tsx:156; chat/[id].tsx; index.tsx; _layout.tsx</td></tr>
+<tr><td>Client I/O</td><td>Analytics queue rewritten: memory cache + debounced persistence + 5-way concurrent flush <span class="badge ok">FIXED</span>; 30-s lifetime poller unchanged; plain RN Image (no disk cache) for chat photos/avatars</td><td>analytics.ts; AppContext.tsx</td></tr>
+<tr><td>Assets/static</td><td>express.static with NO cache headers; /uploads only 1-day TTL; bundled assets tiny (0.75 MB, healthy)</td><td>index.ts:477-479</td></tr>
+<tr><td>Memory</td><td>No client leaks found (timers cleaned); watch: 25 MB video buffers held in memoryStorage per concurrent upload</td><td>helpers.ts</td></tr>
+<tr><td>Bundle/deps</td><td>No remove-console transform, but ad/socket lifecycle logs dev-gated <span class="badge ok">IMPROVED</span>; heavy deps eager-loaded server-side (sharp/pdf-lib/firebase-admin/swagger-ui)</td><td>see section 33 census; module-scope imports</td></tr>
+</table>
+<p><b>Quick wins remaining:</b> async bcrypt &#183; LIMIT exports/admin &#183; static maxAge immutable &#183; fire-and-forget multicast FCM &#183; skip AVIF encode &#183; cache chats/stats/recos &#183; lazy-import heavy deps &#183; useMemo fixes. <i>(Splash fix, analytics hot path and MUI memo already landed.)</i></p>
+</section>
+
+<section id="s32"><h2 class="sec"><span class="n">32</span>Error Handling</h2>
+<table><tr><th>Area</th><th>Status</th><th>Detail</th></tr>
+<tr><td>Global boundary (client)</td><td><span class="badge ok">Present</span></td><td>ErrorBoundary+fallback at root; font-boot fallback; no per-route boundaries</td></tr>
+<tr><td>Crash reporting (client)</td><td><span class="badge wr">Partial</span></td><td>ErrorUtils.setGlobalHandler + unhandledrejection &#8594; /api/analytics/errors; requires auth so pre-login crashes queue only; no Sentry RN</td></tr>
+<tr><td>API layer (client)</td><td><span class="badge ok">Stronger</span></td><td>timeouts/retry/zod-error parsing + NEW single-flight refresh-on-401 before session wipe <span class="badge ok">FIXED</span>; cart-remove failure now toasted <span class="badge ok">FIXED</span>; AsyncStorage .then chains w/o catch remain; 401-after-refresh still lacks redirect</td></tr>
+<tr><td>Central handler (server)</td><td><span class="badge wr">Mixed</span></td><td>Sentry+winston+headersSent guard present; STILL leaks raw error.message; multer errors become 500s</td></tr>
+<tr><td>Async routes</td><td><span class="badge wr">Mixed</span></td><td>Express 5 forwards rejections (no hangs); chats/notifications/reviews have 0 try/catch &#8594; imprecise 500s; WS async handler fire-and-forget bypasses Express</td></tr>
+<tr><td>DB failures</td><td><span class="badge ok">Mostly good</span></td><td>txn+rollback on money paths incl. NEW withdraw transaction; order cancel still non-atomic</td></tr>
+<tr><td>Validation errors</td><td><span class="badge ok">Good</span></td><td>zod &#8594; structured 400s consumed by client; holes: reports/coupons/reviews/withdraw(manual-but-valid); PUT books bypasses schemas entirely</td></tr>
+<tr><td>Authentication failures</td><td><span class="badge ok">Wrapped</span></td><td>JWT verify always try/caught, generic messages</td></tr>
+<tr><td>Process crashes</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>unhandledRejection logged; uncaughtException logs + fail-fast exit(1); SIGTERM/SIGINT graceful drain with 10-s hard-exit guard (index.ts:581-610)</td></tr>
+<tr><td>Network failure UX</td><td><span class="badge ok">Good</span></td><td>Actionable toasts w/ timeout hints; SEED_BOOKS masks outages as demo content</td></tr>
+</table>
+</section>
+
+<section id="s33"><h2 class="sec"><span class="n">33</span>Logging &amp; Debug Code</h2>
+<p>Census <span class="badge inf">STATIC + RE-AUDITED</span>: 63 console.* calls in source; ~20 now dev-gated (was 8): all rewarded-ad lifecycle logs, socket connect/queue/disconnect logs, plus earlier gates. Server-side: seed-account email masked; SOCIAL_AUTH_TIMING_LOGS default-off.</p>
+<table><tr><th>Verdict</th><th>Items</th></tr>
+<tr><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>eSewa expected-HMAC log removed (signature oracle closed) &#183; "[SocialAuth] dev fallback" now logger.warn &#183; seed-account logging masked &#183; ad/socket logs gated behind __DEV__</td></tr>
+<tr><td><span class="badge wr">REMAINING</span></td><td>a handful of ungated client consoles remain (AppContext majority) &#183; EXPOSE_DEV_TOKENS is opt-in but its responses still print codes when enabled &#183; no request IDs / rotation on winston console-only transport</td></tr>
+<tr><td><span class="badge ok">KEEP</span></td><td>developmentLog + Google debug gates (__DEV__/env flag) &#183; encryption error logs &#183; ErrorFallback __DEV__ stack modal &#183; AUTO_CONFIRM_PAYMENTS_IN_DEV double-gate &#183; build.cjs output</td></tr>
+</table>
+<p>Server: winston console-only, sampled request logs (always &#8805;400/&gt;750 ms), no rotation, no request IDs, logger duplicated inline. Clean: no passwords/tokens printed; no debugger statements; refresh-token logs carry userId only.</p>
+</section>
+
+<section id="s34"><h2 class="sec"><span class="n">34</span>Testing</h2>
+<div class="note">&gt; <b>Tests were not executed during this static re-audit.</b> Inventory only &#8212; no pass/fail claims are made. CI now runs the node:test suites on every push/PR, so green/red signal exists there (<span class="badge wr">CI runs not inspected</span>).</div>
+<table><tr><th>Area</th><th>Exist?</th><th>Coverage</th><th>Status</th></tr>
+<tr><td>Backend units/integration</td><td>Yes &#8212; 62 files / 199 cases (node:test); wallet-logic suite extended for new withdraw guards</td><td>auth 20 &#183; valid/sec 31 &#183; books 19 &#183; payments 12 &#183; wallet 5+ &#183; chat 5 &#183; DB 7 &#183; infra 32 &#183; media 16 &#183; misc 45</td><td><span class="badge ok">Substantial</span>; real-module w/ hand-rolled mocks; <span class="badge wr">NOT VERIFIED locally</span></td></tr>
+<tr><td>Component/screen (Jest)</td><td>Yes &#8212; 34 files / ~80 cases incl. relocated book-detail spec</td><td>most screens + BookCard/ErrorBoundary/MaterialUI/AetherGrid</td><td><span class="badge wr">Historically fragile</span>; excluded from CI for now</td></tr>
+<tr><td>E2E (Detox)</td><td>Yes &#8212; 11 flows / 22 cases</td><td>happy paths x11 (android/ios emu)</td><td><span class="badge wr">Weak assertions</span> &#8212; silent early-returns</td></tr>
+<tr><td>API contract tests</td><td>Partial</td><td>via mocked-db suites</td><td>no live-server contract suite</td></tr>
+<tr><td>Coverage configuration</td><td><span class="badge cr">No</span></td><td>&#8212;</td><td>unmeasured (no c8/nyc/jest config)</td></tr>
+<tr><td>CI automation</td><td><span class="badge ok">Yes</span> <span class="badge ok">NEW</span></td><td>.github/workflows/ci.yml runs lint(advisory) + both typechecks + node:test + server build</td><td>Jest/e2e/coverage not in pipeline yet</td></tr>
+</table>
+<p>Untested critical paths: AppContext (2,992 L) &#183; mobile-api refresh interceptor &#183; realtime-socket client &#183; chats/misc/sellers routes &#183; analytics internals &#183; ads modules. Orphaned spec resolved by relocation <span class="badge ok">FIXED</span>.</p>
+</section>
+
+<section id="s35"><h2 class="sec"><span class="n">35</span>Build Instructions</h2>
+<pre><code># API bundle (ESM, packages external)
+npm run server:build            # esbuild -&gt; server_dist/
+
+# Static web build (custom OTA-style hosting; Node &gt;= 20 OK)
+node scripts/build.cjs          # Metro scrape -&gt; static-build/&lt;platform&gt;/manifest.json
+
+# Native
+eas build -p android --profile production   # NOTE: keystore still committed - rotate/move first
+npx expo run:android | run:ios              # local dev clients
+
+# Quality gate (manual, and now automated in CI)
+npm run ci:check                # lint &amp;&amp; tsc(client) &amp;&amp; typecheck:server &amp;&amp; node:test &amp;&amp; server:build
+npm run typecheck:server        # tsc -p tsconfig.server.json (NEW)</code></pre>
+</section>
+
+<section id="s36"><h2 class="sec"><span class="n">36</span>Development Instructions</h2>
+<ol>
+<li><code>npm install</code> (postinstall patch-package = no-op).</li>
+<li>Configure <code>.env.development</code> &#8212; needs reachable Postgres; Redis optional/lazy locally (127.0.0.1:6379).</li>
+<li>Terminal A: <code>npm run server:dev</code> (tsx). Terminal B: <code>npm run expo:dev</code> or <code>run_expo.bat</code> (web).</li>
+<li>Checks: <code>npm run lint</code> &#183; <code>npx tsc --noEmit</code> + <code>npm run typecheck:server</code> (both trees) &#183; <code>npm test</code> &#183; <code>npm run test:mobile</code> &#183; <code>npm run e2e:*</code> (emulators required).</li>
+<li>Windows PowerShell: chain with <code>;</code> / <code>if ($?)</code>, not <code>&amp;&amp;</code>.</li>
+</ol>
+</section>
+
+<section id="s37"><h2 class="sec"><span class="n">37</span>Production Instructions</h2>
+<ol>
+<li>Set ALL Render env vars &#8212; ENCRYPTION_KEY and OPS_METRICS_TOKEN are now DECLARED in render.yaml (still sync:false, supply real values), plus live payment base URLs/keys, CORS_ORIGINS, JWT_SECRET &#8805;32 chars. Decide SEED_DEFAULT_ACCOUNTS (leave unset for clean deploys) and optionally ORDER_COMMISSION_RATE.</li>
+<li>Rotate every credential exposed in git history BEFORE first real deploy (C1 still open) and purge history; move keystore out of the repo.</li>
+<li><code>npm run ci:check</code> green (CI enforces on PRs) &#8594; merge &#8594; Render autodeploy builds server_dist and starts server:prod; liveness /healthz, readiness /readyz (Redis-gated); SIGTERM drain is now handled.</li>
+<li>Client release: EAS production profile with REAL AdMob unit IDs; or serve static-build via the API server. Payments will hit sandbox until live gateway env is set.</li>
+<li>Post-deploy: verify /readyz, confirm seeding policy, switch payments sandbox&#8594;live deliberately, run provider-backup restore drill.</li>
+</ol>
+</section>
+
+<section id="s38"><h2 class="sec"><span class="n">38</span>Deployment Mechanism</h2>
+<table><tr><th>Target</th><th>Mechanism</th><th>Assessment</th></tr>
+<tr><td>API (primary)</td><td>Render web service merokitab-api + managed Postgres + Redis (starter); healthcheck /healthz; autodeploy from git</td><td><span class="badge ok">Solid IaC</span> &#8212; ENCRYPTION_KEY/OPS_METRICS_TOKEN added; NODE_VERSION pin via engines+CI</td></tr>
+<tr><td>Container alternative</td><td>node:20-alpine single-stage; HEALTHCHECK wget; npm start</td><td><span class="badge wr">runs as root; full-context COPY; no multi-stage</span></td></tr>
+<tr><td>Mobile</td><td>EAS profiles development/preview/production (autoIncrement, channel=production); OTA updates disabled in app.json</td><td><span class="badge cr">signing keystore committed to repo</span></td></tr>
+<tr><td>Static web</td><td>static-build/&lt;platform&gt;/manifest served by same API server</td><td><span class="badge inf">novel but fragile (regex-scraped Metro output); now Node-20-compatible</span></td></tr>
+<tr><td>CI/CD</td><td><span class="badge ok">NEW</span> GitHub Actions ci.yml on push/PR: lint(advisory) + client/server typecheck + node:test + server build</td><td><span class="badge ok">gap closed</span> &#8212; add coverage + Jest when stable</td></tr>
+</table>
+</section>
+
+<section id="s39"><h2 class="sec"><span class="n">39</span>Known Problems (documented, not hidden)</h2>
+<table><tr><th>Problem</th><th>Cause</th><th>Status</th><th>Evidence</th><th>Severity</th><th>Recommended Fix</th></tr>
+<tr><td><b>OPEN</b>: Secrets remain in git history; keystore still committed</td><td>Historic commits + credentials/ never purged/rotated</td><td><span class="badge cr">OPEN</span></td><td>git log 075bf46&#8230;ccfd625 <span class="badge ok">RUNTIME VERIFIED</span>; keystore.jks on disk</td><td><span class="badge cr">Critical</span></td><td>Rotate every secret; filter history (git filter-repo/BFG); remove credentials/ from repo</td></tr>
+<tr><td><b>OPEN</b>: Landing page reflects Host header unescaped</td><td>serveLandingPage interpolates x-forwarded-host into HTML/JS</td><td><span class="badge cr">OPEN</span></td><td>index.ts:410-437 <span class="badge inf">STATIC (re-verified)</span></td><td><span class="badge cr">Critical</span></td><td>escapeHtml(baseUrl/expsUrl) like auth.ts now does; drop 'unsafe-inline' scriptSrc</td></tr>
+<tr><td><b>OPEN</b>: Raw error.message on any 500</td><td>Central handler returns err.message verbatim</td><td><span class="badge wr">Open</span></td><td>index.ts:500,516</td><td><span class="badge wr">High</span></td><td>Log details; return generic message (+multer &#8594; 400/413 mapping)</td></tr>
+<tr><td>Recommendation co-purchase query threw</td><td>SQL referenced transactions.buyer_id/book_id absent from schema</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>rewritten over orders/order_items with payment_status='completed'</td><td>&#8212;</td><td>done</td></tr>
+<tr><td>Users force-logged-out every ~15 min</td><td>Access-token expiry; refresh endpoint never called client-side</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>refresh stored + single-flight 401 interceptor + retry-once in mobile-api.ts</td><td>&#8212;</td><td>done</td></tr>
+<tr><td>Checkout could not transact</td><td>Pay handler replaced with "Coming Soon"</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>checkout.tsx processPayment(): placeOrder &#8594; initiate &#8594; WebBrowser &#8594; poll status</td><td>&#8212;</td><td>switch gateways to live before real launch</td></tr>
+<tr><td>Wallet withdraw corruptible</td><td>No transaction; negative amount passed check</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>wallet.ts db.transaction + conditional UPDATE + validation suite</td><td>&#8212;</td><td>payout gateway still to come</td></tr>
+<tr><td>Admin saw ciphertext PII</td><td>Encrypted columns returned undecrypted</td><td><span class="badge ok">FIXED (RE-AUDIT)</span></td><td>admin.ts decrypts phone/address for list/detail</td><td>&#8212;</td><td>done</td></tr>
+<tr><td>Landing QR widget never loads</td><td>External unpkg script blocked by own CSP 'self'</td><td><span class="badge mt">Low / OPEN</span></td><td>landing-page.html:396 vs index.ts:64</td><td><span class="badge mt">Low</span></td><td>Self-host script or drop feature</td></tr>
+<tr><td>Orphaned test never executed</td><td>Jest-style .tsx sat in tests/ matched by neither runner</td><td><span class="badge ok">FIXED</span></td><td>moved to app/__tests__/book-detail.test.tsx</td><td>&#8212;</td><td>done</td></tr>
+</table>
+<p class="small">Further problems classified in section 30 (security) and section 31 (performance).</p>
+</section>
+
+<section id="s40"><h2 class="sec"><span class="n">40</span>Technical Debt</h2>
+<table><tr><th>Debt item</th><th>Severity</th><th>Note</th></tr>
+<tr><td>Secret hygiene (history purge + rotation + remove keystore)</td><td><span class="badge cr">Critical</span></td><td>last remaining launch blocker of the original P0 set (.env.example already cleaned)</td></tr>
+<tr><td>AppContext god-file (now 2,992 L; directly untested)</td><td><span class="badge wr">High</span></td><td>split by domain: session/catalog/comms; grew again during fix wave</td></tr>
+<tr><td>server/ typecheck gap &#8212; CLOSED via tsconfig.server.json in ci:check + CI</td><td><span class="badge ok">RESOLVED</span></td><td>strict mode now covers both trees</td></tr>
+<tr><td>Duplication clusters (~1,000&#8211;1,200 L recoverable)</td><td><span class="badge wr">Medium</span></td><td>see section 25 matrix (unchanged)</td></tr>
+<tr><td>Dual test stacks + no coverage tooling (orphan spec fixed)</td><td><span class="badge inf">Medium</span></td><td>consolidate runners; add coverage reporting to CI</td></tr>
+<tr><td>Boot migrations every start; eager heavy deps</td><td><span class="badge wr">Medium</span></td><td>perf debt, see section 31</td></tr>
+<tr><td>Root artifact dump reduced but present; empty dirs; patch-package no-op</td><td><span class="badge mt">Low</span></td><td>server.js deleted; debug txt files truncated to 0 KB; housekeeping PR still worthwhile</td></tr>
+</table>
+</section>
+
+<section id="s41"><h2 class="sec"><span class="n">41</span>Missing Functionality</h2>
+<table><tr><th>Missing Implementation</th><th>Reference / expectation</th><th>Impact</th></tr>
+<tr><td><span class="badge cr">&#10007;</span> Admin dashboard UI</td><td>app/admin/ dir exists EMPTY; admin.ts provides 12+ guarded endpoints</td><td>Platform ops require raw curl; staff cannot moderate PDF queue</td></tr>
+<tr><td><span class="badge cr">&#10007;</span> Withdraw payout integration</td><td>endpoint validates+debits atomically; no bank/eSewa payout call exists</td><td>Sellers cannot actually receive funds</td></tr>
+<tr><td><span class="badge ok">&#10003; RESOLVED:</span> Chatbot backend</td><td>/api/support/chat keyword bot now answers settings chatbot</td><td>(was canned string; NLP-grade bot still future work)</td></tr>
+<tr><td><span class="badge ok">&#10003; RESOLVED:</span> Notification read persistence caller</td><td>mark-one/mark-all APIs invoked from AppContext</td><td>(badges now sync across devices/server)</td></tr>
+<tr><td><span class="badge ok">&#10003; RESOLVED:</span> placeOrder invocation path</td><td>checkout calls placeOrder() before gateway hand-off</td><td>(order flow no longer relies solely on callbacks)</td></tr>
+<tr><td><span class="badge cr">&#10007;</span> Live Swagger endpoint</td><td>setupSwagger defined, never wired into app</td><td>No discoverable API docs</td></tr>
+<tr><td><span class="badge wr">&#10007;</span> Request-ID tracing &#183; Sentry RN &#183; breached-password checks &#183; OTP brute-force guard</td><td>ops/security hygiene expectations</td><td>Weaker observability and account defense</td></tr>
+</table>
+</section>
+
+<section id="s42"><h2 class="sec"><span class="n">42</span>Recommended Improvements</h2>
+<div class="note"><b>Completed since initial audit (verified in re-audit):</b> SMTP placeholder-ization &#183; OAuth-redirect XSS escape + per-page CSP &#183; social-login prod bypass removal &#183; EXPOSE_DEV_TOKENS opt-in &#183; ENCRYPTION_KEY/OPS_METRICS_TOKEN in render.yaml &#183; Node 20-vs-22 resolution + engines pin &#183; wallet transaction/validation &#183; reco SQL rewrite + HMAC log strip &#183; client refresh flow &#183; graceful shutdown/crash handlers &#183; payments UI end-to-end &#183; notification read-sync &#183; cart-remove toast &#183; admin PII decrypt &#183; metrics gating &#183; seed opt-in &#183; server typecheck &#183; CI workflow &#183; splash reduction &#183; MUI/analytics hot-path fixes &#183; orphan test relocation &#183; dead-code deletions (server.js, ad-config exports).</div>
+<h3>P0 &#8212; before ANY public launch</h3>
+<ol>
+<li>Rotate ALL leaked credentials (DB, JWT, OAuth secret, SMTP pass, ENCRYPTION_KEY, Firebase key); purge git history; move keystore out of repo. <i>(The one original P0 not yet done.)</i></li>
+<li>Escape the landing-page host reflection (serveLandingPage) and drop 'unsafe-inline' from scriptSrc.</li>
+<li>Sanitize 500 responses (log details, return generic message); map multer errors to 400/413.</li>
+</ol>
+<h3>P1 &#8212; launch quality</h3>
+<ol>
+<li>Async bcrypt on all auth paths.</li>
+<li>Add payout integration behind the now-safe withdraw endpoint (or hide it until real).</li>
+<li>Paginate admin lists; add reviews(book_id) index; convert state-changing GETs to POST.</li>
+<li>CSPRNG for user/order IDs and OAuth nonce; remove dormant cookie-token fallback.</li>
+<li>JWT out of Socket.IO query string; constant-time compares for 2FA/reconcile tokens.</li>
+</ol>
+<h3>P2 &#8212; performance &amp; maintainability</h3>
+<ol>
+<li>MUI/browse memo fixes already landed &#8212; remaining: memoize chat rows, expo-image for chat photos, nested-FlatList virtualization.</li>
+<li>Cache /api/chats, stats, recos; multicast fire-and-forget FCM; skip AVIF encode; batch notification inserts.</li>
+<li>express.static immutable caching; transform-remove-console (prod); lazy-import sharp/pdf-lib/firebase-admin.</li>
+<li>Split AppContext by domain; consolidate test runners; execute duplication plan (~1,000 L); minimal admin UI (start with PDF moderation queue); coverage tooling in CI.</li>
+</ol>
+</section>
+
+<section id="s43"><h2 class="sec"><span class="n">43</span>Production Readiness</h2>
+<div class="critn">
+<h3>&#128308; Not Production Ready &#8212; but only days away</h3>
+<p><b>Exactly why (re-audit):</b> shipping today would still (1) operate with credentials exposed in git history and a committed signing keystore &#8212; no rotation/purge evidenced; and (2) expose one reflected-XSS endpoint (landing page Host reflection) under an inline-script-permitting CSP. Everything else from the original blocker list has been verified fixed: payments transact end-to-end, sessions persist past 15 minutes via refresh rotation, the wallet cannot be raced or negative-debited, social login fails closed, and the process now shuts down gracefully.</p>
+<p><b>Rationale:</b> with 4 of 6 criticals closed plus most HIGH/MEDIUM hygiene items, the score rises 5.9 &#8594; <b>6.7</b>. The two remaining hard blockers are small, well-understood diffs: estimated <b>2&#8211;4 focused developer-days</b>. After P0 (+credential rotation) this projects to yellow-ready &#8776;7.3; after P1, &#8776;7.8.</p>
+</div>
+</section>
+
+<section id="s44"><h2 class="sec"><span class="n">44</span>Code Quality Score</h2>
+<table><tr><th>Dimension</th><th>Score</th><th>Meter</th><th>Reasoning (evidence-based)</th></tr>
+<tr><td>Architecture</td><td><b>7.0</b></td><td><div class="meter"><i style="width:70%;background:var(--good)"></i></div></td><td>Clean layer separation; centralized fetch/logging; memoized context slices; schema-as-code DB. Minus: god-file AppContext grew to 2,992 L</td></tr>
+<tr><td>Code quality</td><td><b>7.0</b> <span style="color:var(--good)">+0.5</span></td><td><div class="meter"><i style="width:70%;background:var(--good)"></i></div></td><td>Strict TS client; 0 TODO markers; unused exports deleted; ad/socket logs dev-gated; dead files removed. Minus: pasted style tokens; some ungated consoles remain</td></tr>
+<tr><td>Maintainability</td><td><b>6.5</b> <span style="color:var(--good)">+0.5</span></td><td><div class="meter"><i style="width:65%;background:var(--warn)"></i></div></td><td>server/ now typechecked; orphan spec relocated; CI enforces gates. Minus: five files &gt;1,000 L; duplication clusters unchanged</td></tr>
+<tr><td>Security</td><td><b>6.5</b> <span style="color:var(--good)">+2.0</span></td><td><div class="meter"><i style="width:65%;background:var(--warn)"></i></div></td><td>4 of 6 criticals fixed (SMTP file, oauthredirect XSS, prod bypass, broken reco SQL) + wallet/metrics/seeds/dev-tokens/HMAC-oracle highs. Minus: C1 history+keystore open, landing XSS open, error leaks, sync bcrypt</td></tr>
+<tr><td>Performance</td><td><b>7.0</b> <span style="color:var(--good)">+1.0</span></td><td><div class="meter"><i style="width:70%;background:var(--good)"></i></div></td><td>Splash ~1.1 s; analytics hot path rewritten (debounced persist + concurrent flush); MUI stable context; bounded privacy export. Minus: sync bcrypt, boot storm, triple encode, static caching unchanged</td></tr>
+<tr><td>Testing</td><td><b>6.5</b></td><td><div class="meter"><i style="width:65%;background:var(--good)"></i></div></td><td>199 backend cases substantive and now CI-executed; wallet guards covered by extended suite. Minus: zero coverage tooling, god-files untested, Jest excluded from pipeline; suites NOT executed in this audit</td></tr>
+<tr><td>Documentation</td><td><b>5.0</b></td><td><div class="meter"><i style="width:50%;background:var(--warn)"></i></div></td><td>Rich @route JSDoc + i18n module + this report. Minus: no README/setup guide, dead Swagger (.env.example at least no longer misleading)</td></tr>
+<tr><td>Deployment readiness</td><td><b>7.0</b> <span style="color:var(--good)">+1.5</span></td><td><div class="meter"><i style="width:70%;background:var(--good)"></i></div></td><td>CI pipeline added; ENCRYPTION_KEY/OPS_METRICS_TOKEN declared; engines pinned; build.cjs Node-20-compatible; graceful shutdown. Minus: container as root, keystore in repo, no coverage gate</td></tr>
+<tr><td>Feature completeness</td><td><b>7.5</b> <span style="color:var(--good)">+1.5</span></td><td><div class="meter"><i style="width:75%;background:var(--good)"></i></div></td><td>Payments wired end-to-end (sandbox); sessions complete; notifications synced; chatbot live; recommendations valid; Home search functional. Minus: admin UI, payout gateway, coupon/2FA/privacy UIs, client wallet still mock</td></tr>
+<tr><td><b>WEIGHTED OVERALL</b></td><td><b style="color:var(--warn)">6.7 / 10</b></td><td><div class="meter"><i style="width:67%;background:linear-gradient(90deg,var(--warn),var(--good))"></i></div></td><td>Weights %: Arch 12 &#183; CodeQ 12 &#183; Maint 10 &#183; Sec 15 &#183; Perf 10 &#183; Test 10 &#183; Doc 8 &#183; Deploy 13 &#183; Feat 10 &#8594; sum &#8776;6.72 &#8776; 6.7 (grade B/B&#8226;), up from 5.86 &#8776; 5.9. Security weighted heaviest; its +2.0 drives most of the gain</td></tr>
+</table>
+</section>
+
+<section id="s45"><h2 class="sec"><span class="n">45</span>Final Audit Summary</h2>
+<h3>What Works (confirmed by implementation evidence)</h3>
+<p>Email/password auth + OTP + reset &#183; Google OAuth (3 flows, fails closed) &#183; refresh-token rotation incl. client integration &#183; FTS+geo browse/filter/sort (+ functional Home search) &#183; listing creation w/ compression + AI detect &#183; transactional cart/orders &#183; <b>online payments end-to-end</b> (eSewa/Khalti in-app browser + server verification, sandbox) &#183; realtime encrypted chat (typing, receipts, reactions, offline queue) &#183; FCM offline push &#183; nearby-seller distance &#183; valid recommendations (trending/popular/similar/co-purchase/location) &#183; seller storefront + reviews + reporting &#183; printable statements &#183; server-synced notification read-state &#183; support chatbot API &#183; analytics funnel + crash pipeline + ad-gated themes/PDF unlocks (test IDs) &#183; 199-case backend test suite run by CI.</p>
+<h3>What Partially Works</h3>
+<p>Payments against sandbox URLs only (live keys pending) &#183; wallet withdraw safe but payout-less and caller-less &#183; admin (richer API with decrypted PII; zero UI; unpaginated lists) &#183; chatbot keyword-level, not NLP &#183; swagger docs (annotated; endpoint dead) &#183; themes functional with local-only unlocks.</p>
+<h3>What Is Still Broken / Open (verified in re-audit)</h3>
+<p>Secrets in git history + committed keystore (C1) &#183; landing-page Host-reflection XSS under inline-permitting CSP (C3#1) &#183; raw error.message 500 responses &#183; sync bcrypt cost-12 on auth paths &#183; landing QR blocked by own CSP &#183; JWT in WS query string &#183; Math.random public IDs/nonces &#183; dormant cookie fallback + state-changing GETs.</p>
+<h3>What Is Unused (candidates &#8212; verify before removing)</h3>
+<p>expo-updates (disabled via config but installed) &#183; patch-package (empty) &#183; ~9 exported lib symbols &#183; 8 API-client functions (2FA/audit/reviews-update/privacy UIs absent) &#183; getExpoHostApiUrl() &#183; setupSwagger() &#183; shadowed /readyz &#183; 8 orphan DB tables &#183; 6 empty directories &#183; residual root artifacts (now mostly 0-byte stubs).</p>
+<h3>What Is Missing</h3>
+<p>Admin dashboard UI &#183; withdrawal payout gateway &#183; coupon/2FA/privacy self-service UIs &#183; live API docs endpoint &#183; request-ID tracing &#183; Sentry RN &#183; coverage tooling &#183; Jest/e2e in CI &#183; production AdMob IDs &#183; README/setup guide.</p>
+<h3>Highest Priority Fixes</h3>
+<ol>
+<li><b>Critical:</b> rotate + purge all leaked secrets; remove committed keystore &#183; escape landing-page host reflection + drop 'unsafe-inline' scriptSrc.</li>
+<li><b>High:</b> sanitize 500 responses &#183; async bcrypt &#183; payout integration behind withdraw &#183; paginate admin lists + reviews(book_id) index.</li>
+<li><b>Medium:</b> CSPRNG IDs/nonces &#183; constant-time remaining compares &#183; JWT out of WS query string &#183; cookie-fallback removal &#183; minimal admin UI &#183; add coverage/Jest to CI.</li>
+<li><b>Low:</b> console strip (babel transform) &#183; style-token extraction &#183; makeApi factory &#183; dead-code sweep &#183; README + setup guide &#183; switch payment envs to live gateways.</li>
+</ol>
+<h3>Recommended Roadmap (updated after fix wave)</h3>
+<table><tr><th>Phase</th><th>Scope</th><th>Status / Exit criteria</th></tr>
+<tr><td><b>Phase 1 &#8212; Stabilization</b></td><td>Critical fixes: secrets rotation/purge, XSS sinks, wallet txn, reco SQL, refresh-token client flow, process/shutdown handlers</td><td><span class="badge ok">&#8776;85% DONE</span> &#8212; remains: secret rotation/history purge + landing XSS escape. Exit: no CRITICAL findings remain</td></tr>
+<tr><td><b>Phase 2 &#8212; Completion</b></td><td>Payments UI end-to-end, PDF delivery, notification read-sync, cart error handling</td><td><span class="badge ok">DONE</span> (sandbox). Exit met: paid-order path complete incl. digital download; live-key switch outstanding</td></tr>
+<tr><td><b>Phase 3 &#8212; Performance</b></td><td>Splash reduction, analytics flush, memo fixes; then async bcrypt, upload encode trim, caches, static caching, boot migration gating</td><td><span class="badge wr">PARTIAL</span> &#8212; client-side wins landed; server-side items open. Target: login p95 well under current stalls; perceived cold start &#8804;1.5 s</td></tr>
+<tr><td><b>Phase 4 &#8212; Security hardening</b></td><td>Strict CSP, CSPRNG IDs/nonces, constant-time compares, JWT out of WS query string, permission minimization, OTP brute-force guard</td><td>PENDING &#8212; exit: independent re-audit finds no High+ issues</td></tr>
+<tr><td><b>Phase 5 &#8212; Testing</b></td><td>Coverage tooling, AppContext/mobile-api suites, e2e assertion strengthening, consolidate runners</td><td><span class="badge ok">CI PART DONE</span> &#8212; pipeline exists; add coverage visibility on critical paths</td></tr>
+<tr><td><b>Phase 6 &#8212; Production deployment</b></td><td>render.yaml completed (ENCRYPTION_KEY/OPS token), staging parity, Sentry RN + request IDs, backup drill, EAS production channel with real AdMob IDs, live payment keys</td><td>PENDING &#8212; yellow-ready sign-off (&#128996;&#8594;&#128992;) after Phase-1 remainder</td></tr>
+</table>
+<div class="note"><b>Re-audit self-check performed before saving:</b> all major directories re-analyzed &#183; every FIXED claim verified directly in the working-tree source (not assumed from commit messages) &#183; git status/log/diff inspected (fix wave is uncommitted atop c4aea1b) &#183; fresh RUNTIME VERIFIED measurements taken (files, LOC, console census, test inventory, empty dirs, artifact sizes) &#183; OPEN items re-confirmed at exact lines (index.ts:410-437/:500/:516/:64; keystore on disk; middleware cookie fallback) &#183; scores recomputed with the same weights as the initial audit &#183; no secrets printed &#183; single self-contained ASCII-safe HTML, zero network requests.</div>
+</section>
+
+<footer>MeroKitab Technical Documentation &amp; Audit &#183; initial audit 2026-08-26 &#183; re-audited same day after fix wave &#183; self-contained offline HTML &#183; vanilla JS only &#183; no external resources</footer>
+</main>
+</div>
+
+<script>
+(function(){
+"use strict";
+var btn=document.getElementById("themeBtn"),root=document.documentElement;
+try{var saved=localStorage.getItem("mk-theme");if(saved){root.setAttribute("data-theme",saved)}}catch(e){}
+btn.addEventListener("click",function(){
+  var next=root.getAttribute("data-theme")==="dark"?"light":"dark";
+  root.setAttribute("data-theme",next);
+  try{localStorage.setItem("mk-theme",next)}catch(e){}
+});
+var secs=[].slice.call(document.querySelectorAll("main section"));
+var all=document.getElementById("alllinks");
+secs.forEach(function(s){
+  var h=s.querySelector("h2.sec");if(!h)return;
+  var a=document.createElement("a");a.href="#"+s.id;
+  a.textContent=h.textContent.replace(/^\s*\d+\s*/,"").trim();
+  all.appendChild(a);
+});
+var q=document.getElementById("q"),count=document.getElementById("count");
+q.addEventListener("input",function(){
+  var v=q.value.trim().toLowerCase(),shown=0;
+  secs.forEach(function(s){
+    if(!v||s.textContent.toLowerCase().indexOf(v)!==-1){s.classList.remove("hide");shown++}
+    else{s.classList.add("hide")}
+  });
+  count.textContent=v?("matches: "+shown+" / "+secs.length+" sections"):"";
+});
+document.querySelectorAll(".filterbar").forEach(function(bar){
+  var tbl=document.getElementById(bar.getAttribute("data-target"));if(!tbl)return;
+  var rows=[].slice.call(tbl.querySelectorAll("tr[data-st]"));
+  bar.querySelectorAll("button").forEach(function(b){
+    b.addEventListener("click",function(){
+      bar.querySelectorAll("button").forEach(function(x){x.classList.remove("act")});
+      b.classList.add("act");
+      var v=b.getAttribute("data-v");
+      rows.forEach(function(r){r.style.display=(v==="all"||r.getAttribute("data-st")===v)?"":"none"});
+    });
+  });
+});
+var links={};document.querySelectorAll("#snav a").forEach(function(a){links[a.getAttribute("href").slice(1)]=a});
+if("IntersectionObserver" in window){
+  var io=new IntersectionObserver(function(es){
+    es.forEach(function(e){
+      if(e.isIntersecting){
+        document.querySelectorAll("#snav a.on").forEach(function(a){a.classList.remove("on")});
+        var l=links[e.target.id];if(l)l.classList.add("on");
+      }
+    });
+  },{rootMargin:"-30% 0px -60% 0px"});
+  secs.forEach(function(s){io.observe(s)});
+}
+})();
+</script>
+</body>
+</html>

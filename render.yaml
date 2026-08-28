@@ -25,12 +25,18 @@ services:
         value: "10000"
       - key: JWT_SECRET
         sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: OPS_METRICS_TOKEN
+        sync: false
       - key: CORS_ORIGINS
         value: https://merokitab.onrender.com
       - key: EXPO_PUBLIC_API_URL
         value: https://merokitab.onrender.com
       - key: AZURE_STORAGE_CONTAINER
         value: merokitab-uploads
+      - key: PG_SSL
+        value: "true"
       - key: PAYMENT_RECONCILE_INTERVAL_MS
         value: "300000"
       - key: LOG_LEVEL

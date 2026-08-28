@@ -451,24 +451,13 @@ export default function BookDetailScreen() {
       return;
     }
 
-    const isRemoteHttp = /^https?:\/\//i.test(pdfUrl);
     try {
       await Linking.openURL(pdfUrl);
       return;
     } catch {
-      // Fallback to web viewer for remote PDFs if direct open fails on device.
+      // Do not fallback to Google Drive viewer — it would exfiltrate the PDF URL/content to Google.
     }
-
-    if (isRemoteHttp) {
-      try {
-        const driveViewerUrl = `https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(pdfUrl)}`;
-        await Linking.openURL(driveViewerUrl);
-        return;
-      } catch {
-        // fall through
-      }
-    }
-    showWarning("Preview Unavailable", "Could not open this PDF on your device.");
+    showWarning("Preview Unavailable", "Could not open this PDF on your device. Try downloading or opening in a PDF viewer app.");
   }
 
   if (showChat) {

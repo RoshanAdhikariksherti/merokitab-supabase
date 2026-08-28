@@ -12,14 +12,43 @@ import * as fs from "fs";
 import * as path from "path";
 import swaggerUi from "swagger-ui-express";
 import swaggerJsdoc from "swagger-jsdoc";
+import { v4 as uuidv4 } from "uuid";
 import { registerRoutes } from "./routes";
 import { getFirebasePushHealthStatus } from "./routes/helpers";
 import { redisClient } from "./redis";
+import { escapeHtml } from "./utils/sanitize";
 import { isBlobStorageConfigured } from "./services/blob-storage";
 
-const app = express();
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
+
+function validateCriticalEnv() {
+  const missing: string[] = [];
+  if (!process.env.DATABASE_URL?.trim()) missing.push("DATABASE_URL");
+  if (!process.env.JWT_SECRET?.trim()) missing.push("JWT_SECRET");
+  if (!process.env.ENCRYPTION_KEY?.trim()) missing.push("ENCRYPTION_KEY");
+  if (IS_PRODUCTION && !process.env.REDIS_URL?.trim()) {
+    missing.push("REDIS_URL");
+  }
+  if (IS_PRODUCTION && !process.env.CORS_ORIGINS?.trim()) missing.push("CORS_ORIGINS");
+  if (missing.length) {
+    throw new Error(`FATAL: Missing required environment variables: ${missing.join(", ")}. Refuse to start. Check .env.example and render.yaml (sync:false values must be set in dashboard).`);
+  }
+  // Warn for missing but non-fatal secrets in production (fail later on use, but surface early)
+  if (IS_PRODUCTION) {
+    const warnMissing: string[] = [];
+    if (!process.env.GOOGLE_OAUTH_CLIENT_IDS?.trim()) warnMissing.push("GOOGLE_OAUTH_CLIENT_IDS");
+    if (!process.env.SMTP_HOST?.trim() || !process.env.SMTP_USER?.trim()) warnMissing.push("SMTP (SMTP_HOST/SMTP_USER)");
+    if (warnMissing.length) {
+      // eslint-disable-next-line no-console
+      console.warn(`WARNING: Production missing optional but recommended env vars: ${warnMissing.join(", ")}`);
+    }
+  }
+}
+
+const app = express();
 const sentryDsn = process.env.SENTRY_DSN?.trim();
+
+validateCriticalEnv();
 
 const logger = createLogger({
   level: process.env.LOG_LEVEL?.trim() || (IS_PRODUCTION ? "info" : "debug"),
@@ -31,6 +60,40 @@ if (sentryDsn) {
   Sentry.init({
     dsn: sentryDsn,
     tracesSampleRate: Number(process.env.SENTRY_TRACES_SAMPLE_RATE || 0),
+    beforeSend(event) {
+      // Strip PII before sending to Sentry: remove emails, tokens, Authorization headers
+      const scrub = (str: string) =>
+        str
+          .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[REDACTED_EMAIL]")
+          .replace(/Bearer\s+[A-Za-z0-9\-_\.=]+/gi, "Bearer [REDACTED]")
+          .replace(/token[^:]*[:=]\s*['"]?[^'"\s]+['"]?/gi, "token=[REDACTED]");
+      if (event.request?.headers) {
+        for (const h of ["authorization", "cookie", "x-metrics-token", "x-backup-token", "x-reconcile-token"]) {
+          if ((event.request.headers as any)[h]) (event.request.headers as any)[h] = "[REDACTED]";
+        }
+        if ((event.request.headers as any)["Authorization"]) (event.request.headers as any)["Authorization"] = "[REDACTED]";
+      }
+      if (event.user) event.user = { id: "[REDACTED]" } as any;
+      if (event.breadcrumbs) {
+        for (const b of event.breadcrumbs) {
+          if (b.message) b.message = scrub(b.message);
+          if ((b.data as any)?.message) (b.data as any).message = scrub(String((b.data as any).message));
+        }
+      }
+      if (event.exception?.values) {
+        for (const ex of event.exception.values) {
+          if (ex.value) ex.value = scrub(ex.value);
+          if (ex.stacktrace?.frames) {
+            for (const f of ex.stacktrace.frames as any[]) {
+              if (f.vars) delete f.vars;
+            }
+          }
+        }
+      }
+      if (event.message) event.message = scrub(event.message);
+      return event;
+    },
+    sendDefaultPii: false,
   });
 }
 
@@ -50,6 +113,7 @@ function setupSecurityMiddleware(appInstance: express.Application) {
   appInstance.use(
     helmet({
       xssFilter: true,
+      frameguard: { action: "deny" },
       hsts: IS_PRODUCTION
         ? { maxAge: 31536000, includeSubDomains: true, preload: true }
         : false,
@@ -60,8 +124,8 @@ function setupSecurityMiddleware(appInstance: express.Application) {
           frameAncestors: ["'none'"],
           objectSrc: ["'none'"],
           imgSrc: ["'self'", "data:", "blob:", "https:"],
-          styleSrc: ["'self'", "'unsafe-inline'", "https:"],
-          scriptSrc: ["'self'", "'unsafe-inline'"],
+          styleSrc: ["'self'", "https:"],
+          scriptSrc: ["'self'"],
           connectSrc: ["'self'", "https:", "wss:"],
         },
       },
@@ -78,9 +142,12 @@ function setupSecurityMiddleware(appInstance: express.Application) {
     rateLimit({
       ...options,
       ...(IS_PRODUCTION ? {
+        // rate-limit-redis's SendCommandFn expects ioredis v4 reply types;
+        // the adapter shape is identical at runtime.
         store: new RedisStore({
-          sendCommand: (...args: string[]) => redisClient.call(...args),
-        })
+          sendCommand: (...args: string[]) =>
+            redisClient.call(...(args as [string, ...string[]])),
+        } as any),
       } : {}),
       standardHeaders: true,
       legacyHeaders: false,
@@ -96,15 +163,27 @@ function setupSecurityMiddleware(appInstance: express.Application) {
   });
 
   const loginLimiter = buildLimiter({
-    windowMs: 15 * 60 * 1000,
+    windowMs: 60 * 1000,
     max: 5,
     message: "Too many login attempts, please try again later",
   });
 
   const forgotPasswordLimiter = buildLimiter({
-    windowMs: 15 * 60 * 1000,
+    windowMs: 60 * 60 * 1000,
     max: 3,
     message: "Too many reset attempts, please try again later",
+  });
+
+  const otpLimiter = buildLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    message: "Too many verification attempts, please try again later",
+  });
+
+  const refreshLimiter = buildLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    message: "Too many refresh attempts, please try again later",
   });
 
   const paymentLimiter = buildLimiter({
@@ -115,7 +194,7 @@ function setupSecurityMiddleware(appInstance: express.Application) {
 
   const chatLimiter = buildLimiter({
     windowMs: 60 * 1000,
-    max: Number.isFinite(chatRateLimitPerMin) ? Math.max(300, chatRateLimitPerMin) : 3000,
+    max: Number.isFinite(chatRateLimitPerMin) ? Math.min(100, Math.max(30, chatRateLimitPerMin)) : 60,
     message: "Too many chat requests, please slow down",
   });
 
@@ -139,13 +218,19 @@ function setupSecurityMiddleware(appInstance: express.Application) {
 
   const reviewLimiter = buildLimiter({
     windowMs: 60 * 1000,
-    max: 50,
+    max: 20,
     message: "Too many review submissions, please wait and retry",
+  });
+
+  const couponLimiter = buildLimiter({
+    windowMs: 60 * 60 * 1000,
+    max: 10,
+    message: "Too many coupon attempts, please try again later",
   });
 
   const apiLimiter = buildLimiter({
     windowMs: 60 * 1000,
-    max: Number.isFinite(apiRateLimitPerMin) ? Math.max(1000, apiRateLimitPerMin) : 10000,
+    max: Number.isFinite(apiRateLimitPerMin) ? Math.min(2000, Math.max(200, apiRateLimitPerMin)) : 1000,
     message: "Too many requests, please try again later",
     skip: (req) =>
       req.path.startsWith("/chats") ||
@@ -158,6 +243,8 @@ function setupSecurityMiddleware(appInstance: express.Application) {
   appInstance.post("/api/auth/forgot-password", forgotPasswordLimiter);
   appInstance.post("/api/auth/reset-password", forgotPasswordLimiter);
   appInstance.post("/api/auth/resend-verification", forgotPasswordLimiter);
+  appInstance.post("/api/auth/verify-email", otpLimiter);
+  appInstance.post("/api/auth/refresh", refreshLimiter);
 
   appInstance.use("/api/payments", paymentLimiter);
   appInstance.use("/api/wallet", paymentLimiter);
@@ -168,6 +255,7 @@ function setupSecurityMiddleware(appInstance: express.Application) {
   appInstance.post("/api/orders", orderLimiter);
   appInstance.post("/api/reviews", reviewLimiter);
   appInstance.put("/api/reviews/:id", reviewLimiter);
+  appInstance.post("/api/coupons/validate", couponLimiter);
   appInstance.post("/api/auth/avatar", uploadLimiter);
   appInstance.use("/api", apiLimiter);
 }
@@ -357,13 +445,14 @@ function setupRequestLogging(appInstance: express.Application) {
         Math.random() < sampleRate;
       if (!shouldLog) return;
 
+      // Do not log IP (PII) or full userAgent — redact for privacy
       logger.info("api_request", {
         method: req.method,
         path: requestPath,
         statusCode: res.statusCode,
         durationMs,
-        ip: req.ip,
-        userAgent: req.get("user-agent") || "",
+        ip: "[REDACTED]",
+        userAgent: "[REDACTED]",
       });
     });
 
@@ -422,12 +511,16 @@ function serveLandingPage({
   const baseUrl = `${protocol}://${host}`;
   const expsUrl = `${host}`;
 
-  logger.info("landing_page_rendered", { baseUrl, expsUrl });
+  logger.info("landing_page_rendered", { baseUrl: "[REDACTED]", expsUrl: "[REDACTED]" });
 
+  // Escape all reflections of attacker-controlled Host / x-forwarded-host to prevent XSS
+  const safeBaseUrl = escapeHtml(baseUrl);
+  const safeExpsUrl = escapeHtml(expsUrl);
+  const safeAppName = escapeHtml(appName);
   const html = landingPageTemplate
-    .replace(/BASE_URL_PLACEHOLDER/g, baseUrl)
-    .replace(/EXPS_URL_PLACEHOLDER/g, expsUrl)
-    .replace(/APP_NAME_PLACEHOLDER/g, appName);
+    .replace(/BASE_URL_PLACEHOLDER/g, safeBaseUrl)
+    .replace(/EXPS_URL_PLACEHOLDER/g, safeExpsUrl)
+    .replace(/APP_NAME_PLACEHOLDER/g, safeAppName);
 
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.status(200).send(html);
@@ -486,7 +579,7 @@ function configureExpoAndLanding(appInstance: express.Application) {
 }
 
 function setupErrorHandler(appInstance: express.Application) {
-  appInstance.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  appInstance.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
     const error = err as {
       status?: number;
       statusCode?: number;
@@ -495,6 +588,7 @@ function setupErrorHandler(appInstance: express.Application) {
 
     const status = error.status || error.statusCode || 500;
     const message = error.message || "Internal Server Error";
+    const correlationId = (req as any).correlationId || res.getHeader("x-request-id") || uuidv4();
 
     if (sentryDsn) {
       Sentry.captureException(err);
@@ -504,17 +598,29 @@ function setupErrorHandler(appInstance: express.Application) {
       status,
       message,
       stack: err instanceof Error ? err.stack : undefined,
+      correlationId,
+      path: req.path,
     });
 
     if (res.headersSent) {
       return next(err);
     }
 
-    return res.status(status).json({ message });
+    // Never expose stack, query details, or file paths to client — generic message + correlation ID
+    const clientMessage = status >= 500 ? "Internal Server Error" : message;
+    return res.status(status).json({ message: clientMessage, correlationId });
   });
 }
 
 (async () => {
+  // Correlation ID middleware — must be first so every log/error can reference it
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const correlationId = (req.headers["x-request-id"] as string)?.trim() || uuidv4();
+    (req as any).correlationId = correlationId;
+    res.setHeader("x-request-id", correlationId);
+    next();
+  });
+
   setupCors(app);
   setupSecurityMiddleware(app);
   setupHttpsEnforcement(app);
@@ -574,4 +680,34 @@ function setupErrorHandler(appInstance: express.Application) {
       lanNote,
     });
   });
+
+  // ─── Crash safety & graceful shutdown ──────────────────────────────────────
+  process.on("unhandledRejection", (reason) => {
+    logger.error("unhandledRejection", {
+      reason: reason instanceof Error ? reason.stack || reason.message : String(reason),
+    });
+  });
+
+  process.on("uncaughtException", (err) => {
+    logger.error("uncaughtException", { error: err.stack || err.message });
+    // Fail fast: an unknown exception may have left the process in a bad state.
+    process.exit(1);
+  });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info("server_shutdown_initiated", { signal });
+    // Stop accepting new connections; finish in-flight requests.
+    server.close(() => {
+      logger.info("server_shutdown_complete", { signal });
+      process.exit(0);
+    });
+    // Hard exit if connections refuse to drain.
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 })();

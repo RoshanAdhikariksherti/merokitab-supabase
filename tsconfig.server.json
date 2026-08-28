@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "lib": ["ESNext"],
+    "jsx": "react-jsx",
+    "module": "preserve",
+    "moduleResolution": "node10",
+    "customConditions": null,
+    "verbatimModuleSyntax": false
+  },
+  "include": [
+    "server/**/*.ts",
+    "shared/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "server_dist"
+  ]
+}

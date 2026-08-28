@@ -13,7 +13,7 @@
     "start": "npm run server:prod",
     "server:prod:local": "cross-env DOTENV_CONFIG_PATH=.env.production.local NODE_ENV=production node server_dist/index.js",
     "test": "cross-env DOTENV_CONFIG_PATH=.env.test NODE_ENV=test tsx --test tests/**/*.test.ts",
-    "ci:check": "npm run lint && npx tsc --noEmit && npm run test && npm run server:build",
+    "ci:check": "npm run lint && npx tsc --noEmit && npm run typecheck:server && npm run test && npm run server:build",
     "lint": "npx expo lint",
     "lint:fix": "npx expo lint --fix",
     "android": "expo run:android",
@@ -24,7 +24,8 @@
     "e2e:test:android:prod": "detox test -c android.emu.release --headless --cleanup",
     "e2e:test:ios:prod": "detox test -c ios.sim.release --cleanup",
     "e2e:mobile": "npm run e2e:build:android && npm run e2e:test:android",
-    "e2e:all": "npm run e2e:build:android && npm run e2e:test:android && npm run e2e:build:ios && npm run e2e:test:ios"
+    "e2e:all": "npm run e2e:build:android && npm run e2e:test:android && npm run e2e:build:ios && npm run e2e:test:ios",
+    "typecheck:server": "tsc --noEmit -p tsconfig.server.json"
   },
   "dependencies": {
     "@azure/storage-blob": "^12.31.0",
@@ -106,6 +107,7 @@
     "@types/node": "^25.3.1",
     "@types/node-fetch": "^2.6.13",
     "@types/nodemailer": "^7.0.11",
+    "@types/pg": "^8.23.1",
     "@types/react": "~19.1.10",
     "@types/swagger-jsdoc": "^6.0.4",
     "@types/swagger-ui-express": "^4.1.8",
@@ -158,5 +160,8 @@
       "node"
     ]
   },
-  "private": true
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
 }

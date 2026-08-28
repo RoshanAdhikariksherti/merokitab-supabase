@@ -30,6 +30,7 @@ import {
   verifyKhaltiWebhookSignature,
 } from "./helpers";
 import { initiateEsewaSchema, initiateKhaltiSchema, verifyPaymentSchema } from "./schemas";
+import { escapeHtml } from "../utils/sanitize";
 import t from "../i18n";
 import logger from "../utils/logger";
 
@@ -93,7 +94,7 @@ export function registerPaymentRoutes(app: Express) {
       if (!savedSession || savedSession !== session || !form.paymentUrl || !form.fields) {
         return res.status(403).send("Invalid or expired checkout session");
       }
-      const hiddenInputs = Object.entries(form.fields).map(([key, value]) => `<input type="hidden" name="${key}" value="${String(value).replace(/"/g, "&quot;")}" />`).join("");
+      const hiddenInputs = Object.entries(form.fields).map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(String(value))}" />`).join("");
       const html = `<!doctype html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Redirecting to eSewa</title></head><body style="font-family: Arial, sans-serif; padding: 24px;"><p>Redirecting to eSewa payment...</p><form id="esewaForm" action="${form.paymentUrl}" method="POST">${hiddenInputs}<noscript><button type="submit">Continue</button></noscript></form><script>document.getElementById("esewaForm").submit();</script></body></html>`;
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       return res.send(html);
@@ -116,19 +117,31 @@ export function registerPaymentRoutes(app: Express) {
 
       // eSewa signature verification — verify the HMAC of the decoded payload fields
       const esewaSecret = process.env.ESEWA_SECRET_KEY?.trim();
+      if (IS_PRODUCTION && !esewaSecret) {
+        logger.error("CRITICAL: ESEWA_SECRET_KEY not configured in production");
+        return res.status(503).json({ error: "Payment verification not configured" });
+      }
       if (esewaSecret && decodedPayload.signed_field_names && decodedPayload.signature) {
         const import_crypto = await import("node:crypto");
         const fields = String(decodedPayload.signed_field_names).split(",");
         const message = fields.map((f: string) => `${f.trim()}=${decodedPayload[f.trim()] ?? ""}`).join(",");
         const expectedSig = import_crypto.createHmac("sha256", esewaSecret).update(message).digest("base64");
-        if (expectedSig !== decodedPayload.signature) {
-          logger.warn("eSewa callback signature mismatch", { expected: expectedSig, received: decodedPayload.signature });
+        const receivedSig = String(decodedPayload.signature);
+        // Timing-safe comparison; never log the expected value (signature oracle).
+        const signaturesMatch =
+          expectedSig.length === receivedSig.length &&
+          import_crypto.timingSafeEqual(Buffer.from(expectedSig), Buffer.from(receivedSig));
+        if (!signaturesMatch) {
+          logger.warn("eSewa callback signature mismatch", { matched: false });
           return res.status(401).json({ error: "Invalid eSewa signature" });
         }
       } else if (esewaSecret && encodedPayload) {
         // If secret is configured but payload has no signature fields, reject
         logger.warn("eSewa callback missing signature fields");
         return res.status(401).json({ error: "eSewa callback missing signature" });
+      } else if (!esewaSecret && encodedPayload && IS_PRODUCTION) {
+        // In production, unsigned callbacks must never be accepted
+        return res.status(401).json({ error: "eSewa signature required" });
       }
 
       const transactionUuid = typeof decodedPayload.transaction_uuid === "string" ? decodedPayload.transaction_uuid : typeof req.body?.transaction_uuid === "string" ? req.body.transaction_uuid : typeof req.query?.transaction_uuid === "string" ? req.query.transaction_uuid : "";
@@ -137,6 +150,13 @@ export function registerPaymentRoutes(app: Express) {
       if (!order) return res.status(404).json({ error: t("orders.not_found") });
       const verification = await verifyEsewaPayment({ orderId: transactionUuid, totalAmount: Number(order.total_amount) });
       if (verification.status === "completed") {
+        const payload = verification.payload as any;
+        const payloadAmount = String(payload.total_amount ?? "");
+        const expectedAmount = Number(order.total_amount).toFixed(2);
+        if (payloadAmount && payloadAmount !== expectedAmount) {
+          logger.warn("eSewa callback amount mismatch", { orderId: order.id, expected: expectedAmount, received: payloadAmount });
+          return res.status(400).json({ error: "Payment amount mismatch" });
+        }
         await markOrderPaymentCompleted(db, { orderId: order.id, provider: "esewa", reference: verification.reference, payload: { callback: decodedPayload, verification: verification.payload }, eventType: "callback" });
       } else if (verification.status === "failed") {
         await markOrderPaymentFailed(db, { orderId: order.id, provider: "esewa", reason: verification.message || "eSewa callback verification failed", payload: { callback: decodedPayload, verification: verification.payload }, eventType: "callback" });
@@ -181,11 +201,28 @@ export function registerPaymentRoutes(app: Express) {
       if (order.payment_method === "esewa") {
         const reference = input.transactionUuid || "";
         if (reference && reference !== order.payment_reference) {
+          // Prevent pidx/transaction_uuid hijack: only allow reference that matches this order's id or existing payment_reference
+          if (reference !== order.id) {
+            return res.status(400).json({ error: "Invalid transaction reference for this order" });
+          }
           await db.prepare("UPDATE orders SET payment_reference = ?, updated_at = NOW() WHERE id = ?").run(reference, order.id);
           order.payment_reference = reference;
         }
         const verification = await verifyEsewaPayment({ orderId: order.payment_reference || order.id, totalAmount: Number(order.total_amount) });
         if (verification.status === "completed") {
+          // Bind verification to this order: verify amount and transaction_uuid match
+          const payload = verification.payload as any;
+          const payloadAmount = String(payload.total_amount ?? payload.amount ?? "");
+          const expectedAmount = Number(order.total_amount).toFixed(2);
+          const payloadTx = String(payload.transaction_uuid || payload.ref_id || payload.transaction_code || verification.reference || "");
+          if (payloadAmount && payloadAmount !== expectedAmount) {
+            logger.warn("eSewa amount mismatch", { orderId: order.id, expected: expectedAmount, received: payloadAmount });
+            return res.status(400).json({ error: "Payment amount mismatch" });
+          }
+          if (payloadTx && payloadTx !== order.id && payloadTx !== order.payment_reference) {
+            logger.warn("eSewa transaction_uuid mismatch", { orderId: order.id, payloadTx });
+            return res.status(400).json({ error: "Payment transaction mismatch" });
+          }
           await markOrderPaymentCompleted(db, { orderId: order.id, provider: "esewa", reference: verification.reference, payload: verification.payload, eventType: "manual_verify" });
         } else if (verification.status === "failed") {
           await markOrderPaymentFailed(db, { orderId: order.id, provider: "esewa", reason: verification.message || "eSewa verification failed", payload: verification.payload, eventType: "manual_verify" });
@@ -195,11 +232,26 @@ export function registerPaymentRoutes(app: Express) {
         const resolvedPidx = pidx || order.payment_reference;
         if (!resolvedPidx) return res.status(400).json({ error: t("payments.khalti_pidx_required") });
         if (resolvedPidx !== order.payment_reference) {
+          // Prevent hijack: do not allow arbitrary pidx overwrite unless it was issued for this order (verify will check purchase_order_id)
+          // Allow update but verification will enforce binding
           await db.prepare("UPDATE orders SET payment_reference = ?, updated_at = NOW() WHERE id = ?").run(resolvedPidx, order.id);
           order.payment_reference = resolvedPidx;
         }
         const verification = await verifyKhaltiPayment(resolvedPidx);
         if (verification.status === "completed") {
+          // Critical: bind Khalti verification to this order — verify purchase_order_id and amount
+          const payload = verification.payload as any;
+          const purchaseOrderId = String(payload.purchase_order_id || "");
+          const payloadAmount = payload.total_amount ?? payload.amount;
+          const expectedAmountPaisa = Math.round(Number(order.total_amount) * 100);
+          if (purchaseOrderId && purchaseOrderId !== order.id) {
+            logger.warn("Khalti purchase_order_id mismatch", { orderId: order.id, purchaseOrderId });
+            return res.status(400).json({ error: "Payment order mismatch" });
+          }
+          if (payloadAmount !== undefined && Number(payloadAmount) !== expectedAmountPaisa) {
+            logger.warn("Khalti amount mismatch", { orderId: order.id, expected: expectedAmountPaisa, received: payloadAmount });
+            return res.status(400).json({ error: "Payment amount mismatch" });
+          }
           await markOrderPaymentCompleted(db, { orderId: order.id, provider: "khalti", reference: verification.reference, payload: verification.payload, eventType: "manual_verify" });
         } else if (verification.status === "failed") {
           await markOrderPaymentFailed(db, { orderId: order.id, provider: "khalti", reason: verification.message || "Khalti verification failed", payload: verification.payload, eventType: "manual_verify" });
@@ -244,6 +296,18 @@ export function registerPaymentRoutes(app: Express) {
       }
       const verification = await verifyKhaltiPayment(resolvedPidx);
       if (verification.status === "completed") {
+        const payload = verification.payload as any;
+        const purchaseOrderId = String(payload.purchase_order_id || "");
+        const payloadAmount = payload.total_amount ?? payload.amount;
+        const expectedAmountPaisa = Math.round(Number(order.total_amount) * 100);
+        if (purchaseOrderId && purchaseOrderId !== order.id) {
+          logger.warn("Khalti webhook purchase_order_id mismatch", { orderId: order.id, purchaseOrderId });
+          return res.status(400).json({ error: "Payment order mismatch" });
+        }
+        if (payloadAmount !== undefined && Number(payloadAmount) !== expectedAmountPaisa) {
+          logger.warn("Khalti webhook amount mismatch", { orderId: order.id, expected: expectedAmountPaisa, received: payloadAmount });
+          return res.status(400).json({ error: "Payment amount mismatch" });
+        }
         await markOrderPaymentCompleted(db, { orderId: order.id, provider: "khalti", reference: verification.reference, payload: { webhook: req.body, verification: verification.payload }, eventType: "webhook" });
       } else if (verification.status === "failed") {
         await markOrderPaymentFailed(db, { orderId: order.id, provider: "khalti", reason: verification.message || "Khalti webhook verification failed", payload: { webhook: req.body, verification: verification.payload }, eventType: "webhook" });

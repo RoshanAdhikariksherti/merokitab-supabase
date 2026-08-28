@@ -647,7 +647,7 @@ export function registerAdvancedAnalyticsRoutes(app: Express) {
   // Get user behavior metrics for recommendations
   app.get("/api/analytics/user/:userId/behavior", adminMiddleware, async (req, res) => {
     try {
-      const { userId } = req.params;
+      const userId = String(req.params.userId);
       const analytics = await analyticsEngine.calculateUserBehaviorAnalytics(userId);
 
       res.json({

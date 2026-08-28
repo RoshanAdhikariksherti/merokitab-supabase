@@ -153,8 +153,13 @@ export default function CartScreen() {
 
   async function handleRemove(bookId: string) {
     if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    await removeFromCart(bookId);
-    showToast("Item removed from cart", "info", 2000);
+    try {
+      await removeFromCart(bookId);
+      showToast("Item removed from cart", "info", 2000);
+    } catch (error) {
+      console.error("Failed to remove item from cart", error);
+      showToast("Couldn't remove item. Please try again.", "error", 2500);
+    }
   }
 
   function handleCheckout() {

@@ -1,6 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-export const POINTS_PER_RUPEE = 1000;
 const WALLET_STORAGE_KEY = "mk_wallet_points_v1";
 
 export type WalletEarningEntry = {

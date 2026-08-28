@@ -12,7 +12,8 @@ import type { Express } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { db } from "../database";
 import { authMiddleware, IS_PRODUCTION } from "./middleware";
-import { parseBody, toNumber, markOrderPaymentCompleted, queuePaymentStatusEvent, sendFirebasePush } from "./helpers";
+import logger from "../utils/logger";
+import { parseBody, toNumber, markOrderPaymentCompleted, queuePaymentStatusEvent, sendFirebasePush, getCommissionRate } from "./helpers";
 import { createOrderSchema } from "./schemas";
 import t from "../i18n";
 
@@ -46,7 +47,7 @@ export function registerOrderRoutes(app: Express) {
           const orderId = uuidv4();
           const orderNumber = `${Date.now()}-${Math.floor(Math.random() * 1e4)}-${orders.length + 1}`;
           const orderTotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-          const orderComm = Math.round(orderTotal * 0.05);
+          const orderComm = Math.round(orderTotal * getCommissionRate());
           const orderGrandTotal = orderTotal + orderComm;
           const paymentReference = paymentMethod === "esewa" ? orderId : "";
           await db.prepare(`
@@ -104,14 +105,18 @@ export function registerOrderRoutes(app: Express) {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to place order";
-      // Use a structured check: domain errors (cart/availability/seller constraints) → 400, others → 500
       const isDomainError = error instanceof Error && (
         message === t("orders.cart_empty") ||
         message === t("orders.unavailable") ||
         message === t("orders.multi_seller") ||
         /no longer available/i.test(message)
       );
-      return res.status(isDomainError ? 400 : 500).json({ error: message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      if (!isDomainError) {
+        logger.error("Place order failed", { error: message, correlationId, stack: (error as Error).stack });
+        return res.status(500).json({ error: "Internal Server Error", correlationId });
+      }
+      return res.status(400).json({ error: message });
     }
   });
 
@@ -130,7 +135,9 @@ export function registerOrderRoutes(app: Express) {
       
       res.json({ message: "Order cancelled successfully" });
     } catch (e: any) {
-      res.status(500).json({ error: e.message || "Failed to cancel order" });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Cancel order failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
@@ -152,7 +159,9 @@ export function registerOrderRoutes(app: Express) {
       
       res.json(coupon);
     } catch (e: any) {
-      res.status(500).json({ error: e.message || "Failed to validate promo code" });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Validate coupon failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 

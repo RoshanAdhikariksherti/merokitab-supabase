@@ -6,7 +6,7 @@
 import crypto from "node:crypto";
 import type { Request, Response, NextFunction } from "express";
 import { z } from "zod";
-import sharp from "sharp";
+import sharp, { type Metadata as SharpMetadata, type Stats as SharpStats } from "sharp";
 import path from "path";
 import { decryptField } from "../utils/encryption";
 import fs from "fs";
@@ -14,7 +14,8 @@ import { v4 as uuidv4 } from "uuid";
 import { PDFDocument } from "pdf-lib";
 import { isBlobStorageConfigured, uploadBuffer } from "../services/blob-storage";
 import logger from "../utils/logger";
-import admin from "firebase-admin";
+import { initializeApp, getApps, cert } from "firebase-admin/app";
+import { getMessaging } from "firebase-admin/messaging";
 import { sanitizeInput } from "../utils/sanitize";
 
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
@@ -111,26 +112,26 @@ export function getFirebasePushHealthStatus() {
   const configured = firebaseConfigSource !== "none" && firebaseConfigSource !== "invalid";
   return {
     configured,
-    initialized: firebaseAdminInitialized && admin.apps.length > 0,
+    initialized: firebaseAdminInitialized && getApps().length > 0,
     source: firebaseConfigSource,
   };
 }
 
 function getFirebaseAdmin() {
-  if (firebaseAdminInitialized) return admin;
+  if (firebaseAdminInitialized) return true;
 
   const serviceAccount = resolveFirebaseServiceAccount();
   if (!serviceAccount) {
     logger.warn("Firebase credentials not configured; push notifications are disabled", {
       source: firebaseConfigSource,
     });
-    return admin;
+    return false;
   }
 
   try {
-    if (!admin.apps.length) {
-      admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
+    if (!getApps().length) {
+      initializeApp({
+        credential: cert(serviceAccount),
       });
     }
     firebaseAdminInitialized = true;
@@ -142,7 +143,7 @@ function getFirebaseAdmin() {
     });
   }
 
-  return admin;
+  return firebaseAdminInitialized;
 }
 
 export const ALLOWED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
@@ -236,6 +237,13 @@ export function boolFromUnknown(value: unknown) {
 export function toNumber(value: unknown, fallback: number = 0) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/** Platform commission rate, configurable via ORDER_COMMISSION_RATE (default 5%). */
+export function getCommissionRate(): number {
+  const rate = Number(process.env.ORDER_COMMISSION_RATE);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 0.5) return 0.05;
+  return rate;
 }
 
 /** Convert DB flag value (1, "1", "true", "t", true) to boolean. */
@@ -564,8 +572,8 @@ export async function detectIfBookImage(buffer: Buffer) {
   if (!format2) return { isBook: false, confidence: 0, reasons: ["invalid_format"] };
   if (buffer.length < 8e3) return { isBook: false, confidence: 0.12, reasons: ["too_small"] };
 
-  let metadata: sharp.Metadata;
-  let stats: sharp.Stats;
+  let metadata: SharpMetadata;
+  let stats: SharpStats;
   try {
     const image = sharp(buffer, { failOn: "error" }).rotate();
     metadata = await image.metadata();
@@ -579,8 +587,9 @@ export async function detectIfBookImage(buffer: Buffer) {
   if (!width || !height) return { isBook: false, confidence: 0, reasons: ["missing_dimensions"] };
 
   const aspect = height / width;
-  const channelEntropy = stats.channels.length ? stats.channels.reduce((sum, channel) => sum + channel.entropy, 0) / stats.channels.length : 0;
+  // sharp exposes image-wide greyscale entropy on Stats; per-channel entropy no longer exists.
   const channelStdev = stats.channels.length ? stats.channels.reduce((sum, channel) => sum + channel.stdev, 0) / stats.channels.length : 0;
+  const channelEntropy = stats.entropy;
   const edgeDensity = await calculateEdgeDensity(buffer);
 
   let score = 0;
@@ -740,9 +749,7 @@ export async function sendFirebasePush(options: { tokens: string[]; title: strin
   }
 
   try {
-    const firebaseAdmin = getFirebaseAdmin();
-    
-    if (!firebaseAdmin.apps.length) {
+    if (!getFirebaseAdmin() || !getApps().length) {
       logger.warn("Firebase Admin not initialized, skipping push notification");
       return { sent: 0, skipped: true };
     }
@@ -759,12 +766,12 @@ export async function sendFirebasePush(options: { tokens: string[]; title: strin
       },
     }));
 
-    const batch = firebaseAdmin.messaging();
+    const batch = getMessaging();
     const results = await Promise.all(
-      messages.map(msg => batch.send(msg).catch(err => ({ error: err.message })))
+      messages.map((msg: any) => batch.send(msg).catch((err: Error) => ({ error: err.message })))
     );
 
-    const successful = results.filter(r => !(r as any).error).length;
+    const successful = results.filter((r: unknown) => !(r as { error?: unknown }).error).length;
     return { sent: successful, skipped: false };
   } catch (error) {
     logger.error("FCM push error", { error: error instanceof Error ? error.message: error });
@@ -993,6 +1000,9 @@ export async function anonymizeUserData(userId: string) {
   const deletedEmail = `deleted+${Date.now()}@example.invalid`;
   const deletedUserId = `DELETED-${Date.now()}`;
   const replacementPassword = bcrypt.hashSync(createSecureToken(24), 12);
+  // Fetch original email for pending_signups cleanup before anonymizing row
+  const existingUser = await db.prepare("SELECT email FROM users WHERE id = ?").get(userId) as any;
+  const originalEmail = existingUser?.email || "";
   await db.transaction(async () => {
     const chatIds = await db.prepare("SELECT id FROM chats WHERE participant1_id = ? OR participant2_id = ?").all(userId, userId);
     for (const chat of chatIds) {
@@ -1009,6 +1019,30 @@ export async function anonymizeUserData(userId: string) {
     await db.prepare("DELETE FROM reports WHERE reporter_id = ? OR reported_user_id = ?").run(userId, userId);
     await db.prepare("DELETE FROM reviews WHERE reviewer_id = ?").run(userId);
     await db.prepare("UPDATE reviews SET reviewed_user_id = NULL WHERE reviewed_user_id = ?").run(userId);
+    // Revoke all refresh tokens and invalidate JWTs via token_version bump
+    await db.prepare("UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL").run(userId);
+    // Clear location history and pending 2FA codes
+    try { await db.prepare("DELETE FROM two_factor_codes WHERE user_id = ?").run(userId); } catch {}
+    try { await db.prepare("DELETE FROM location_history WHERE user_id = ?").run(userId); } catch {}
+    // Purge analytics / telemetry tied to user
+    try { await db.prepare("DELETE FROM analytics_events WHERE user_id = ?").run(userId); } catch {}
+    try { await db.prepare("DELETE FROM analytics_logs WHERE user_id = ?").run(userId); } catch {}
+    try { await db.prepare("DELETE FROM app_errors WHERE user_id = ?").run(userId); } catch {}
+    try { await db.prepare("DELETE FROM app_performance_metrics WHERE user_id = ?").run(userId); } catch {}
+    try { await db.prepare("DELETE FROM user_preferences WHERE user_id = ?").run(userId); } catch {}
+    try { await db.prepare("DELETE FROM recommendation_interactions WHERE user_id = ?").run(userId); } catch {}
+    try { await db.prepare("DELETE FROM user_behavior_metrics WHERE user_id = ?").run(userId); } catch {}
+    try { await db.prepare("DELETE FROM pending_signups WHERE email = ?").run(originalEmail); } catch {}
+    // Anonymize orders that belong to this user (keep financial audit stub but strip PII)
+    try {
+      await db.prepare("UPDATE orders SET delivery_address = '[REDACTED]', buyer_latitude = NULL, buyer_longitude = NULL, payment_reference = '[REDACTED]', payment_provider_data = '{}' WHERE buyer_id = ? OR seller_id = ?").run(userId, userId);
+    } catch {}
+    // Anonymize books listings (remove pickup location / geo)
+    try {
+      await db.prepare("UPDATE books SET pickup_location = '', location_name = '[REDACTED]', latitude = NULL, longitude = NULL WHERE seller_id = ?").run(userId);
+    } catch {}
+    // Delete wallet transactions (or anonymize) — delete to remove spending history PII
+    try { await db.prepare("DELETE FROM transactions WHERE user_id = ?").run(userId); } catch {}
     await db.prepare(`
       UPDATE users
       SET user_id = ?,
@@ -1019,11 +1053,20 @@ export async function anonymizeUserData(userId: string) {
           address = '',
           bio = '',
           avatar_url = '',
+          avatar_updated_at = NULL,
           instagram_url = '',
+          location_name = '[REDACTED]',
+          latitude = NULL,
+          longitude = NULL,
+          push_token = '',
+          push_token_updated_at = NULL,
           auth_provider = 'deleted',
           email_verified = 0,
           email_verified_at = NULL,
           notifications_enabled = 0,
+          token_version = token_version + 1,
+          wallet_balance = 0,
+          wallet_pending = 0,
           updated_at = NOW()
       WHERE id = ?
     `).run(deletedUserId, deletedEmail, replacementPassword, userId);

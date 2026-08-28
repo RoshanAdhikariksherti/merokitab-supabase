@@ -173,13 +173,13 @@ export function createRealtimeSocket(options: {
       }
 
       persistQueue();
-      console.log(`Queued ${type} message. Queue size: ${messageQueue.length}`);
+      if (__DEV__) console.log(`Queued ${type} message. Queue size: ${messageQueue.length}`);
     }
   };
 
   socket.on("connect", async () => {
     isConnected = true;
-    console.log("Socket connected, processing queued messages...");
+    if (__DEV__) console.log("Socket connected, processing queued messages...");
 
     options.onConnect?.();
 
@@ -195,7 +195,7 @@ export function createRealtimeSocket(options: {
 
   socket.on("disconnect", (reason) => {
     isConnected = false;
-    console.log(`Socket disconnected: ${reason}`);
+    if (__DEV__) console.log(`Socket disconnected: ${reason}`);
     if (queueInterval) clearInterval(queueInterval);
     options.onDisconnect?.(String(reason || ""));
   });

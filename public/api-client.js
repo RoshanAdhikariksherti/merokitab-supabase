@@ -1,6 +1,10 @@
 // ════════════════════════════════════
 // MERO KITAB - API Client & App Engine
 // Connects ui.html to real backend APIs
+// SECURITY NOTE: This web client stores JWT in localStorage (XSS-accessible).
+// For production web, prefer httpOnly + secure + sameSite=strict cookies set by server
+// (see server/index.ts cookie notes) and avoid storing PII in localStorage.
+// Tokens here are not encrypted — ensure CSP and XSS mitigations are active.
 // ════════════════════════════════════
 
 const API_BASE = window.location.origin + '/api';

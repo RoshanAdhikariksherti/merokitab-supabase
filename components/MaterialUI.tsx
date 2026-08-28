@@ -4,7 +4,7 @@
  *         VoiceSearchModal, OrderReceiptModal, PaymentModal, LogoutConfirm
  */
 import React, {
-  useEffect, useRef, useState, createContext, useContext, useCallback
+  useEffect, useRef, useState, createContext, useContext, useCallback, useMemo
 } from "react";
 import {
   View, Text, StyleSheet, Modal, Pressable, Animated, Easing,
@@ -689,8 +689,24 @@ export function MUIProvider({ children }: { children: React.ReactNode }) {
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
 
+  // Stable context value: all actions are useCallback-wrapped, so consumers of
+  // useMUI() never re-render when toast/alert UI state changes.
+  const muiActions = useMemo(
+    () => ({
+      showToast,
+      showAlert,
+      showSuccess,
+      showWarning,
+      showLogoutConfirm,
+      showVoiceSearch,
+      showOrderReceipt,
+      showPaymentModal,
+    }),
+    [showToast, showAlert, showSuccess, showWarning, showLogoutConfirm, showVoiceSearch, showOrderReceipt, showPaymentModal],
+  );
+
   return (
-    <MUIContext.Provider value={{ showToast, showAlert, showSuccess, showWarning, showLogoutConfirm, showVoiceSearch, showOrderReceipt, showPaymentModal }}>
+    <MUIContext.Provider value={muiActions}>
       {children}
 
       {/* Toasts */}

@@ -47,8 +47,10 @@ import {
   validateFilesBuffer,
   ALLOWED_IMAGE_MIME_TYPES,
   ALLOWED_BOOK_MIME_TYPES,
+  getCommissionRate,
 } from "./helpers";
 import { createBookSchema } from "./schemas";
+import { sanitizeInput } from "../utils/sanitize";
 import t from "../i18n";
 import logger from "../utils/logger";
 
@@ -349,6 +351,11 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       } catch (e) {
         const message = (e as Error)?.message || "Unable to create book";
         const status = e instanceof Error && ("code" in e || e.message === t("books.image_invalid") || e.message === t("books.image_rejected") || e.message === t("books.pdf_invalid") || e.message === t("books.price_required") || e.message === t("books.softcopy_price_invalid") || e.message === t("books.phone_required")) ? 400 : 500;
+        const correlationId = (req as any).correlationId || uuidv4();
+        if (status >= 500) {
+          logger.error("Create book failed", { error: message, correlationId, stack: (e as Error).stack });
+          return res.status(status).json({ error: "Internal Server Error", correlationId });
+        }
         res.status(status).json({ error: message });
       }
     },
@@ -373,6 +380,11 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to process image";
       const status = error instanceof Error && ("code" in error || message.includes("invalid") || message.includes("rejected") || message.includes("no_image")) ? 400 : 500;
+      const correlationId = (req as any).correlationId || uuidv4();
+      if (status >= 500) {
+        logger.error("Book detect failed", { error: message, correlationId, stack: (error as Error).stack });
+        return res.status(status).json({ error: "Internal Server Error", correlationId });
+      }
       return res.status(status).json({ error: message });
     }
   });
@@ -394,11 +406,13 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
         const files = (req.files || {}) as any;
         const imageFile: Express.Multer.File | undefined = files.image?.[0];
         const pdfFile: Express.Multer.File | undefined = files.pdf?.[0];
-        const title = req.body?.title !== undefined ? String(req.body.title) : null;
-        const author = req.body?.author !== undefined ? String(req.body.author) : null;
-        const description = req.body?.description !== undefined ? String(req.body.description) : null;
-        const condition = req.body?.condition !== undefined ? String(req.body.condition) : null;
-        const statusVal = req.body?.status === "active" || req.body?.status === "sold" ? String(req.body.status) : null;
+        // Sanitize text inputs to prevent stored XSS — escape HTML before storage
+        const sanitizedBody = sanitizeInput(req.body) as any;
+        const title = sanitizedBody?.title !== undefined ? String(sanitizedBody.title).slice(0, 255) : null;
+        const author = sanitizedBody?.author !== undefined ? String(sanitizedBody.author).slice(0, 255) : null;
+        const description = sanitizedBody?.description !== undefined ? String(sanitizedBody.description).slice(0, 2000) : null;
+        const condition = sanitizedBody?.condition !== undefined ? String(sanitizedBody.condition).slice(0, 40) : null;
+        const statusVal = sanitizedBody?.status === "active" || sanitizedBody?.status === "sold" ? String(sanitizedBody.status) : null;
         const rawPrice = req.body?.price;
         const hasPriceUpdate = rawPrice !== undefined && String(rawPrice).trim() !== "";
         const parsedPrice = hasPriceUpdate ? Number(rawPrice) : null;
@@ -441,6 +455,11 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       } catch (e) {
         const message = (e as Error)?.message || "Unable to update book";
         const statusCode = e instanceof Error && ("code" in e || e.message.includes("invalid") || e.message.includes("rejected") || e.message === t("books.price_required")) ? 400 : 500;
+        const correlationId = (req as any).correlationId || uuidv4();
+        if (statusCode >= 500) {
+          logger.error("Update book failed", { error: message, correlationId, stack: (e as Error).stack });
+          return res.status(statusCode).json({ error: "Internal Server Error", correlationId });
+        }
         res.status(statusCode).json({ error: message });
       }
     },
@@ -456,7 +475,9 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       }
       res.json({ message: t("favorites.added") });
     } catch (e) {
-      res.status(500).json({ error: (e as Error).message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Add favorite failed", { error: (e as Error).message, correlationId, stack: (e as Error).stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
@@ -491,7 +512,7 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       const unitPrice = toNumber(item.is_softcopy) === 1 && toNumber(item.price) <= 1 ? 0 : toNumber(item.price);
       return sum + unitPrice * toNumber(item.quantity, 1);
     }, 0);
-    const commission = Math.round(subtotal * 0.05);
+    const commission = Math.round(subtotal * getCommissionRate());
     res.json({ items, subtotal, commission, total: subtotal + commission });
   });
 
@@ -522,7 +543,8 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
   /** @route PUT /api/cart/:bookId — Update cart item quantity */
   app.put("/api/cart/:bookId", authMiddleware, async (req, res) => {
     const { quantity } = req.body;
-    await db.prepare("UPDATE cart SET quantity = ? WHERE user_id = ? AND book_id = ?").run(Math.max(1, Number(quantity)), req.userId, req.params.bookId);
+    const cappedQty = Math.min(10, Math.max(1, Math.floor(Number(quantity) || 1)));
+    await db.prepare("UPDATE cart SET quantity = ? WHERE user_id = ? AND book_id = ?").run(cappedQty, req.userId, req.params.bookId);
     res.json({ message: t("cart.quantity_updated") });
   });
 
@@ -558,7 +580,9 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       `).all(req.userId)) as any[];
       res.json({ reviews });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("PDF reviews fetch failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
@@ -657,7 +681,9 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       const booksWithFavorited = books.map((row: any) => ({ ...row, is_favorited: false }));
       res.json({ books: booksWithFavorited });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Recommendations fetch failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 
@@ -705,7 +731,9 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       
       res.json({ books: booksWithFavorited });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Similar books fetch failed", { error: e.message, correlationId, stack: e.stack });
+      res.status(500).json({ error: "Internal Server Error", correlationId });
     }
   });
 }

@@ -30,7 +30,7 @@ WebBrowser.maybeCompleteAuthSession();
 export default function CheckoutScreen() {
   const insets = useSafeAreaInsets();
   const { books } = useBooksState();
-  const { cart, cartTotal } = useCartState();
+  const { cart, cartTotal, placeOrder } = useCartState();
   const { profile, colors } = useSessionState();
   const { showAlert, showToast } = useMUI();
   const booksById = useMemo(() => {
@@ -54,9 +54,9 @@ export default function CheckoutScreen() {
   const hasSoftcopy = softcopyItems.length > 0;
   const [selectedMethod, setSelectedMethod] = useState<PayMethod>(null);
   const [processing, setProcessing] = useState(false);
-  const [step] = useState<"review" | "payment" | "processing" | "success">("review");
-  const [orderId] = useState("");
-  const [orderStatus] = useState<"pending" | "confirmed" | "delivered">("pending");
+  const [step, setStep] = useState<"review" | "payment" | "processing" | "success">("review");
+  const [orderId, setOrderId] = useState("");
+  const [orderStatus, setOrderStatus] = useState<"pending" | "confirmed" | "delivered">("pending");
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const bottomInset = Platform.OS === "web" ? 34 : insets.bottom;
 
@@ -88,14 +88,75 @@ export default function CheckoutScreen() {
       });
       return;
     }
+    void processPayment();
+  }
 
-    // "Coming Soon" popup for payments
-    showAlert({
-      title: "Coming Soon",
-      message: "Online payments are currently disabled and will be available in a future update.",
-      type: "info",
-      confirmText: "OK",
-    });
+  async function processPayment() {
+    const method = selectedMethod;
+    if (!method) return;
+
+    setProcessing(true);
+    setStep("processing");
+    try {
+      // 1. Create the pending order(s) from the cart (context refreshes orders/cart).
+      const placed = await placeOrder(method);
+      if (!placed?.id) throw new Error("Order could not be created.");
+      setOrderId(placed.id);
+
+      // 2. Free softcopy carts skip the gateway round-trip entirely.
+      if (isAllFreeSoftcopyCart) {
+        let status: OrderStatus = "pending";
+        try { status = await fetchOrderStatus(placed.id); } catch {}
+        setOrderStatus(status);
+        setStep("success");
+        return;
+      }
+
+      // 3. Initiate payment with the chosen gateway.
+      const base = getApiUrl().replace(/\/+$/, "");
+      let paymentUrl = "";
+      if (method === "esewa") {
+        const init = await initiateEsewaPaymentApi(
+          placed.id,
+          `${base}/api/payments/esewa/callback`,
+          `${base}/api/payments/esewa/callback`,
+        );
+        paymentUrl = init.paymentUrl || init.checkoutUrl;
+      } else {
+        const init = await initiateKhaltiPaymentApi(placed.id, `${base}/app`, base);
+        paymentUrl = init.paymentUrl;
+      }
+      if (!paymentUrl) throw new Error("Payment could not be initiated.");
+
+      // 4. Hand off to the gateway in an in-app browser session.
+      setStep("payment");
+      try {
+        await WebBrowser.openBrowserAsync(paymentUrl);
+      } catch {}
+
+      // 5. Poll for server-side verification once the browser returns.
+      setStep("processing");
+      let finalStatus: OrderStatus = "pending";
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        try {
+          finalStatus = await fetchOrderStatus(placed.id);
+          if (finalStatus !== "pending") break;
+        } catch {}
+      }
+      setOrderStatus(finalStatus);
+      setStep("success");
+    } catch (error) {
+      showAlert({
+        title: "Payment Failed",
+        message: error instanceof Error ? error.message : "Something went wrong while placing your order.",
+        type: "error",
+        confirmText: "OK",
+      });
+      setStep("review");
+    } finally {
+      setProcessing(false);
+    }
   }
 
   if (step === "processing") {

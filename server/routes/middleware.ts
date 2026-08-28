@@ -4,6 +4,7 @@
  */
 import type { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
+import crypto from "crypto";
 import { db } from "../database";
 import { asBooleanDbFlag } from "./helpers";
 import { getCache, setCache } from "../redis";
@@ -19,11 +20,21 @@ const IS_PRODUCTION = process.env.NODE_ENV === "production";
 const MIN_JWT_SECRET_LENGTH = 32;
 
 let JWT_SECRET = process.env.JWT_SECRET?.trim() || "";
-if (!JWT_SECRET && !IS_PRODUCTION) {
-  JWT_SECRET = "mk-dev-insecure-jwt-secret-change-me";
-}
 if (!JWT_SECRET) {
-  throw new Error(`FATAL: JWT_SECRET environment variable is required in production. Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`);
+  if (IS_PRODUCTION) {
+    throw new Error(`FATAL: JWT_SECRET environment variable is required in production. Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`);
+  }
+  // Non-production: if JWT_SECRET not set, generate an ephemeral random value.
+  // No hardcoded string literal is used — avoids secret-in-source.
+  // Warn so developer knows to set a stable value for persistent sessions.
+  if (process.env.NODE_ENV === "test") {
+    // Test must set JWT_SECRET explicitly via .env.test; warn if missing but allow ephemeral fallback for unit logic
+    JWT_SECRET = crypto.randomBytes(32).toString("hex");
+    console.warn("WARNING: JWT_SECRET not set in test — using ephemeral random secret. Set JWT_SECRET in .env.test for deterministic tests.");
+  } else {
+    JWT_SECRET = crypto.randomBytes(32).toString("hex");
+    console.warn("WARNING: JWT_SECRET not set — using ephemeral random secret for this run. Set JWT_SECRET in .env for stable sessions.");
+  }
 }
 if (IS_PRODUCTION && JWT_SECRET.length < MIN_JWT_SECRET_LENGTH) {
   throw new Error(`FATAL: JWT_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters in production`);
@@ -35,7 +46,8 @@ export { JWT_SECRET, IS_PRODUCTION };
  * Requires a valid JWT token. Sets `req.userId` on success.
  */
 export async function authMiddleware(req: Request, res: Response, next: NextFunction) {
-  const token = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.token;
+  // Auth is Bearer-header only. Do NOT fall back to cookies — cookies would require httpOnly/secure/sameSite and are not issued by this server.
+  const token = req.headers.authorization?.replace("Bearer ", "");
   if (!token) return res.status(401).json({ error: "Not authenticated" });
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
@@ -56,7 +68,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
  * Requires a valid JWT token AND admin privileges.
  */
 export async function adminMiddleware(req: Request, res: Response, next: NextFunction) {
-  const token = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.token;
+  const token = req.headers.authorization?.replace("Bearer ", "");
   if (!token) return res.status(401).json({ error: "Not authenticated" });
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
@@ -82,7 +94,7 @@ export async function adminMiddleware(req: Request, res: Response, next: NextFun
  * Optionally extracts userId from JWT if present (does not require auth).
  */
 export async function optionalAuth(req: Request, _res: Response, next: NextFunction) {
-  const token = req.headers.authorization?.replace("Bearer ", "") || req.cookies?.token;
+  const token = req.headers.authorization?.replace("Bearer ", "");
   if (token) {
     try {
       const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;

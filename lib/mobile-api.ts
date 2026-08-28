@@ -5,6 +5,7 @@ import { getApiUrlCandidates, markApiBaseUrlHealthy, getApiUrl } from "@/lib/que
 import { optimizeImageForUpload, optimizePdfForUpload } from "@/lib/media-optimizer";
 
 export const AUTH_TOKEN_KEY = "mk_token";
+export const REFRESH_TOKEN_KEY = "mk_refresh_token";
 let secureStoreWarningShown = false;
 
 function logSecureStoreFallback(error: unknown) {
@@ -48,7 +49,17 @@ export async function setAuthToken(token: string) {
     await SecureStore.setItemAsync(AUTH_TOKEN_KEY, token);
   } catch (error) {
     logSecureStoreFallback(error);
-    await AsyncStorage.setItem(AUTH_TOKEN_KEY, token);
+    // Only fall back to AsyncStorage on web or Expo Go where SecureStore is unavailable.
+    // On native devices, SecureStore should succeed; falling back would store tokens in plaintext
+    // AsyncStorage (accessible to JS/XSS, backups) — avoid silently downgrading security.
+    const message = error instanceof Error ? error.message : String(error);
+    const isExpectedFallback = Platform.OS === "web" || message.includes("ExpoSecureStore") || message.includes("is not a function");
+    if (isExpectedFallback) {
+      await AsyncStorage.setItem(AUTH_TOKEN_KEY, token);
+    } else {
+      console.error("[AuthToken] SecureStore set failed — not falling back to insecure storage", error);
+      throw error;
+    }
   }
 }
 
@@ -59,6 +70,49 @@ export async function clearAuthToken() {
     logSecureStoreFallback(error);
   }
   await AsyncStorage.removeItem(AUTH_TOKEN_KEY);
+}
+
+async function getRefreshToken() {
+  try {
+    return await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
+  } catch (error) {
+    logSecureStoreFallback(error);
+    try {
+      return await AsyncStorage.getItem(REFRESH_TOKEN_KEY);
+    } catch (asyncError) {
+      console.error("[RefreshToken] AsyncStorage fallback failed", asyncError);
+      return null;
+    }
+  }
+}
+
+export async function setRefreshToken(token: string) {
+  try {
+    await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, token);
+  } catch (error) {
+    logSecureStoreFallback(error);
+    const message = error instanceof Error ? error.message : String(error);
+    const isExpectedFallback = Platform.OS === "web" || message.includes("ExpoSecureStore") || message.includes("is not a function");
+    if (isExpectedFallback) {
+      await AsyncStorage.setItem(REFRESH_TOKEN_KEY, token);
+    } else {
+      console.error("[RefreshToken] SecureStore set failed — not falling back to insecure storage", error);
+      throw error;
+    }
+  }
+}
+
+export async function getStoredRefreshToken() {
+  return getRefreshToken();
+}
+
+export async function clearStoredRefreshToken() {
+  try {
+    await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
+  } catch (error) {
+    logSecureStoreFallback(error);
+  }
+  await AsyncStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
 /** Request timeout per URL candidate — keep low for fast failure feedback. */
@@ -176,6 +230,51 @@ async function parseError(response: Response) {
   }
 }
 
+/**
+ * Exchange the stored refresh token for a new token pair.
+ * Single-flight: concurrent 401s wait on one refresh instead of stampeding.
+ */
+let refreshInFlight: Promise<boolean> | null = null;
+
+export function tryRefreshAccessToken(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
+
+  refreshInFlight = (async () => {
+    const refreshToken = (await getRefreshToken())?.trim();
+    if (!refreshToken) return false;
+
+    try {
+      const response = await fetch(buildUrl("/api/auth/refresh"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken }),
+        signal: AbortSignal.timeout(PER_CANDIDATE_TIMEOUT_MS),
+      });
+      if (!response.ok) return false;
+
+      const data = (await response.json()) as {
+        token?: string;
+        refreshToken?: string;
+      };
+      if (!data.token) return false;
+
+      await setAuthToken(data.token);
+      if (data.refreshToken) {
+        await setRefreshToken(data.refreshToken);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  refreshInFlight.finally(() => {
+    if (refreshInFlight) refreshInFlight = null;
+  }).catch(() => {});
+
+  return refreshInFlight;
+}
+
 export async function apiRequest<T>({
   path,
   method = "GET",
@@ -184,6 +283,7 @@ export async function apiRequest<T>({
   body,
   headers,
   signal,
+  allowAuthRefresh = true,
 }: {
   path: string;
   method?: RequestMethod;
@@ -192,6 +292,8 @@ export async function apiRequest<T>({
   body?: unknown;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  /** Internal guard so a retried request never triggers another refresh. */
+  allowAuthRefresh?: boolean;
 }): Promise<T> {
   const requestHeaders: Record<string, string> = { ...(headers || {}) };
 
@@ -267,9 +369,24 @@ export async function apiRequest<T>({
       }
 
       if (!response.ok) {
-        if (auth && response.status === 401) {
-          // Token can become stale after server secret rotation; force clean session.
+        if (auth && response.status === 401 && allowAuthRefresh && !isAuthPath(path)) {
+          // Access token likely expired; rotate it and retry once before giving up.
+          const refreshed = await tryRefreshAccessToken();
+          if (refreshed) {
+            return apiRequest<T>({
+              path,
+              method,
+              auth,
+              params,
+              body,
+              headers,
+              signal,
+              allowAuthRefresh: false,
+            });
+          }
+          // Refresh failed (revoked/expired): force clean session as before.
           await clearAuthToken();
+          await clearStoredRefreshToken();
         }
         throw new Error(await parseError(response));
       }
@@ -298,6 +415,7 @@ export async function apiRequest<T>({
 export async function loginApi(email: string, password: string) {
   return apiRequest<{
     token?: string;
+    refreshToken?: string;
     requiresTwoFactor?: boolean;
     message?: string;
     devTwoFactorCode?: string;
@@ -306,6 +424,30 @@ export async function loginApi(email: string, password: string) {
     path: "/api/auth/login",
     method: "POST",
     body: { email, password },
+  });
+}
+
+export async function socialLoginApi(
+  provider: "google",
+  payload: { idToken?: string; accessToken?: string; email?: string; name?: string },
+) {
+  return apiRequest<{
+    token: string;
+    refreshToken?: string;
+    user: Record<string, unknown>;
+    isNewUser?: boolean;
+  }>({
+    path: "/api/auth/social",
+    method: "POST",
+    body: { provider, ...payload },
+  });
+}
+
+export async function logoutApi(refreshToken?: string) {
+  return apiRequest<{ message: string }>({
+    path: "/api/auth/logout",
+    method: "POST",
+    body: { refreshToken },
   });
 }
 
@@ -361,31 +503,6 @@ export async function resendVerificationApi(email: string) {
     path: "/api/auth/resend-verification",
     method: "POST",
     body: { email },
-  });
-}
-
-export async function socialLoginApi(
-  provider: "google",
-  payload: {
-    idToken?: string;
-    accessToken?: string;
-    email?: string;
-    name?: string;
-  },
-) {
-  return apiRequest<{
-    token: string;
-    user: Record<string, unknown>;
-  }>({
-    path: "/api/auth/social",
-    method: "POST",
-    body: {
-      provider,
-      idToken: payload.idToken,
-      accessToken: payload.accessToken,
-      email: payload.email,
-      name: payload.name,
-    },
   });
 }
 
@@ -1098,6 +1215,15 @@ export async function registerPushTokenApi(token: string, platform?: string) {
     method: "POST",
     auth: true,
     body: { token, platform },
+  });
+}
+
+export async function sendSupportChatApi(message: string) {
+  return apiRequest<{ success: boolean; answer: string; suggestions: string[] }>({
+    path: "/api/support/chat",
+    method: "POST",
+    auth: false,
+    body: { message },
   });
 }
 

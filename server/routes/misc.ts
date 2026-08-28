@@ -5,27 +5,37 @@
  * @route POST /api/reports
  * @route GET  /api/badges
  * @route GET  /api/stats
+ * @route POST /api/support/chat
  * @route PUT  /api/location
- * @route GET  /healthz
+ * @route GET /healthz
  * @route GET  /readyz
- * @route GET  /metrics
+ * @route GET  /metrics (token-gated)
  * @route POST /api/internal/db/backup
  */
 import type { Express } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { db } from "../database";
 import { createDatabaseBackup, pruneOldBackups } from "../database";
-import { authMiddleware } from "./middleware";
-import { parseBody } from "./helpers";
-import { updateLocationSchema } from "./schemas";
+import { authMiddleware, optionalAuth } from "./middleware";
+import { parseBody, resolveUserId } from "./helpers";
+import { buildSupportBotReply } from "./helpers";
+import { updateLocationSchema, aiChatSchema } from "./schemas";
+import { sanitizeInput } from "../utils/sanitize";
 import t from "../i18n";
 import logger from "../utils/logger";
 
 export function registerMiscRoutes(app: Express) {
   /** @route POST /api/reports — Submit a user report */
   app.post("/api/reports", authMiddleware, async (req, res) => {
-    const { reportedUserId, reportType, description } = req.body;
-    await db.prepare("INSERT INTO reports (id, reporter_id, reported_user_id, report_type, description) VALUES (?, ?, ?, ?, ?)").run(uuidv4(), req.userId, reportedUserId || null, reportType, description || "");
+    const sanitized = sanitizeInput(req.body) as any;
+    const { reportedUserId, reportType, description } = sanitized;
+    const sanitizedType = typeof reportType === "string" ? String(reportType).slice(0, 64) : "other";
+    const sanitizedDesc = typeof description === "string" ? String(description).slice(0, 2000) : "";
+    let resolvedReportedId: string | null = null;
+    if (reportedUserId) {
+      resolvedReportedId = await resolveUserId(String(reportedUserId));
+    }
+    await db.prepare("INSERT INTO reports (id, reporter_id, reported_user_id, report_type, description) VALUES (?, ?, ?, ?, ?)").run(uuidv4(), req.userId, resolvedReportedId || null, sanitizedType, sanitizedDesc || "");
     res.json({ message: t("reports.submitted") });
   });
 
@@ -56,6 +66,24 @@ export function registerMiscRoutes(app: Express) {
     res.json({ activeBooks: totalBooks.c, users: totalUsers.c, soldBooks: totalSold.c });
   });
 
+  /** @route POST /api/support/chat — Support chatbot reply (keyword-matched) */
+  app.post("/api/support/chat", optionalAuth, async (req, res) => {
+    const input = parseBody(aiChatSchema, req.body, res);
+    if (!input) return;
+    try {
+      const answer = buildSupportBotReply(input.message);
+      const suggestions = [
+        "How do I sell a book?",
+        "Which payments do you accept?",
+        "How do I report a scam?",
+      ];
+      res.json({ success: true, answer, suggestions });
+    } catch (error) {
+      logger.error("Support chat failed", { error });
+      res.status(500).json({ error: t("general.server_error") });
+    }
+  });
+
   /** @route PUT /api/location — Update current user's location */
   app.put("/api/location", authMiddleware, async (req, res) => {
     const input = parseBody(updateLocationSchema, req.body, res);
@@ -77,13 +105,22 @@ export function registerMiscRoutes(app: Express) {
       await db.prepare("SELECT 1 as ok").get();
       res.json({ status: "ready", timestamp: new Date().toISOString() });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Readiness check failed";
+      logger.error("Readiness check failed", { error: error instanceof Error ? error.message : String(error) });
+      // Avoid leaking internal error details (e.g., DB connection string) to client
+      const isProd = process.env.NODE_ENV === "production";
+      const message = isProd ? "Readiness check failed" : (error instanceof Error ? error.message : "Readiness check failed");
       res.status(503).json({ status: "not_ready", error: message });
     }
   });
 
-  /** @route GET /metrics — Basic platform metrics */
-  app.get("/metrics", async (_req, res) => {
+  /** @route GET /metrics — Platform metrics (requires ops shared secret) */
+  app.get("/metrics", async (req, res) => {
+    // Business counts must not be publicly readable; reuse the internal ops token.
+    const metricsToken = process.env.OPS_METRICS_TOKEN?.trim() || process.env.DB_BACKUP_TOKEN?.trim();
+    const providedToken = req.header("x-metrics-token")?.trim();
+    if (!metricsToken || providedToken !== metricsToken) {
+      return res.status(401).json({ error: "Unauthorized metrics request" });
+    }
     try {
       const users = await db.prepare("SELECT COUNT(*) as count FROM users").get();
       const books = await db.prepare("SELECT COUNT(*) as count FROM books").get();
@@ -100,7 +137,9 @@ export function registerMiscRoutes(app: Express) {
         },
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Metrics unavailable";
+      logger.error("Metrics failed", { error: error instanceof Error ? error.message : String(error) });
+      const isProd = process.env.NODE_ENV === "production";
+      const message = isProd ? "Metrics unavailable" : (error instanceof Error ? error.message : "Metrics unavailable");
       return res.status(500).json({ error: message });
     }
   });
@@ -117,7 +156,9 @@ export function registerMiscRoutes(app: Express) {
       const prune = await pruneOldBackups();
       return res.json({ ok: true, backup, prune });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Backup failed";
+      logger.error("Backup failed", { error: error instanceof Error ? error.message : String(error) });
+      const isProd = process.env.NODE_ENV === "production";
+      const message = isProd ? "Backup failed" : (error instanceof Error ? error.message : "Backup failed");
       return res.status(500).json({ error: message });
     }
   });

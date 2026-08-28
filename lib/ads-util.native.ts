@@ -20,7 +20,7 @@ export async function runRewardedAd(): Promise<boolean | "SDK_MISSING" | "TIMEOU
 
     // If SDK is missing (e.g. Expo Go), do not unlock any feature.
     if (!adsModule) {
-        console.log("AdMob SDK missing. Rewarded ad cannot be shown.");
+        if (__DEV__) console.log("AdMob SDK missing. Rewarded ad cannot be shown.");
         return "SDK_MISSING";
     }
 
@@ -31,7 +31,7 @@ export async function runRewardedAd(): Promise<boolean | "SDK_MISSING" | "TIMEOU
         return false;
     }
 
-    console.log("Starting rewarded ad for unit:", adUnitId);
+    if (__DEV__) console.log("Starting rewarded ad for unit:", adUnitId);
 
     return new Promise<boolean | "TIMEOUT">((resolve) => {
         let rewarded = false;
@@ -69,7 +69,7 @@ export async function runRewardedAd(): Promise<boolean | "SDK_MISSING" | "TIMEOU
 
             unsubLoaded = ad.addAdEventListener(RewardedAdEventType.LOADED, async () => {
                 if (isResolved) return;
-                console.log("Rewarded ad loaded, showing now...");
+                if (__DEV__) console.log("Rewarded ad loaded, showing now...");
                 try {
                     await ad.show();
                 } catch (e) {
@@ -83,12 +83,12 @@ export async function runRewardedAd(): Promise<boolean | "SDK_MISSING" | "TIMEOU
             });
 
             unsubReward = ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
-                console.log("User earned reward!");
+                if (__DEV__) console.log("User earned reward!");
                 rewarded = true;
             });
 
             unsubClosed = ad.addAdEventListener(AdEventType.CLOSED, () => {
-                console.log("Rewarded ad closed. Success:", rewarded);
+                if (__DEV__) console.log("Rewarded ad closed. Success:", rewarded);
                 cleanup();
                 if (!isResolved) {
                     isResolved = true;

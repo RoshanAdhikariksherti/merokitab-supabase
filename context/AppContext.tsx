@@ -27,6 +27,8 @@ import {
   getChatMessagesApi,
   getChatsApi,
   getStoredAuthToken,
+  getStoredRefreshToken,
+  logoutApi,
   getSecureItem,
   setSecureItem,
   removeSecureItem,
@@ -43,6 +45,8 @@ import {
   sendChatImageApi,
   sendChatMessageApi,
   setAuthToken,
+  setRefreshToken,
+  clearStoredRefreshToken,
   signupApi,
   socialLoginApi,
   updateLocationApi,
@@ -850,9 +854,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const isDevelopment = __DEV__;
 
   const developmentLog = (message: string, data?: any) => {
-    if (isDevelopment || process.env.EXPO_PUBLIC_DEBUG_GOOGLE_AUTH === "true") {
-      console.log(`[GoogleAuth:${Platform.OS}] ${message}`, data || "");
-    }
+    // Debug logs must never run in production — gate strictly on __DEV__
+    if (!isDevelopment) return;
+    console.log(`[GoogleAuth:${Platform.OS}] ${message}`, data || "");
   };
   // Force direct browser auth for all Android users. 
   // This bypasses the blocked auth.expo.io proxy in restricted regions.
@@ -919,7 +923,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // For mobile, always use Expo proxy
     return `https://auth.expo.io/@merokitabs-organization/merokitab`;
   }, [googleRedirectUri, isWeb]);
-  const shouldLogGoogleAuthDebug = process.env.EXPO_PUBLIC_DEBUG_GOOGLE_AUTH === "true";
+  const shouldLogGoogleAuthDebug = isDevelopment && process.env.EXPO_PUBLIC_DEBUG_GOOGLE_AUTH === "true";
 
   const markRefresh = useCallback((bucket: RefreshBucket) => {
     lastRefreshAtRef.current[bucket] = Date.now();
@@ -981,6 +985,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       { idToken, accessToken, name: "Google User" },
     );
     await setAuthToken(response.token);
+    if (response.refreshToken) {
+      await setRefreshToken(response.refreshToken);
+    }
     setHasSeenOnboardingState(true);
     await AsyncStorage.setItem("mk_onboarding", "true");
     await removeSecureItem(GOOGLE_PKCE_STORAGE_KEY);
@@ -1816,6 +1823,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
       await setAuthToken(response.token);
+      if (response.refreshToken) {
+        await setRefreshToken(response.refreshToken);
+      }
       await refreshProfile();
       setIsLoggedIn(true);
       void trackFunnelStep("login", "success", { durationMs: Date.now() - startedAt });
@@ -1875,6 +1885,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const email = await getStableSocialEmail("google");
           const devResponse = await socialLoginApi("google", { email, name: "Google User" });
           await setAuthToken(devResponse.token);
+          if (devResponse.refreshToken) {
+            await setRefreshToken(devResponse.refreshToken);
+          }
           setHasSeenOnboardingState(true);
           await AsyncStorage.setItem("mk_onboarding", "true");
           await refreshProfile();
@@ -2167,7 +2180,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // auto-complete effect does not re-login with stale tokens.
     hasUserLoggedOutRef.current = true;
     disconnectRealtime();
+    // Best-effort server-side revocation of the refresh token before clearing.
+    const storedRefreshToken = await getStoredRefreshToken();
+    if (storedRefreshToken) {
+      void logoutApi(storedRefreshToken).catch(() => {});
+    }
     await clearAuthToken();
+    await clearStoredRefreshToken();
     await AsyncStorage.removeItem(PUSH_TOKEN_CACHE_KEY);
     setIsLoggedIn(false);
     setCart([]);

@@ -1,0 +1,1531 @@
+# MASTER PROMPT — COMPLETE PROJECT DOCUMENTATION, CODE AUDIT & WORKING-MECHANISM REPORT
+
+You are a **senior software architect, code auditor, technical documentation engineer, performance engineer, and QA engineer**.
+
+Your task is to deeply inspect the **entire existing project/codebase** and generate a **complete, accurate, lightweight, fast, self-contained HTML documentation report**.
+
+The final deliverable must be:
+
+**`PROJECT_TECHNICAL_DOCUMENTATION_REPORT.html`**
+
+The report must document what the project **actually contains and actually does**, not what you assume it does.
+
+---
+
+# 1. PRIMARY OBJECTIVE
+
+Analyze the complete project from the root directory and produce a professional technical audit covering:
+
+1. Project overview
+2. Complete working mechanism
+3. Application architecture
+4. Technologies used
+5. Frameworks and libraries
+6. Runtime requirements
+7. Directory/file structure
+8. Application entry points
+9. Frontend architecture
+10. Backend architecture
+11. Database architecture
+12. API architecture
+13. Authentication/authorization
+14. State management
+15. Navigation/routing
+16. Data flow
+17. Request/response flow
+18. External services
+19. Environment variables
+20. Build system
+21. Development workflow
+22. Production workflow
+23. Deployment mechanism
+24. Existing features
+25. Partially implemented features
+26. Broken features
+27. Unused code
+28. Dead code
+29. Duplicate code
+30. Placeholder code
+31. TODO/FIXME code
+32. Mock/demo data
+33. Incomplete APIs
+34. Unused dependencies
+35. Security issues
+36. Performance issues
+37. Error handling
+38. Logging
+39. Testing
+40. Build status
+41. Known limitations
+42. Technical debt
+43. Missing functionality
+44. Recommended improvements
+45. Production-readiness assessment
+46. Complete execution flow
+47. Complete feature-by-feature status
+48. Dependency analysis
+49. Code health analysis
+50. Final project health score
+
+---
+
+# 2. IMPORTANT RULE — NEVER INVENT INFORMATION
+
+Do NOT assume a feature exists simply because:
+
+* a button exists
+* a screen exists
+* a route exists
+* a function name suggests it exists
+* a TODO says it will exist
+* documentation claims it exists
+* an API endpoint is defined
+* a database table exists
+
+Verify functionality from the actual implementation.
+
+Every feature must be classified as one of:
+
+*  Fully Working
+*  Partially Working
+*  Broken
+*  UI Only
+*  Backend Only
+*  Implemented but Untested
+*  Mock/Demo
+*  Deprecated
+*  Not Implemented
+
+Do not mark something as "working" unless the implementation provides sufficient evidence.
+
+---
+
+# 3. FIRST: DISCOVER THE PROJECT
+
+Before writing documentation, inspect the complete project.
+
+Identify:
+
+* project type
+* programming languages
+* frameworks
+* package managers
+* build tools
+* runtime environments
+* operating-system requirements
+* mobile/web/desktop/backend components
+* databases
+* external APIs
+* authentication providers
+* cloud services
+* AI/ML services
+* storage services
+* analytics
+* payment systems
+* notification systems
+
+Inspect all relevant files including, where applicable:
+
+* package.json
+* pnpm-lock.yaml
+* package-lock.json
+* yarn.lock
+* bun.lock
+* pubspec.yaml
+* requirements.txt
+* pyproject.toml
+* Cargo.toml
+* pom.xml
+* build.gradle
+* settings.gradle
+* Android files
+* iOS files
+* Docker files
+* docker-compose files
+* .env.example
+* configuration files
+* source files
+* database migrations
+* schema files
+* API definitions
+* README files
+* scripts
+* CI/CD configuration
+* test files
+* assets
+* documentation
+
+Do not stop after reading the README.
+
+---
+
+
+==========================================================		===========================================================		===================================
+
+
+
+# 4. PROJECT STRUCTURE ANALYSIS
+
+Create a complete project tree.
+
+Example:
+
+```text
+project/
+├── src/
+│   ├── components/
+│   ├── screens/
+│   ├── services/
+│   ├── hooks/
+│   └── utils/
+├── backend/
+│   ├── routes/
+│   ├── controllers/
+│   ├── services/
+│   └── models/
+├── database/
+├── tests/
+├── assets/
+└── configuration/
+```
+
+For every important directory explain:
+
+* purpose
+* important files
+* responsibility
+* dependencies
+* whether actively used
+
+Do not list thousands of generated dependency files individually.
+
+Group generated/vendor files intelligently.
+
+---
+
+# 5. COMPLETE WORKING MECHANISM
+
+Explain exactly how the application works from startup to shutdown.
+
+Document:
+
+## Startup
+
+Explain:
+
+```text
+User launches application
+        ↓
+Runtime initializes
+        ↓
+Configuration loaded
+        ↓
+Environment variables loaded
+        ↓
+Dependencies initialized
+        ↓
+Database initialized
+        ↓
+API/server initialized
+        ↓
+Application UI initialized
+        ↓
+Initial data loaded
+        ↓
+Application ready
+```
+
+Replace the example flow with the project's actual flow.
+
+---
+
+# 6. COMPLETE USER FLOW
+
+Document actual user flows.
+
+For example:
+
+```text
+Launch
+ ↓
+Splash Screen
+ ↓
+Authentication
+ ↓
+Home
+ ↓
+Feature
+ ↓
+API Request
+ ↓
+Backend
+ ↓
+Database
+ ↓
+Response
+ ↓
+State Update
+ ↓
+UI Update
+```
+
+For every major feature explain:
+
+* user action
+* frontend handler
+* service/function called
+* API request
+* backend route
+* controller
+* service
+* database query
+* response
+* state update
+* UI result
+* error path
+
+---
+
+# 7. ARCHITECTURE
+
+Create a clear architecture diagram using lightweight HTML/CSS.
+
+Example:
+
+```text
+┌──────────────────────┐
+│       User           │
+└──────────┬───────────┘
+           ↓
+┌──────────────────────┐
+│     Frontend         │
+│ UI / Components      │
+└──────────┬───────────┘
+           ↓
+┌──────────────────────┐
+│ API / Service Layer  │
+└──────────┬───────────┘
+           ↓
+┌──────────────────────┐
+│ Backend              │
+│ Routes/Controllers   │
+└──────────┬───────────┘
+           ↓
+┌──────────────────────┐
+│ Database             │
+└──────────────────────┘
+```
+
+Create the actual architecture based on the project.
+
+---
+
+# 8. TECHNOLOGY INVENTORY
+
+Create a table containing:
+
+| Category | Technology | Version | Purpose | Used? | Evidence |
+| -------- | ---------- | ------- | ------- | ----- | -------- |
+
+Include:
+
+* programming languages
+* frameworks
+* UI libraries
+* state management
+* navigation
+* API libraries
+* database
+* ORM
+* authentication
+* storage
+* cloud services
+* AI services
+* testing tools
+* build tools
+* package manager
+* development tools
+
+Never invent versions.
+
+Read the actual dependency files.
+
+
+
+
+
+
+
+
+
+
+============================================   Done 		============================
+================================================================================================================
+
+
+---
+
+# 9. DEPENDENCY AUDIT
+
+Analyze all dependencies.
+
+Classify every significant dependency:
+
+### Actively Used
+
+Actually imported and used.
+
+### Installed but Unused
+
+Present in dependency configuration but apparently unused.
+
+### Indirect
+
+Required by another dependency.
+
+### Deprecated
+
+Old/deprecated package or API usage.
+
+### Potentially Dangerous
+
+Security-sensitive or suspicious dependency.
+
+### Duplicate
+
+Multiple packages performing substantially the same function.
+
+Report:
+
+* package name
+* installed version
+* purpose
+* evidence
+* usage locations
+* recommendation
+
+---
+
+# 10. CODE USAGE AUDIT
+
+Find:
+
+* unused imports
+* unused variables
+* unused functions
+* unused classes
+* unused components
+* unused hooks
+* unused services
+* unused routes
+* unused APIs
+* unused database models
+* unused configuration
+* dead files
+* duplicate implementations
+* unreachable code
+* commented-out code
+* old implementations
+
+For each item explain why it appears unused.
+
+Do not delete anything automatically.
+
+---
+
+# 11. PARTIAL CODE ANALYSIS
+
+Identify incomplete implementations.
+
+Search for:
+
+```text
+TODO
+FIXME
+XXX
+HACK
+NotImplemented
+throw new Error
+placeholder
+coming soon
+temporary
+mock
+dummy
+sample
+demo
+console.log
+alert(...)
+return null
+return {}
+return []
+```
+
+Also detect functions that:
+
+* have empty bodies
+* return placeholder values
+* don't handle errors
+* don't persist data
+* don't call the backend
+* contain fake responses
+* contain hardcoded values
+
+Classify them as:
+
+* complete
+* partial
+* placeholder
+* broken
+
+---
+
+
+======================================================		Done 		================================================
+=======================================================================		========================================================
+
+
+
+
+
+# 12. FEATURE AUDIT
+
+Create a complete feature matrix.
+
+| Feature | Frontend | Backend | Database | API | Status | Evidence |
+| ------- | -------- | ------- | -------- | --- | ------ | -------- |
+
+For every feature determine:
+
+### Fully Working
+
+Frontend + backend + required data flow are implemented.
+
+### Partially Working
+
+Some components exist but functionality is incomplete.
+
+### UI Only
+
+Visual interface exists without complete functionality.
+
+### Backend Only
+
+Backend functionality exists but frontend integration is missing.
+
+### Mock
+
+Feature uses fake/static/demo data.
+
+### Broken
+
+Implementation exists but currently fails.
+
+### Not Implemented
+
+Referenced/planned but absent.
+
+---
+
+# 13. API DOCUMENTATION
+
+Document every API endpoint discovered.
+
+Include:
+
+| Method | Endpoint | Purpose | Authentication | Request | Response | Backend Handler | Status |
+| ------ | -------- | ------- | -------------- | ------- | -------- | --------------- | ------ |
+
+Document:
+
+* GET
+* POST
+* PUT
+* PATCH
+* DELETE
+* WebSocket
+* GraphQL
+* RPC
+* server actions
+
+where applicable.
+
+For each endpoint identify:
+
+* route
+* controller
+* service
+* database operation
+* authentication
+* validation
+* error handling
+* frontend caller
+* status
+
+---
+
+# 14. DATABASE DOCUMENTATION
+
+Identify:
+
+* database technology
+* connection mechanism
+* ORM/query builder
+* schema
+* tables
+* collections
+* relationships
+* indexes
+* migrations
+* seed data
+
+Create:
+
+```text
+Application
+    ↓
+Database Client
+    ↓
+ORM / Query Layer
+    ↓
+Tables / Collections
+```
+
+For every important table/model explain:
+
+* fields
+* types
+* primary key
+* foreign keys
+* relationships
+* indexes
+* purpose
+* usage
+
+---
+
+# 15. ENVIRONMENT VARIABLES
+
+Analyze all environment configuration.
+
+Create:
+
+| Variable | Purpose | Required? | Used Where | Secret? | Default |
+| -------- | ------- | --------- | ---------- | ------- | ------- |
+
+NEVER expose actual secret values.
+
+Mask them:
+
+```text
+DATABASE_URL=********
+API_KEY=********
+JWT_SECRET=********
+```
+
+Never include:
+
+* passwords
+* API keys
+* tokens
+* private keys
+* credentials
+
+in the report.
+
+---
+
+# 16. SECURITY AUDIT
+
+Inspect for:
+
+* exposed API keys
+* hardcoded secrets
+* insecure HTTP
+* weak authentication
+* missing authorization
+* JWT problems
+* insecure storage
+* SQL injection
+* XSS
+* CSRF
+* path traversal
+* unsafe file upload
+* command injection
+* insecure CORS
+* debug endpoints
+* excessive permissions
+* sensitive logging
+* unsafe error messages
+
+Classify:
+
+* Critical
+* High
+* Medium
+* Low
+* Informational
+
+Do not claim a vulnerability without evidence.
+
+---
+
+
+
+
+
+
+
+
+================================================================================    DONE =================================================================================
+================================================================================    DONE =================================================================================
+
+
+# 17. PERFORMANCE AUDIT
+
+Analyze:
+
+* startup time risks
+* bundle size risks
+* large dependencies
+* unnecessary renders
+* expensive loops
+* blocking operations
+* inefficient database queries
+* unnecessary API requests
+* repeated requests
+* memory leaks
+* large assets
+* image optimization
+* caching
+* lazy loading
+* code splitting
+* unnecessary polling
+
+Give practical recommendations.
+
+Prioritize:
+
+1. High impact
+2. Low effort
+3. Safe changes
+
+---
+
+# 18. ERROR HANDLING
+
+Document:
+
+* global error handling
+* frontend error handling
+* backend error handling
+* API errors
+* network failures
+* database failures
+* authentication failures
+* validation failures
+* crash handling
+* logging
+
+Identify missing error handling.
+
+---
+
+# 19. TESTING AUDIT
+
+Inspect:
+
+* unit tests
+* integration tests
+* E2E tests
+* component tests
+* API tests
+* test scripts
+* coverage configuration
+
+Create:
+
+| Area | Tests Exist? | Coverage | Status |
+| ---- | ------------ | -------- | ------ |
+
+If tests cannot be executed, explicitly state:
+
+> Tests were not executed during static analysis.
+
+Never fabricate test results.
+
+---
+
+# 20. BUILD & RUN ANALYSIS
+
+Document the actual commands required to:
+
+### Install
+
+```bash
+...
+```
+
+### Development
+
+```bash
+...
+```
+
+### Test
+
+```bash
+...
+```
+
+### Build
+
+```bash
+...
+```
+
+### Production
+
+```bash
+...
+```
+
+Only include commands supported by the project's actual configuration.
+
+---
+
+# 21. PLATFORM SUPPORT
+
+Identify whether the project supports:
+
+* Windows
+* Linux
+* macOS
+* Android
+* iOS
+* Web
+* Docker
+* Cloud deployment
+
+Document actual support rather than assumed support.
+
+---
+
+# 22. DEPLOYMENT ANALYSIS
+
+Document:
+
+* hosting
+* build process
+* environment configuration
+* database deployment
+* API deployment
+* frontend deployment
+* mobile build
+* APK/AAB/IPA
+* CI/CD
+* Docker
+* production configuration
+
+Identify missing deployment requirements.
+
+---
+
+# 23. LOGGING AND DEBUG CODE
+
+Find:
+
+* console.log
+* console.error
+* debug prints
+* verbose logging
+* temporary logs
+* development-only code
+* debug flags
+
+Classify whether they should remain or be removed.
+
+---
+
+# 24. HARDCODED DATA
+
+Identify:
+
+* hardcoded URLs
+* hardcoded API endpoints
+* hardcoded credentials
+* hardcoded user data
+* fake users
+* static arrays
+* demo objects
+* fixed coordinates
+* fixed prices
+* hardcoded configuration
+
+Separate legitimate constants from problematic hardcoding.
+
+---
+
+# 25. DUPLICATE CODE
+
+Identify:
+
+* duplicate components
+* duplicate functions
+* duplicate API calls
+* duplicate business logic
+* duplicate styles
+* duplicate validation
+* duplicate utilities
+
+Explain consolidation opportunities.
+
+---
+
+============================================================== 			========================================
+=======================================================================================================================================
+
+
+
+# 26. DOCUMENT CODE DEPENDENCIES
+
+For important modules create relationships such as:
+
+```text
+Screen
+ ↓
+Hook
+ ↓
+Service
+ ↓
+API
+ ↓
+Controller
+ ↓
+Service
+ ↓
+Database
+```
+
+Show actual file paths where possible.
+
+Example:
+
+```text
+src/screens/Home.tsx
+        ↓
+src/hooks/usePlaces.ts
+        ↓
+src/services/placeService.ts
+        ↓
+GET /api/places
+        ↓
+server/routes/placeRoutes.ts
+        ↓
+server/controllers/placeController.ts
+        ↓
+database/placeRepository.ts
+```
+
+---
+
+# 27. FILE-BY-FILE DOCUMENTATION
+
+Document all important source files.
+
+Use:
+
+| File | Purpose | Imports | Used By | Status | Notes |
+| ---- | ------- | ------- | ------- | ------ | ----- |
+
+Do not create meaningless entries for generated dependency files.
+
+Prioritize:
+
+* source code
+* configuration
+* API
+* database
+* authentication
+* components
+* screens
+* services
+* utilities
+* tests
+* deployment
+
+---
+
+# 28. CODE QUALITY SCORE
+
+Calculate scores based on evidence.
+
+Provide:
+
+* Architecture: /10
+* Code quality: /10
+* Maintainability: /10
+* Security: /10
+* Performance: /10
+* Testing: /10
+* Documentation: /10
+* Deployment readiness: /10
+* Feature completeness: /10
+
+Then calculate an overall score.
+
+Explain the reasoning behind every score.
+
+Do not arbitrarily assign scores.
+
+---
+
+# 29. PRODUCTION READINESS
+
+Give one final classification:
+
+### 🟢 Production Ready
+
+or
+
+### 🟡 Needs Minor Fixes
+
+or
+
+### 🟠 Needs Significant Work
+
+or
+
+### 🔴 Not Production Ready
+
+Explain exactly why.
+
+---
+
+# 30. REQUIRED FINAL SECTIONS
+
+The HTML report MUST contain these sections:
+
+1. Executive Summary
+2. Project Identity
+3. Project Statistics
+4. Technology Stack
+5. Architecture
+6. Complete Working Mechanism
+7. Application Lifecycle
+8. User Flow
+9. Feature Matrix
+10. Directory Structure
+11. Important Files
+12. Frontend Architecture
+13. Backend Architecture
+14. API Documentation
+15. Database Documentation
+16. Authentication
+17. State Management
+18. Navigation
+19. Data Flow
+20. External Services
+21. Environment Variables
+22. Dependency Audit
+23. Unused Code
+24. Dead Code
+25. Duplicate Code
+26. Partial Code
+27. Mock/Demo Code
+28. TODO/FIXME Audit
+29. Hardcoded Values
+30. Security Audit
+31. Performance Audit
+32. Error Handling
+33. Logging
+34. Testing
+35. Build Instructions
+36. Development Instructions
+37. Production Instructions
+38. Deployment
+39. Known Problems
+40. Technical Debt
+41. Missing Features
+42. Recommended Improvements
+43. Production Readiness
+44. Code Quality Score
+45. Final Audit Summary
+
+---
+
+# 31. HTML REQUIREMENTS
+
+Generate exactly one self-contained HTML file.
+
+The HTML must contain:
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+...
+</head>
+<body>
+...
+</body>
+</html>
+```
+
+Do NOT require:
+
+* React
+* Vue
+* Angular
+* Bootstrap
+* Tailwind CDN
+* external JavaScript
+* external CSS
+* external fonts
+* external images
+* external libraries
+* internet connection
+
+Everything must be contained inside the HTML.
+
+Use:
+
+* semantic HTML
+* embedded CSS
+* minimal vanilla JavaScript
+
+---
+
+# 32. LIGHTWEIGHT DESIGN
+
+The report must load extremely fast.
+
+Avoid:
+
+* huge JavaScript frameworks
+* external CDNs
+* huge images
+* animations that consume CPU
+* unnecessary SVGs
+* excessive shadows
+* enormous CSS
+* duplicated HTML
+
+Use a clean professional documentation dashboard.
+
+Target:
+
+* very small file size
+* instant local opening
+* smooth scrolling
+* minimal JavaScript
+* no network requests
+
+---
+
+# 33. UI DESIGN
+
+Create a professional modern technical-report interface.
+
+Include:
+
+### Header
+
+Project name
+
+Audit date
+
+Project type
+
+Overall health score
+
+Production readiness
+
+### Sidebar
+
+Sticky navigation:
+
+* Overview
+* Architecture
+* Technologies
+* Features
+* Files
+* APIs
+* Database
+* Dependencies
+* Unused Code
+* Partial Code
+* Security
+* Performance
+* Testing
+* Deployment
+* Recommendations
+* Final Summary
+
+### Main Content
+
+Use:
+
+* cards
+* tables
+* badges
+* expandable sections
+* code blocks
+* architecture diagrams
+* status indicators
+* progress bars
+* warnings
+* recommendations
+
+---
+
+# 34. DARK/LIGHT MODE
+
+Implement a lightweight theme switcher using vanilla JavaScript.
+
+Store the preference in localStorage.
+
+No external library.
+
+---
+
+# 35. SEARCH
+
+Add client-side report search.
+
+The user should be able to search:
+
+* file names
+* features
+* APIs
+* dependencies
+* technologies
+* problems
+* recommendations
+
+Use simple vanilla JavaScript.
+
+No backend.
+
+---
+
+# 36. TABLE FILTERING
+
+Where useful, add lightweight filtering for:
+
+* feature status
+* dependencies
+* security issues
+* files
+* APIs
+
+Do not make the UI unnecessarily complex.
+
+---
+
+# 37. CODE BLOCKS
+
+Use:
+
+```html
+<pre><code>...</code></pre>
+```
+
+Escape HTML safely.
+
+Do not expose secrets.
+
+---
+
+# 38. STATUS COLORS
+
+Use clear status badges:
+
+* green = working
+* yellow = partial
+* red = broken
+* gray = unused
+* blue = informational
+* purple = mock/demo
+
+Keep the design accessible and readable.
+
+---
+
+# 39. EVIDENCE REQUIREMENT
+
+For important findings provide evidence.
+
+Example:
+
+```text
+Finding:
+Unused dependency
+
+Evidence:
+package.json contains package X
+No imports/references found in source files.
+
+Recommendation:
+Remove package X after confirming it is not dynamically loaded.
+```
+
+Whenever possible include:
+
+* file path
+* function/class name
+* route
+* configuration key
+* line number
+
+Do not invent line numbers.
+
+---
+
+# 40. STATIC VS RUNTIME VERIFICATION
+
+Clearly distinguish:
+
+### Static Analysis
+
+What was discovered by inspecting source code.
+
+### Runtime Verification
+
+What was actually executed and verified.
+
+### Not Verified
+
+What could not be tested.
+
+Use labels such as:
+
+```text
+STATIC
+RUNTIME VERIFIED
+NOT VERIFIED
+```
+
+Never present static evidence as runtime testing.
+
+
+
+
+================================================================			=================================================
+================================================================			=================================================
+================================================================			=================================================
+
+
+
+---
+
+# 41. IF THE PROJECT HAS ERRORS
+
+Do NOT modify the project merely to hide errors.
+
+Document:
+
+```text
+Error
+Cause
+Affected Feature
+Evidence
+Severity
+Recommended Fix
+```
+
+If you can safely run diagnostic commands, do so.
+
+Do not claim "100% working" unless the project is actually verified.
+
+The goal is to produce a **100%-complete documentation/audit**, not to falsely claim the application itself is 100% bug-free.
+
+---
+
+# 42. IF CODE IS MISSING
+
+If a referenced file/function/module does not exist:
+
+```text
+❌ Missing Implementation
+```
+
+Document:
+
+* reference location
+* expected functionality
+* missing implementation
+* impact
+
+---
+
+# 43. IF CODE IS UNUSED
+
+Do not automatically remove it.
+
+Report:
+
+```text
+Unused Code Candidate
+File:
+Symbol:
+Evidence:
+Possible Reason:
+Risk of Removal:
+Recommendation:
+```
+
+Remember that dynamic imports/reflection/configuration can make apparently unused code active.
+
+---
+
+# 44. IF A FEATURE IS PARTIALLY IMPLEMENTED
+
+Document exactly what works and what does not.
+
+Example:
+
+```text
+Feature: User Profile
+
+Frontend:
+✅ Profile screen exists
+
+API:
+✅ GET /api/profile exists
+
+Database:
+✅ User model exists
+
+Update:
+❌ PUT /api/profile missing
+
+Status:
+🟡 Partially Working
+```
+
+---
+
+# 45. FINAL SUMMARY
+
+End the report with:
+
+## What Works
+
+List confirmed working functionality.
+
+## What Partially Works
+
+List incomplete functionality.
+
+## What Is Broken
+
+List verified problems.
+
+## What Is Unused
+
+List unused/dead code candidates.
+
+## What Is Missing
+
+List required missing functionality.
+
+## Highest Priority Fixes
+
+Rank:
+
+1. Critical
+2. High
+3. Medium
+4. Low
+
+## Recommended Roadmap
+
+Provide:
+
+### Phase 1 — Stabilization
+
+### Phase 2 — Completion
+
+### Phase 3 — Performance
+
+### Phase 4 — Security
+
+### Phase 5 — Testing
+
+### Phase 6 — Production Deployment
+
+---
+
+# 46. FINAL QUALITY RULE
+
+Before saving the HTML file, perform a documentation self-check.
+
+Verify:
+
+* every major directory analyzed
+* every major technology identified
+* dependencies inspected
+* features classified
+* APIs documented
+* database documented
+* authentication documented
+* environment variables documented
+* unused code analyzed
+* partial code analyzed
+* TODO/FIXME analyzed
+* security analyzed
+* performance analyzed
+* tests analyzed
+* deployment analyzed
+* build process analyzed
+* known problems documented
+* recommendations documented
+* evidence included
+* no secrets exposed
+* no external dependencies in HTML
+* HTML works offline
+* navigation works
+* search works
+* theme switch works
+* tables render correctly
+* code blocks render correctly
+* no broken HTML
+* no fabricated information
+
+---
+
+# 47. IMPORTANT OUTPUT REQUIREMENT
+
+Generate:
+
+```text
+PROJECT_TECHNICAL_DOCUMENTATION_REPORT.html
+```
+
+The file must be:
+
+* complete
+* professional
+* accurate
+* self-contained
+* offline-capable
+* lightweight
+* fast
+* searchable
+* responsive
+* readable
+* maintainable
+
+Do not provide a short summary instead of the report.
+
+Do not omit difficult parts of the codebase.
+
+Do not assume functionality.
+
+Do not fabricate runtime results.
+
+Do not expose secrets.
+
+Analyze first, then generate the final HTML report.
+
+The final response should provide the generated HTML file and a very short summary of what was analyzed.

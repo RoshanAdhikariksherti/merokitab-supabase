@@ -48,6 +48,8 @@ const baseNotifications = [
 
 describe('NotificationsScreen', () => {
   const mockSetNotifications = jest.fn();
+  const mockMarkNotificationRead = jest.fn();
+  const mockMarkNotificationsReadAll = jest.fn();
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -56,6 +58,8 @@ describe('NotificationsScreen', () => {
     (useNotificationsState as jest.Mock).mockReturnValue({
       notifications: baseNotifications,
       setNotifications: mockSetNotifications,
+      markNotificationRead: mockMarkNotificationRead,
+      markNotificationsReadAll: mockMarkNotificationsReadAll,
     });
   });
 
@@ -64,38 +68,47 @@ describe('NotificationsScreen', () => {
     jest.useRealTimers();
   });
 
-  it('renders unread badge and marks all as read when tapped', () => {
+  it('renders unread badge and marks all as read on server when tapped', () => {
     const { getByText } = render(<NotificationsScreen />);
 
     expect(getByText('2 unread')).toBeTruthy();
     fireEvent.press(getByText('Mark all read'));
 
-    expect(mockSetNotifications).toHaveBeenCalled();
-    const updater = mockSetNotifications.mock.calls[0][0];
-    const next = updater(baseNotifications);
-    expect(next.every((n: { read: boolean }) => n.read)).toBe(true);
+    expect(mockMarkNotificationsReadAll).toHaveBeenCalledTimes(1);
   });
 
-  it('navigates to chat thread when a chat notification is pressed', () => {
+  it('marks a single notification as read on server when pressed', () => {
     const { getByText } = render(<NotificationsScreen />);
 
     fireEvent.press(getByText('New message'));
 
-    expect(mockSetNotifications).toHaveBeenCalled();
+    expect(mockMarkNotificationRead).toHaveBeenCalledWith('n-chat');
     expect(router.push).toHaveBeenCalledWith({
       pathname: '/chat/[id]',
       params: { id: 'chat-42' },
     });
   });
 
-  it('auto-marks notifications as read after delay', () => {
+  it('auto-marks notifications as read on server after delay', () => {
     render(<NotificationsScreen />);
 
+    expect(mockMarkNotificationsReadAll).not.toHaveBeenCalled();
     jest.advanceTimersByTime(1500);
 
-    expect(mockSetNotifications).toHaveBeenCalled();
-    const updater = mockSetNotifications.mock.calls[mockSetNotifications.mock.calls.length - 1][0];
-    const next = updater(baseNotifications);
-    expect(next.every((n: { read: boolean }) => n.read)).toBe(true);
+    expect(mockMarkNotificationsReadAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call mark-all-read again once nothing is unread', () => {
+    (useNotificationsState as jest.Mock).mockReturnValue({
+      notifications: baseNotifications.map((n) => ({ ...n, read: true })),
+      setNotifications: mockSetNotifications,
+      markNotificationRead: mockMarkNotificationRead,
+      markNotificationsReadAll: mockMarkNotificationsReadAll,
+    });
+
+    render(<NotificationsScreen />);
+    jest.advanceTimersByTime(1500);
+
+    expect(mockMarkNotificationsReadAll).not.toHaveBeenCalled();
   });
 });

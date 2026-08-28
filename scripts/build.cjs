@@ -82,10 +82,10 @@ function prepareDirectories(timestamp) {
 function clearMetroCache() {
   console.log("Clearing Metro cache...");
 
-  const cacheDirs = [
-    ...fs.globSync(".metro-cache"),
-    ...fs.globSync("node_modules/.cache/metro"),
-  ];
+  // Literal paths, no glob patterns needed; fs.globSync would require Node >= 22.
+  const cacheDirs = [".metro-cache", "node_modules/.cache/metro"].filter((dir) =>
+    fs.existsSync(dir),
+  );
 
   for (const dir of cacheDirs) {
     fs.rmSync(dir, { recursive: true, force: true });

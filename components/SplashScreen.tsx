@@ -180,9 +180,11 @@ function ProgressBar({ onComplete }: { onComplete: () => void }) {
   const progress = useSharedValue(0);
 
   useEffect(() => {
+    // Short brand moment (~1.1s to full) instead of blocking the app for seconds;
+    // fonts load in parallel behind this gate via _layout's showApp check.
     progress.value = withDelay(
-      800,
-      withTiming(1, { duration: 1800, easing: Easing.bezier(0.4, 0, 0.2, 1) }, (finished) => {
+      250,
+      withTiming(1, { duration: 850, easing: Easing.bezier(0.4, 0, 0.2, 1) }, (finished) => {
         if (finished) runOnJS(onComplete)();
       })
     );
@@ -241,7 +243,7 @@ export default function MeroKitabSplash({ onFinish }: Props) {
 
   const handleProgressComplete = () => {
     // Fade out
-    overlayOut.value = withTiming(0, { duration: 500, easing: Easing.out(Easing.ease) }, (finished) => {
+    overlayOut.value = withTiming(0, { duration: 400, easing: Easing.out(Easing.ease) }, (finished) => {
       if (finished && onFinish) runOnJS(onFinish)();
     });
   };
@@ -339,8 +341,8 @@ export default function MeroKitabSplash({ onFinish }: Props) {
           style={[
             styles.divider,
             useAnimatedStyle(() => ({
-              opacity: withDelay(1000, withTiming(1, { duration: 600 })),
-              scaleX: withDelay(1000, withTiming(1, { duration: 800, easing: Easing.out(Easing.exp) })),
+              opacity: withDelay(700, withTiming(1, { duration: 500 })),
+              scaleX: withDelay(700, withTiming(1, { duration: 600, easing: Easing.out(Easing.exp) })),
             })),
           ]}
         />
@@ -352,8 +354,8 @@ export default function MeroKitabSplash({ onFinish }: Props) {
         <TypewriterText
           text="मेरो किताब"
           style={styles.devanagariLabel}
-          delay={1200}
-          duration={500}
+          delay={800}
+          duration={450}
         />
       </View>
 

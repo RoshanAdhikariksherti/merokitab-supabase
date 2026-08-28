@@ -39,10 +39,12 @@ import {
 import { authMiddleware, optionalAuth, IS_PRODUCTION, cacheMiddleware } from "./middleware";
 import { deleteCache, deleteCachePattern } from "../redis";
 import { encryptField, decryptField } from "../utils/encryption";
+import { escapeHtml } from "../utils/sanitize";
 import {
   parseBody,
   buildHashedToken,
   createNumericCode,
+  createSecureToken,
   addMinutes,
   boolFromUnknown,
   getSellerLevel,
@@ -71,7 +73,17 @@ import {
 import t from "../i18n";
 import logger from "../utils/logger";
 
-const ENABLE_SOCIAL_AUTH_TIMING_LOGS = process.env.SOCIAL_AUTH_TIMING_LOGS !== "false";
+const ENABLE_SOCIAL_AUTH_TIMING_LOGS = process.env.SOCIAL_AUTH_TIMING_LOGS === "true";
+
+/** Encode a value as a JS string literal that is safe inside a <script> block. */
+function toSafeJsString(value: string): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003C")
+    .replace(/>/g, "\\u003E")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
 
 function nowMs() {
   return Number(process.hrtime.bigint()) / 1_000_000;
@@ -108,8 +120,9 @@ export function registerAuthRoutes(app: Express) {
         ...(exposeDevToken ? { devEmailVerificationToken: verificationToken, devEmailVerificationCode: verificationToken } : {}),
       });
     } catch (e: any) {
-      logger.error("Signup verify error", { error: e.message });
-      return res.status(500).json({ error: t("auth.signup_failed"), message: e.message });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Signup verify error", { error: e.message, correlationId, stack: e.stack });
+      return res.status(500).json({ error: t("auth.signup_failed"), correlationId });
     }
   });
 
@@ -208,7 +221,7 @@ export function registerAuthRoutes(app: Express) {
       verificationCode: verificationToken,
     }).catch((err) => logger.error("Resend verification email error", { error: err instanceof Error ? err.message : err }));
 
-    const exposeDevToken = !IS_PRODUCTION && process.env.EXPOSE_DEV_TOKENS !== "false";
+    const exposeDevToken = !IS_PRODUCTION && process.env.EXPOSE_DEV_TOKENS === "true";
     return res.json({
       message: t("auth.verification_queued"),
       ...(exposeDevToken ? { devEmailVerificationToken: verificationToken, devEmailVerificationCode: verificationToken } : {}),
@@ -236,7 +249,7 @@ export function registerAuthRoutes(app: Express) {
             INSERT INTO two_factor_codes (id, user_id, code_hash, purpose, expires_at, used_at, created_at)
             VALUES (?, ?, ?, 'login', ?, NULL, NOW())
           `).run(uuidv4(), user.id, buildHashedToken(oneTimeCode), addMinutes(10));
-          const exposeDevToken = !IS_PRODUCTION && process.env.EXPOSE_DEV_TOKENS !== "false";
+          const exposeDevToken = !IS_PRODUCTION && process.env.EXPOSE_DEV_TOKENS === "true";
           return res.status(202).json({
             requiresTwoFactor: true,
             message: t("auth.2fa_required"),
@@ -290,7 +303,9 @@ export function registerAuthRoutes(app: Express) {
         },
       });
     } catch (e: any) {
-      return res.status(500).json({ error: e.message || "Login failed" });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Login error", { error: e instanceof Error ? e.message : String(e), correlationId, stack: (e as Error).stack });
+      return res.status(500).json({ error: t("general.server_error"), correlationId });
     }
   });
 
@@ -327,17 +342,18 @@ export function registerAuthRoutes(app: Express) {
     if (!user) {
       return res.json({ message: t("auth.password_reset_sent") });
     }
-    const resetToken = createNumericCode(6);
-    const resetCode = resetToken;
+    // Secure random token (256-bit, hex 64 chars), single-use, 15-min expiry per spec
+    const resetToken = createSecureToken(32);
+    const resetCode = resetToken.slice(0, 6);
     await db.prepare(`
       INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at)
       VALUES (?, ?, ?, ?, NOW())
-    `).run(uuidv4(), user.id, buildHashedToken(resetToken), addMinutes(30));
+    `).run(uuidv4(), user.id, buildHashedToken(resetToken), addMinutes(15));
 
     void sendPasswordResetEmail({ email: user.email, resetToken, resetCode })
       .catch((err) => logger.error("Password reset email error", { error: err instanceof Error ? err.message : err }));
 
-    const exposeDevToken = !IS_PRODUCTION && process.env.EXPOSE_DEV_TOKENS !== "false";
+    const exposeDevToken = !IS_PRODUCTION && process.env.EXPOSE_DEV_TOKENS === "true";
     return res.json({
       message: t("auth.password_reset_sent"),
       ...(exposeDevToken ? { devPasswordResetToken: resetToken, devResetCode: resetCode } : {}),
@@ -437,7 +453,7 @@ export function registerAuthRoutes(app: Express) {
       if (ENABLE_SOCIAL_AUTH_TIMING_LOGS) {
         logger.info("auth_social_route_timing", {
           provider: input.provider,
-          user_id: user.id,
+          user_id: "[REDACTED]",
           total_ms: Number((nowMs() - requestStartMs).toFixed(2)),
           ...timing,
         });
@@ -466,7 +482,9 @@ export function registerAuthRoutes(app: Express) {
           error: e?.message || "social auth failed",
         });
       }
-      return res.status(500).json({ error: e.message || t("auth.social_failed") });
+      const correlationId = (req as any).correlationId || uuidv4();
+      logger.error("Social auth error", { error: e instanceof Error ? e.message : String(e), correlationId, stack: (e as Error).stack });
+      return res.status(500).json({ error: t("auth.social_failed"), correlationId });
     }
   });
 
@@ -531,7 +549,14 @@ export function registerAuthRoutes(app: Express) {
       deepLink = `${uriBase}${combinedParams ? "?" + combinedParams : ""}`;
       if (state.startsWith("exp://")) expoGoLink = deepLink;
     }
+    // Query params and state are attacker-controllable; escape every reflection:
+    // HTML-escape for attribute contexts, JS-safe string encoding for <script>.
+    const safeDeepLinkAttr = escapeHtml(deepLink);
+    const safeExpoGoLinkAttr = escapeHtml(expoGoLink);
+    const safeDeepLinkJs = toSafeJsString(deepLink);
+    const safeExpoGoLinkJs = toSafeJsString(expoGoLink);
     res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'");
     res.send(`
       <!DOCTYPE html>
       <html>
@@ -555,9 +580,9 @@ export function registerAuthRoutes(app: Express) {
           <p>Redirecting back to the app...</p>
           <div id="fallback" style="display: none; margin-top: 15px;">
             <p style="font-size: 13px; color: #6b7280;">If you are not redirected automatically, click below.</p>
-            <a href="${deepLink}" class="btn">Open MeroKitab App</a>
+            <a href="${safeDeepLinkAttr}" class="btn">Open MeroKitab App</a>
             <br/>
-            <a href="${expoGoLink}" class="btn" style="background:#000;">Open in Expo Go</a>
+            <a href="${safeExpoGoLinkAttr}" class="btn" style="background:#000;">Open in Expo Go</a>
           </div>
         </div>
         <script>
@@ -565,9 +590,9 @@ export function registerAuthRoutes(app: Express) {
             window.opener.postMessage(window.location.search, '*');
             setTimeout(() => window.close(), 1500);
           } else {
-            window.location.href = "${deepLink}";
+            window.location.href = ${safeDeepLinkJs};
             setTimeout(() => {
-              window.location.href = "${expoGoLink}";
+              window.location.href = ${safeExpoGoLinkJs};
               document.getElementById('fallback').style.display = 'block';
             }, 2000);
           }
@@ -583,15 +608,36 @@ export function registerAuthRoutes(app: Express) {
     if (!user) return res.status(404).json({ error: t("auth.user_not_found") });
     const levelInfo = getSellerLevel(user.total_sold);
     const badges = await db.prepare("SELECT * FROM badges WHERE user_id = ?").all(user.id);
-    const { password, ...safeUser } = user;
-    // Decrypt sensitive fields
-    const decryptedUser = {
-      ...safeUser,
-      phone: safeUser.phone ? decryptField(safeUser.phone) : null,
-      address: safeUser.address ? decryptField(safeUser.address) : null,
-      location_name: safeUser.location_name ? decryptField(safeUser.location_name) : null,
+    // Field-level filtering: only return fields the client needs; never leak password hash, token_version, push_token, wallet internals
+    const filteredUser = {
+      id: user.id,
+      user_id: user.user_id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone ? decryptField(user.phone) : null,
+      address: user.address ? decryptField(user.address) : null,
+      location_name: user.location_name ? decryptField(user.location_name) : null,
+      latitude: user.latitude,
+      longitude: user.longitude,
+      bio: user.bio,
+      avatar_url: user.avatar_url,
+      instagram_url: user.instagram_url,
+      seller_level: user.seller_level,
+      total_sold: user.total_sold,
+      total_bought: user.total_bought,
+      rating: user.rating,
+      review_count: user.review_count,
+      is_verified: user.is_verified,
+      is_admin: user.is_admin,
+      role: user.role || "user",
+      email_verified: user.email_verified,
+      two_factor_enabled: user.two_factor_enabled,
+      theme: user.theme,
+      language: user.language,
+      auth_provider: user.auth_provider,
+      created_at: user.created_at,
     };
-    res.json({ ...decryptedUser, levelInfo, badges });
+    res.json({ ...filteredUser, levelInfo, badges });
   });
 
   /** @route PUT /api/auth/profile — Update user profile fields */
@@ -610,16 +656,37 @@ export function registerAuthRoutes(app: Express) {
       WHERE id = ?
     `).run(name, encryptedPhone, encryptedAddress, address, encryptedLocationName, bio, instagram_url, language, theme, req.userId);
     const user = await db.prepare("SELECT * FROM users WHERE id = ?").get(req.userId);
-    const { password, ...safeUser } = user;
-    // Decrypt sensitive fields for response
-    const decryptedUser = {
-      ...safeUser,
-      phone: safeUser.phone ? decryptField(safeUser.phone) : null,
-      address: safeUser.address ? decryptField(safeUser.address) : null,
-      location_name: safeUser.location_name ? decryptField(safeUser.location_name) : null,
+    // Return only whitelisted fields (same filter as GET /me)
+    const filteredUser = {
+      id: user.id,
+      user_id: user.user_id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone ? decryptField(user.phone) : null,
+      address: user.address ? decryptField(user.address) : null,
+      location_name: user.location_name ? decryptField(user.location_name) : null,
+      latitude: user.latitude,
+      longitude: user.longitude,
+      bio: user.bio,
+      avatar_url: user.avatar_url,
+      instagram_url: user.instagram_url,
+      seller_level: user.seller_level,
+      total_sold: user.total_sold,
+      total_bought: user.total_bought,
+      rating: user.rating,
+      review_count: user.review_count,
+      is_verified: user.is_verified,
+      is_admin: user.is_admin,
+      role: user.role || "user",
+      email_verified: user.email_verified,
+      two_factor_enabled: user.two_factor_enabled,
+      theme: user.theme,
+      language: user.language,
+      auth_provider: user.auth_provider,
+      created_at: user.created_at,
     };
     void deleteCache(`cache:/api/auth/me:${req.userId}`);
-    res.json(decryptedUser);
+    res.json(filteredUser);
   });
 
   /** @route PUT /api/auth/password — Change password (requires old password) */
@@ -693,6 +760,11 @@ export function registerAuthRoutes(app: Express) {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to process avatar image";
       const status = /image|invalid|dimension|signature/i.test(message) ? 400 : 500;
+      const correlationId = (req as any).correlationId || uuidv4();
+      if (status >= 500) {
+        logger.error("Avatar upload failed", { error: message, correlationId, stack: (error as Error).stack });
+        return res.status(status).json({ error: "Internal Server Error", correlationId });
+      }
       return res.status(status).json({ error: message });
     }
   });
@@ -710,23 +782,51 @@ export function registerAuthRoutes(app: Express) {
     res.json({ message: t("auth.account_deleted") });
   });
 
-  /** @route GET /api/privacy/export — Export all personal data as JSON */
+  /** @route GET /api/privacy/export — Export personal data as JSON (capped per table) */
   app.get("/api/privacy/export", authMiddleware, async (req, res) => {
     const userId = req.userId;
     const user = await db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
     if (!user) return res.status(404).json({ error: t("auth.user_not_found") });
-    const { password, ...safeProfile } = user;
+    // Whitelist profile fields — never expose password, token_version, push_token, wallet internals
+    const safeProfile = {
+      id: user.id,
+      user_id: user.user_id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone ? decryptField(user.phone) : null,
+      address: user.address ? decryptField(user.address) : null,
+      location_name: user.location_name ? decryptField(user.location_name) : null,
+      latitude: user.latitude,
+      longitude: user.longitude,
+      bio: user.bio,
+      avatar_url: user.avatar_url,
+      instagram_url: user.instagram_url,
+      seller_level: user.seller_level,
+      total_sold: user.total_sold,
+      total_bought: user.total_bought,
+      rating: user.rating,
+      review_count: user.review_count,
+      is_verified: user.is_verified,
+      role: user.role || "user",
+      email_verified: user.email_verified,
+      theme: user.theme,
+      language: user.language,
+      created_at: user.created_at,
+    };
+    // Caps keep the response bounded; the most recent records are exported first.
+    const EXPORT_LIMITS = { books: 1000, orders: 500, chats: 200, messages: 2000, transactions: 500, notifications: 500, favorites: 500, reports: 200 };
     const data = {
       profile: safeProfile,
-      booksListed: await db.prepare("SELECT * FROM books WHERE seller_id = ? ORDER BY created_at DESC").all(userId),
-      ordersBought: await db.prepare("SELECT * FROM orders WHERE buyer_id = ? ORDER BY created_at DESC").all(userId),
-      ordersSold: await db.prepare("SELECT * FROM orders WHERE seller_id = ? ORDER BY created_at DESC").all(userId),
-      chats: await db.prepare("SELECT * FROM chats WHERE participant1_id = ? OR participant2_id = ? ORDER BY last_message_at DESC").all(userId, userId),
-      messages: await db.prepare("SELECT * FROM messages WHERE sender_id = ? ORDER BY created_at DESC").all(userId),
-      transactions: await db.prepare("SELECT * FROM transactions WHERE user_id = ? ORDER BY created_at DESC").all(userId),
-      notifications: await db.prepare("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC").all(userId),
-      favorites: await db.prepare("SELECT * FROM favorites WHERE user_id = ? ORDER BY created_at DESC").all(userId),
-      reports: await db.prepare("SELECT * FROM reports WHERE reporter_id = ? OR reported_user_id = ? ORDER BY created_at DESC").all(userId, userId),
+      booksListed: await db.prepare("SELECT id, title, author, description, price, category, categories, condition, is_softcopy, status, image_url, pdf_url, created_at FROM books WHERE seller_id = ? ORDER BY created_at DESC LIMIT ?").all(userId, EXPORT_LIMITS.books),
+      ordersBought: await db.prepare("SELECT id, order_number, total_amount, commission, payment_method, payment_status, created_at FROM orders WHERE buyer_id = ? ORDER BY created_at DESC LIMIT ?").all(userId, EXPORT_LIMITS.orders),
+      ordersSold: await db.prepare("SELECT id, order_number, total_amount, commission, payment_method, payment_status, created_at FROM orders WHERE seller_id = ? ORDER BY created_at DESC LIMIT ?").all(userId, EXPORT_LIMITS.orders),
+      chats: await db.prepare("SELECT id, participant1_id, participant2_id, book_id, last_message_at, created_at FROM chats WHERE participant1_id = ? OR participant2_id = ? ORDER BY last_message_at DESC LIMIT ?").all(userId, userId, EXPORT_LIMITS.chats),
+      messages: await db.prepare("SELECT id, chat_id, sender_id, content, message_type, is_read, created_at FROM messages WHERE sender_id = ? ORDER BY created_at DESC LIMIT ?").all(userId, EXPORT_LIMITS.messages),
+      transactions: await db.prepare("SELECT id, type, amount, description, status, created_at FROM transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT ?").all(userId, EXPORT_LIMITS.transactions),
+      notifications: await db.prepare("SELECT id, title, message, type, is_read, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT ?").all(userId, EXPORT_LIMITS.notifications),
+      favorites: await db.prepare("SELECT id, book_id, created_at FROM favorites WHERE user_id = ? ORDER BY created_at DESC LIMIT ?").all(userId, EXPORT_LIMITS.favorites),
+      reports: await db.prepare("SELECT id, report_type, description, status, created_at FROM reports WHERE reporter_id = ? ORDER BY created_at DESC LIMIT ?").all(userId, EXPORT_LIMITS.reports),
+      exportLimits: EXPORT_LIMITS,
       generatedAt: new Date().toISOString(),
     };
     res.setHeader("Content-Disposition", `attachment; filename=merokitab-data-export-${Date.now()}.json`);

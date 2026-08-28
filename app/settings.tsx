@@ -13,6 +13,7 @@ import { useMUI } from "@/components/MaterialUI";
 import { type ThemeName } from "@/constants/colors";
 
 import { runRewardedAd } from "@/lib/ads-util";
+import { sendSupportChatApi } from "@/lib/mobile-api";
 
 const THEME_OPTIONS: { key: ThemeName; label: string; color: string; icon: string }[] = [
   { key: "light", label: "Light", color: "#1c4e4f", icon: "sunny" },
@@ -63,7 +64,7 @@ export default function SettingsScreen() {
       const saved = await AsyncStorage.getItem("mk_unlocked_themes");
       if (saved) setUnlockedThemes(JSON.parse(saved));
     } catch (e) {
-      console.log("Error loading unlocked themes", e);
+      if (__DEV__) console.log("Error loading unlocked themes", e);
     }
   }
 
@@ -113,25 +114,22 @@ export default function SettingsScreen() {
   async function handleChatbotSend() {
     const q = chatbotInput.trim();
     if (!q || chatbotLoading) return;
-    const newMsgs = [...chatbotMessages, { role: "user" as const, text: q }];
     setChatbotInput("");
-    setChatbotMessages(newMsgs);
+    setChatbotMessages((prev) => [...prev, { role: "user" as const, text: q }]);
     setChatbotLoading(true);
     try {
-      // Chatbot API is not available in mobile-api for settings
-      // Mocking response here:
-      const response = { answer: "I am a local bot and unfortunately disconnected. How can I help you?", suggestions: [] };
+      const response = await sendSupportChatApi(q);
       setChatbotMessages((prev) => [
         ...prev,
         { role: "bot", text: String(response.answer || "Please ask with a little more detail.") },
       ]);
-      setChatbotSuggestions([]);
+      setChatbotSuggestions(Array.isArray(response.suggestions) ? response.suggestions.slice(0, 3) : []);
     } catch {
       setChatbotMessages((prev) => [
         ...prev,
         {
           role: "bot",
-          text: "Support AI is temporarily unavailable. You can still buy second-hand books, list softcopy PDFs, or report suspicious buyers/sellers from seller and chat screens.",
+          text: "Support is temporarily unavailable. You can still buy second-hand books, list softcopy PDFs, or report suspicious buyers/sellers from seller and chat screens.",
         },
       ]);
       setChatbotSuggestions([]);

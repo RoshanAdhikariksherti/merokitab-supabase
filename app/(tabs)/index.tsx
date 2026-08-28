@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image, FlatList,
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -35,12 +35,30 @@ const OFFER_SECTIONS = [
   { title: "Student Pick", subtitle: "Exam prep bundle discount for 3+ books", badge: "STUDY", color: "#194a7a" },
 ];
 
+const RECENT_SEARCHES_KEY = "mk_recent_searches";
+const RECENT_SEARCHES_LIMIT = 5;
+const NEAR_YOU_GRID_LIMIT = 8;
+
+function saveRecentSearch(existing: string[], query: string): string[] {
+  const next = [query, ...existing.filter((q) => q.toLowerCase() !== query.toLowerCase())];
+  return next.slice(0, RECENT_SEARCHES_LIMIT);
+}
+
+function toGridRows<T>(items: T[], columns: number): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += columns) {
+    rows.push(items.slice(i, i + columns));
+  }
+  return rows;
+}
+
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { books } = useBooksState();
   const { profile, colors } = useSessionState();
   const { unreadNotifCount } = useNotificationsState();
   const [searchText, setSearchText] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [userInterests, setUserInterests] = useState<string[]>([]);
   const [userUniversity, setUserUniversity] = useState<string>("");
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
@@ -73,9 +91,14 @@ export default function HomeScreen() {
       }
     });
 
-    AsyncStorage.getItem("mk_recent_searches").then(d => {
+    AsyncStorage.getItem(RECENT_SEARCHES_KEY).then(d => {
       if (d) {
-        setRecentSearches(JSON.parse(d));
+        try {
+          const parsed = JSON.parse(d);
+          if (Array.isArray(parsed)) setRecentSearches(parsed.filter((q) => typeof q === "string"));
+        } catch {
+          // ignore malformed cached searches
+        }
       }
     });
 
@@ -136,7 +159,43 @@ export default function HomeScreen() {
 
   const softcopies = useMemo(() => availableBooks.filter((book) => book.isSoftcopy).slice(0, 6), [availableBooks]);
   const newArrivalsScrollable = useMemo(() => newArrivals.slice(0, 6), [newArrivals]);
-  const nearYouScrollable = useMemo(() => nearYou, [nearYou]);
+  const nearYouScrollable = useMemo(() => nearYou.slice(0, NEAR_YOU_GRID_LIMIT), [nearYou]);
+
+  // Live deals: biggest discounts (original price vs current price) from active listings
+  const offerDeals = useMemo(() => {
+    return availableBooks
+      .filter((b) => b.originalPrice > b.price && b.price >= 0)
+      .map((book) => ({
+        book,
+        discountPct: Math.min(99, Math.round(((book.originalPrice - book.price) / book.originalPrice) * 100)),
+      }))
+      .sort((a, b) => b.discountPct - a.discountPct)
+      .slice(0, 4);
+  }, [availableBooks]);
+
+  const handleSearchSubmit = useCallback(() => {
+    const query = searchText.trim();
+    if (!query) return;
+    setSearchText("");
+    setSearchFocused(false);
+    setRecentSearches((prev) => {
+      const next = saveRecentSearch(prev, query);
+      AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+    router.push({ pathname: "/browse", params: { q: query } });
+  }, [searchText]);
+
+  function handleSearchPress(query: string) {
+    setSearchText("");
+    setSearchFocused(false);
+    setRecentSearches((prev) => {
+      const next = saveRecentSearch(prev, query);
+      AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+    router.push({ pathname: "/browse", params: { q: query } });
+  }
 
   const nearMeSellers = useMemo(() => {
     const selfIds = new Set(
@@ -209,7 +268,7 @@ export default function HomeScreen() {
 
           {/* Search Bar - Modern Glass style */}
           <View style={styles.searchContainer}>
-            <Pressable style={[styles.searchBar, { backgroundColor: "rgba(255,255,255,0.95)" }]} onPress={() => router.push("/browse")}>
+            <View style={[styles.searchBar, { backgroundColor: "rgba(255,255,255,0.95)" }]}>
               <Ionicons name="search" size={20} color={colors.textTertiary} />
               <TextInput
                 style={[styles.searchInput, { color: colors.textPrimary }]}
@@ -217,12 +276,29 @@ export default function HomeScreen() {
                 placeholderTextColor={colors.textTertiary}
                 value={searchText}
                 onChangeText={setSearchText}
-                onSubmitEditing={() => router.push({ pathname: "/browse", params: { q: searchText } })}
-                editable={false} // Make it a button to go to browse screen
-                pointerEvents="none"
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setSearchFocused(false)}
+                onSubmitEditing={handleSearchSubmit}
+                returnKeyType="search"
+                autoCorrect={false}
               />
-            </Pressable>
+              {searchText.length > 0 && (
+                <Pressable onPress={() => setSearchText("")} hitSlop={8} style={styles.searchClearBtn}>
+                  <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
+                </Pressable>
+              )}
+            </View>
           </View>
+          {searchFocused && recentSearches.length > 0 && (
+            <View style={styles.recentRow}>
+              <Ionicons name="time-outline" size={14} color="rgba(255,255,255,0.8)" />
+              {recentSearches.map((q) => (
+                <Pressable key={q} style={styles.recentChip} onPress={() => handleSearchPress(q)}>
+                  <Text style={styles.recentChipText}>{q}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
         </View>
 
         {showProfilePrompt && (
@@ -329,23 +405,56 @@ export default function HomeScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Offers for You</Text>
+            {offerDeals.length > 0 && (
+              <Pressable onPress={() => router.push("/browse")}>
+                <Text style={[styles.seeAll, { color: colors.primary }]}>See All</Text>
+              </Pressable>
+            )}
           </View>
           <View style={{ paddingHorizontal: 16 }}>
-            <View style={[styles.offerCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
-              <View style={styles.offerGrid}>
-                {OFFER_SECTIONS.map((offer) => (
-                  <View key={offer.title} style={[styles.offerItem, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-                    <View style={[styles.offerBadge, { backgroundColor: offer.color }]}>
-                      <Text style={styles.offerBadgeText}>{offer.badge}</Text>
-                    </View>
-                    <Text style={[styles.offerItemTitle, { color: colors.textPrimary }]}>{offer.title}</Text>
-                    <Text style={[styles.offerItemSub, { color: colors.textSecondary }]} numberOfLines={2}>
-                      {offer.subtitle}
-                    </Text>
-                  </View>
-                ))}
+            {offerDeals.length > 0 ? (
+              <View style={[styles.offerCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
+                <View style={styles.offerGrid}>
+                  {offerDeals.map(({ book, discountPct }) => (
+                    <Pressable
+                      key={book.id}
+                      style={[styles.offerItem, styles.dealItem, { borderColor: colors.border, backgroundColor: colors.surface }]}
+                      onPress={() => router.push({ pathname: "/book/[id]", params: { id: book.id } })}
+                    >
+                      <View style={[styles.offerBadge, { backgroundColor: "#DC2626" }]}>
+                        <Text style={styles.offerBadgeText}>{discountPct}% OFF</Text>
+                      </View>
+                      <Text style={[styles.offerItemTitle, { color: colors.textPrimary }]} numberOfLines={1}>{book.title}</Text>
+                      <Text style={[styles.offerItemSub, { color: colors.textSecondary }]} numberOfLines={1}>{book.author}</Text>
+                      <View style={styles.dealPriceRow}>
+                        <Text style={[styles.dealPrice, { color: colors.primary }]} numberOfLines={1}>Rs. {book.price}</Text>
+                        <Text style={[styles.dealOriginalPrice, { color: colors.textTertiary }]} numberOfLines={1}>Rs. {book.originalPrice}</Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
               </View>
-            </View>
+            ) : (
+              <View style={[styles.offerCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
+                <View style={styles.offerGrid}>
+                  {OFFER_SECTIONS.map((offer) => (
+                    <Pressable
+                      key={offer.title}
+                      style={[styles.offerItem, { borderColor: colors.border, backgroundColor: colors.surface }]}
+                      onPress={() => router.push("/browse")}
+                    >
+                      <View style={[styles.offerBadge, { backgroundColor: offer.color }]}>
+                        <Text style={styles.offerBadgeText}>{offer.badge}</Text>
+                      </View>
+                      <Text style={[styles.offerItemTitle, { color: colors.textPrimary }]}>{offer.title}</Text>
+                      <Text style={[styles.offerItemSub, { color: colors.textSecondary }]} numberOfLines={2}>
+                        {offer.subtitle}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
           </View>
         </View>
 
@@ -418,23 +527,18 @@ export default function HomeScreen() {
             </Pressable>
           </View>
 
-        {/* New Arrivals List - Converted to Vertical Grid */}
-          <FlatList
-            data={newArrivalsScrollable}
-            keyExtractor={(item, idx) => item.id || "newarr-" + idx}
-            renderItem={({ item }) => (
-              <View style={styles.gridItem}>
-                <BookCard book={item} colors={colors} fullWidth />
+        {/* New Arrivals List - Vertical Grid (plain rows: virtualized lists must not be nested in ScrollView) */}
+          <View style={styles.verticalGridContainer}>
+            {toGridRows(newArrivalsScrollable, 2).map((row, rowIndex) => (
+              <View key={"na-row-" + rowIndex} style={styles.gridRow}>
+                {row.map((item) => (
+                  <View key={item.id || "newarr-" + item.title} style={styles.gridItem}>
+                    <BookCard book={item} colors={colors} fullWidth />
+                  </View>
+                ))}
               </View>
-            )}
-            numColumns={2}
-            columnWrapperStyle={styles.columnWrapper}
-            contentContainerStyle={styles.verticalGridContainer}
-            scrollEnabled={false} // Since it's inside a ScrollView
-            showsVerticalScrollIndicator={false}
-            removeClippedSubviews={Platform.OS === "android"}
-            initialNumToRender={6}
-          />
+            ))}
+          </View>
         </View>
 
         {/* Near You List - Same as New Arrivals */}
@@ -447,22 +551,17 @@ export default function HomeScreen() {
               </Pressable>
             </View>
 
-            <FlatList
-              data={nearYouScrollable}
-              keyExtractor={(book, idx) => book.id || "near-grid-" + idx + "-" + (book.title || "book")}
-              renderItem={({ item, index }) => (
-                <View style={[styles.gridItem, { paddingLeft: index % 2 === 0 ? 0 : 8, paddingRight: index % 2 === 1 ? 0 : 8 }]}>
-                  <BookCard book={item} colors={colors} fullWidth />
+            <View style={styles.verticalGridContainer}>
+              {toGridRows(nearYouScrollable, 2).map((row, rowIndex) => (
+                <View key={"near-row-" + rowIndex} style={styles.gridRow}>
+                  {row.map((item) => (
+                    <View key={item.id || "near-grid-" + item.title} style={styles.gridItem}>
+                      <BookCard book={item} colors={colors} fullWidth />
+                    </View>
+                  ))}
                 </View>
-              )}
-              numColumns={2}
-              columnWrapperStyle={styles.columnWrapper}
-              contentContainerStyle={styles.verticalGridContainer}
-              scrollEnabled={false}
-              showsVerticalScrollIndicator={false}
-              removeClippedSubviews={Platform.OS === "android"}
-              initialNumToRender={6}
-            />
+              ))}
+            </View>
           </View>
         )}
       </ScrollView>
@@ -485,6 +584,10 @@ const styles = StyleSheet.create({
   searchContainer: { flexDirection: "row", gap: 10, alignItems: "center" },
   searchBar: { flex: 1, flexDirection: "row", alignItems: "center", borderRadius: 16, height: 54, elevation: 10, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 10 },
   searchInput: { flex: 1, fontSize: 15, fontFamily: "Poppins_500Medium", paddingHorizontal: 12, height: "100%" },
+  searchClearBtn: { paddingHorizontal: 10, height: "100%", alignItems: "center", justifyContent: "center" },
+  recentRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 12, paddingHorizontal: 4 },
+  recentChip: { backgroundColor: "rgba(255,255,255,0.2)", borderRadius: 14, paddingHorizontal: 12, paddingVertical: 5 },
+  recentChipText: { color: "#fff", fontSize: 11, fontFamily: "Poppins_600SemiBold" },
   nearMeBtn: { width: 54, height: 54, borderRadius: 16, alignItems: "center", justifyContent: "center", elevation: 5 },
   aiOverlay: { marginHorizontal: 0, marginTop: 10, borderRadius: 16, padding: 12, gap: 10, elevation: 8 },
   aiLabel: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 },
@@ -522,6 +625,10 @@ const styles = StyleSheet.create({
   },
   offerGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   offerItem: { width: "48%", borderWidth: 1, borderRadius: 14, padding: 10, minHeight: 96 },
+  dealItem: { minHeight: 0, gap: 2 },
+  dealPriceRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
+  dealPrice: { fontSize: 12, fontFamily: "Poppins_700Bold" },
+  dealOriginalPrice: { fontSize: 10, fontFamily: "Poppins_400Regular", textDecorationLine: "line-through" },
   offerBadge: { alignSelf: "flex-start", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 8 },
   offerBadgeText: { color: "#fff", fontSize: 9, fontFamily: "Poppins_700Bold" },
   offerItemTitle: { fontSize: 12, fontFamily: "Poppins_700Bold", marginBottom: 3 },
@@ -537,6 +644,6 @@ const styles = StyleSheet.create({
   bannerBtn: { backgroundColor: "#fff", paddingHorizontal: 22, paddingVertical: 12, borderRadius: 14, alignSelf: "flex-start" },
   bannerBtnText: { fontSize: 14, fontFamily: "Poppins_700Bold" },
   gridItem: { flex: 1, padding: 8, maxWidth: "50%" },
-  columnWrapper: { justifyContent: "space-between", paddingHorizontal: 8 },
-  verticalGridContainer: { paddingBottom: 20 },
+  gridRow: { flexDirection: "row" },
+  verticalGridContainer: { paddingBottom: 20, paddingHorizontal: 8 },
 });

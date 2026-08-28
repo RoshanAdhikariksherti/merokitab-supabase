@@ -70,7 +70,8 @@ export async function refreshAccessToken(refreshToken: string): Promise<TokenPai
 
   if (tokenRecord.revoked_at) {
     // Token reuse detected — potential token theft. Revoke all tokens for this user.
-    logger.warn("Refresh token reuse detected, revoking all tokens for user", { userId: tokenRecord.user_id });
+    // Do not log userId (PII) — log only event type
+    logger.warn("Refresh token reuse detected, revoking all tokens for user", { userId: "[REDACTED]" });
     await db.prepare("UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL").run(tokenRecord.user_id);
     return null;
   }

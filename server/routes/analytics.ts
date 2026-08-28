@@ -30,6 +30,31 @@ function safeJsonString(value: unknown, maxLength = 10_000) {
   }
 }
 
+function scrubPiiFromObject(obj: unknown): unknown {
+  if (!obj || typeof obj !== "object") return obj;
+  const scrubbed: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    const lower = k.toLowerCase();
+    if (["email", "phone", "password", "token", "authorization", "cookie", "address", "bio"].includes(lower)) {
+      scrubbed[k] = "[REDACTED]";
+      continue;
+    }
+    if (typeof v === "string" && /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(v)) {
+      scrubbed[k] = v.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[REDACTED_EMAIL]");
+    } else if (typeof v === "object" && v !== null) {
+      scrubbed[k] = scrubPiiFromObject(v);
+    } else {
+      scrubbed[k] = v;
+    }
+  }
+  return scrubbed;
+}
+
+function scrubJsonPayload(value: unknown, maxLength = 10_000): string {
+  const scrubbed = scrubPiiFromObject(value);
+  return safeJsonString(scrubbed, maxLength);
+}
+
 function parseHours(rawHours: unknown) {
   const parsed = Number(rawHours);
   if (!Number.isFinite(parsed)) return 24;
@@ -53,7 +78,7 @@ export function registerAnalyticsRoutes(app: Express) {
     const networkState = clampLength(asTrimmedString(input.networkState), 40);
 
     try {
-      const propertiesJson = safeJsonString(input.properties);
+      const propertiesJson = scrubJsonPayload(input.properties);
       const userId = req.userId || null;
 
       await db.prepare(`
@@ -125,7 +150,10 @@ export function registerAnalyticsRoutes(app: Express) {
     const appVersion = clampLength(asTrimmedString(input.appVersion), 40);
 
     try {
-      const contextJson = safeJsonString(input.context);
+      // Scrub PII from errorMessage/stack before persistence
+      const scrubbedErrorMessage = errorMessage.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[REDACTED_EMAIL]").replace(/Bearer\s+[A-Za-z0-9\-_\.=]+/gi, "Bearer [REDACTED]");
+      const scrubbedErrorStack = errorStack.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[REDACTED_EMAIL]").replace(/Bearer\s+[A-Za-z0-9\-_\.=]+/gi, "Bearer [REDACTED]");
+      const contextJson = scrubJsonPayload(input.context);
       const userId = req.userId || null;
 
       await db.prepare(`
@@ -138,8 +166,8 @@ export function registerAnalyticsRoutes(app: Express) {
         userId,
         sessionId,
         errorName,
-        errorMessage,
-        errorStack,
+        scrubbedErrorMessage,
+        scrubbedErrorStack,
         screenName,
         source,
         severity,
@@ -160,8 +188,8 @@ export function registerAnalyticsRoutes(app: Express) {
         "error",
         screenName,
         errorName,
-        errorMessage,
-        errorStack,
+        scrubbedErrorMessage,
+        scrubbedErrorStack,
         source,
         severity,
         contextJson,
@@ -176,11 +204,13 @@ export function registerAnalyticsRoutes(app: Express) {
     }
 
     if (severity === "fatal" || source === "crash") {
+      // Avoid PII in logs: redact userId, truncate message, do not log stack
+      const scrubbedMessage = errorMessage.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[REDACTED_EMAIL]");
       logger.error("Mobile app fatal error captured", {
-        userId: req.userId,
-        sessionId,
-        errorName,
-        errorMessage,
+        userId: "[REDACTED]",
+        sessionId: "[REDACTED]",
+        errorName: errorName.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[REDACTED_EMAIL]"),
+        errorMessage: scrubbedMessage.slice(0, 200),
         screenName,
       });
     }
@@ -201,7 +231,7 @@ export function registerAnalyticsRoutes(app: Express) {
     const appVersion = clampLength(asTrimmedString(input.appVersion), 40);
 
     try {
-      const contextJson = safeJsonString(input.context);
+      const contextJson = scrubJsonPayload(input.context);
       const userId = req.userId || null;
 
       await db.prepare(`

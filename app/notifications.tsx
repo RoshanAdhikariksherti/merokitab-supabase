@@ -23,24 +23,25 @@ const COLOR_MAP: Record<AppNotification["type"], string> = {
 
 export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
-  const { notifications, setNotifications } = useNotificationsState();
+  const { notifications, markNotificationRead, markNotificationsReadAll } = useNotificationsState();
   const { colors } = useSessionState();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
 
-  // Auto-mark all notifications as read when page is opened
+  // Auto-mark all notifications as read (server-synced) when page is opened
   useEffect(() => {
+    if (!notifications.some(n => !n.read)) return;
     const timer = setTimeout(() => {
-      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+      void markNotificationsReadAll();
     }, 1500);
     return () => clearTimeout(timer);
-  }, [setNotifications]);
+  }, [notifications, markNotificationsReadAll]);
 
   function markAllRead() {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    void markNotificationsReadAll();
   }
 
   function markRead(id: string, type: AppNotification["type"], referenceId?: string) {
-    setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
+    void markNotificationRead(id);
     const cleanReferenceId = String(referenceId || "").trim();
     if (type === "chat" && cleanReferenceId) {
       router.push({ pathname: "/chat/[id]", params: { id: cleanReferenceId } });
