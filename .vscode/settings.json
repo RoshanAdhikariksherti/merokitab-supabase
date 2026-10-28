@@ -1,5 +1,11 @@
 {
     "claudeCodeChat.permissions.yoloMode": true,
     "java.compile.nullAnalysis.mode": "automatic",
-    "java.configuration.updateBuildConfiguration": "automatic"
+    "java.configuration.updateBuildConfiguration": "automatic",
+    "java.import.exclusions": [
+        "**/node_modules/**"
+    ],
+    "files.watcherExclude": {
+        "**/node_modules/**": true
+    }
 }

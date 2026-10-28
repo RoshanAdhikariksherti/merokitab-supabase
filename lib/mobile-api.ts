@@ -116,12 +116,12 @@ export async function clearStoredRefreshToken() {
 }
 
 /** Request timeout per URL candidate — keep low for fast failure feedback. */
-const PER_CANDIDATE_TIMEOUT_MS = 8_000;
+const PER_CANDIDATE_TIMEOUT_MS = 15_000;  // Increased from 8s to handle cold starts better
 const RENDER_COLD_START_TIMEOUT_MS = (() => {
   const configured = Number(process.env.EXPO_PUBLIC_RENDER_COLD_START_TIMEOUT_MS);
   if (Number.isFinite(configured) && configured >= 30_000) return configured;
   // Render cold starts can exceed 30s on free/shared plans.
-  return 60_000;
+  return 90_000;  // Increased from 60s to 90s to handle longer cold starts
 })();
 
 function buildUrl(path: string, params?: Record<string, string | number | boolean | undefined>) {
@@ -316,8 +316,9 @@ export async function apiRequest<T>({
 
   for (const baseUrl of baseCandidates) {
     const requestUrl = buildUrlForBase(baseUrl, path, params);
-    const shouldRetryForColdStart = isRenderHost(baseUrl) && isAuthPath(path);
-    const maxAttempts = shouldRetryForColdStart ? 2 : 1;
+    // Extend retry logic to all Render API calls, not just auth paths
+    const shouldRetryForColdStart = isRenderHost(baseUrl);
+    const maxAttempts = shouldRetryForColdStart ? 3 : 1;  // Increase attempts for Render
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const timeoutMs =
@@ -344,6 +345,10 @@ export async function apiRequest<T>({
               `Request to ${baseUrl} timed out after ${timeoutMs}ms`,
             );
             if (attempt < maxAttempts) {
+              // Add delay between retries to allow Render to wake up
+              if (isRenderHost(baseUrl)) {
+                await new Promise(resolve => setTimeout(resolve, 5000 * attempt));  // Progressive delay
+              }
               continue;
             }
             break;
@@ -359,6 +364,10 @@ export async function apiRequest<T>({
         if (isNetworkFailure(err)) {
           lastNetworkError = err instanceof Error ? err : new Error(String(err));
           if (attempt < maxAttempts) {
+            // Add delay between retries for network failures too
+            if (isRenderHost(baseUrl)) {
+              await new Promise(resolve => setTimeout(resolve, 3000 * attempt));
+            }
             continue;
           }
           break;
@@ -387,6 +396,11 @@ export async function apiRequest<T>({
           // Refresh failed (revoked/expired): force clean session as before.
           await clearAuthToken();
           await clearStoredRefreshToken();
+        }
+        // Handle potential cold-start 5xx errors with retry
+        if (isRenderHost(baseUrl) && response.status >= 500 && attempt < maxAttempts) {
+          await new Promise(resolve => setTimeout(resolve, 4000 * attempt)); // Delay before retrying 5xx
+          continue;
         }
         throw new Error(await parseError(response));
       }

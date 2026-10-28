@@ -1,4 +1,4 @@
-import { Tabs, router } from "expo-router";
+import { Tabs } from "expo-router";
 import { BlurView } from "expo-blur";
 import { Platform, StyleSheet, View, Text } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -28,7 +28,7 @@ function Badge({ count, color }: { count: number; color: string }) {
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
-  const { colors, theme, isLoggedIn, isLoading } = useSessionState();
+  const { colors, theme, isLoading } = useSessionState();
   const { cartCount, hasSeenCart } = useCartState();
   const { chats } = useChatsState();
   const { unreadNotifCount, setNotifications } = useNotificationsState();
@@ -148,12 +148,8 @@ export default function TabLayout() {
           tabBarLabel: () => null,
         }}
         listeners={{
-          tabPress: (e) => {
-            if (!isLoggedIn) {
-              e.preventDefault();
-              router.push("/login");
-              return;
-            }
+          tabPress: () => {
+            // Login check disabled — Sell tab open to all.
             handleTabPress();
           },
         }}
@@ -171,12 +167,8 @@ export default function TabLayout() {
           ),
         }}
         listeners={{
-          tabPress: (e) => {
-            if (!isLoggedIn) {
-              e.preventDefault();
-              router.push("/login");
-              return;
-            }
+          tabPress: () => {
+            // Login check disabled — Cart tab open to all.
             handleTabPress();
           },
         }}
@@ -195,11 +187,11 @@ export default function TabLayout() {
         }}
         listeners={{
           tabPress: (e) => {
-            if (!isLoggedIn) {
-              e.preventDefault();
-              router.push("/login");
-              return;
-            }
+            // if (!isLoggedIn) {
+            //   e.preventDefault();
+            //   router.push("/login");
+            //   return;
+            // }
             handleTabPress();
           },
         }}

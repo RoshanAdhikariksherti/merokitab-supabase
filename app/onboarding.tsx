@@ -23,15 +23,15 @@ export default function OnboardingScreen() {
     {
       id: "1",
       title: "Discover Rare Gems",
-      desc: "Find unique pre-loved books from sellers near you.",
+      // desc: "Find unique pre-loved books from sellers near you.",
       icon: "library",
       color1: colors.primary,
       color2: colors.primaryDark,
     },
     {
       id: "2",
-      title: "Eco-Friendly Reading",
-      desc: "Give books a second life and help the environment.",
+      title: "Eco-Friendly",
+      // desc: "Give books a second life and help the environment.",
       icon: "leaf",
       color1: colors.success,
       color2: colors.primaryDark,
@@ -39,7 +39,7 @@ export default function OnboardingScreen() {
     {
       id: "3",
       title: "Secure & Simple",
-      desc: "Safe transactions with verified sellers and easy payments.",
+      // desc: "Safe transactions with verified sellers and easy payments.",
       icon: "shield-checkmark",
       color1: colors.accent,
       color2: colors.primary,

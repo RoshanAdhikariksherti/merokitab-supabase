@@ -1,0 +1,8 @@
+
+> expo-app@1.0.0 server:dev
+> cross-env DOTENV_CONFIG_PATH=.env.development NODE_ENV=development tsx server/index.ts
+
+{"level":"info","message":"expo_static_serving_enabled","timestamp":"2026-09-10T05:53:04.341Z"}
+{"appUrl":"http://localhost:5000/app","host":"0.0.0.0","lanNote":" (accessible on LAN via http://<your-ip>:5000)","level":"info","message":"server_started","port":5000,"timestamp":"2026-09-10T05:53:04.501Z","url":"http://localhost:5000"}
+{"durationMs":21,"ip":"[REDACTED]","level":"info","message":"api_request","method":"GET","path":"/api/health","statusCode":404,"timestamp":"2026-09-10T05:53:14.225Z","userAgent":"[REDACTED]"}
+{"baseUrl":"[REDACTED]","expsUrl":"[REDACTED]","level":"info","message":"landing_page_rendered","timestamp":"2026-09-10T05:53:14.255Z"}

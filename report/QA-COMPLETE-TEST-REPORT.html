@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mero Kitab — QA Complete Test Report</title>
+<style>
+:root{--bg:#f7f9fb;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--dark:#031A14;--red:#dc2626;--amber:#d97706;--green:#16a34a;--blue:#0284c7}
+*{box-sizing:border-box}body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
+header{background:var(--dark);color:#fff;padding:40px 32px}header h1{margin:0 0 6px;font-size:30px}header p{color:#cbd5e1;margin:4px 0}
+.badge{display:inline-block;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:800;margin:4px 6px 0 0}
+.b-red{background:#fee2e2;color:#991b1b}.b-green{background:#dcfce7;color:#166534}.b-amber{background:#fef3c7;color:#92400e}.b-blue{background:#e0f2fe;color:#075985}.b-gray{background:#f1f5f9;color:#475569}
+.wrap{max-width:1100px;margin:0 auto;padding:24px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px;margin:16px 0}
+h2{margin-top:0;border-bottom:2px solid var(--line);padding-bottom:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.stat{border:1px solid var(--line);border-radius:10px;padding:14px;text-align:center}.stat b{font-size:26px;display:block}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid var(--line);padding:8px;text-align:left}th{background:#f1f5f9}
+.pass{color:var(--green);font-weight:800}.fail{color:var(--red);font-weight:800}.block{color:var(--amber);font-weight:800}.nt{color:var(--muted);font-weight:800}
+.bar{height:14px;border-radius:7px;background:#f1f5f9;overflow:hidden}.bar i{display:block;height:100%}
+@media print{.noprint{display:none}}
+</style>
+</head>
+<body>
+<header>
+<h1>Mero Kitab — QA Complete Test Report</h1>
+<p>Audit date: 2026-09-05 · Env: Windows · Node v24.13.1 · Expo 54.0.27 · Senior review required</p>
+<span class="badge b-red">🔴 RELEASE BLOCKED</span><span class="badge b-green">5199 unit tests PASS</span><span class="badge b-amber">Device QA BLOCKED (no emulator)</span><span class="badge b-gray">Secrets: [REDACTED]</span>
+</header>
+<div class="wrap">
+
+<div class="card"><h2>Dashboard</h2>
+<div class="grid">
+<div class="stat"><b>5199</b>Unit tests passed</div>
+<div class="stat"><b>0</b>Unit failures</div>
+<div class="stat"><b>6</b>Bugs filed</div>
+<div class="stat"><b>5</b>Security findings</div>
+<div class="stat"><b>32</b>Test cases</div>
+<div class="stat"><b>0%</b>On-device coverage</div>
+</div>
+<p><strong>Executed (this session):</strong> <code>npm run typecheck:server</code> PASS · <code>npx tsc --noEmit</code> PASS · <code>npm test</code> 5199/0 · <code>npx expo start</code> Metro OK (90s) · secret-pattern scans clean (scoped) · <code>npm audit</code> 37 vulns.</p>
+<p><strong>Release decision: 🔴 RELEASE BLOCKED</strong> — Critical open-route gate (BUG-001) + 1 critical dependency vuln (BUG-003) + zero on-device verification. A single Critical normally blocks release unless formally accepted.</p>
+</div>
+
+<div class="card"><h2>Test execution summary</h2>
+<table><tr><th>Total</th><th>Passed</th><th>Failed</th><th>Blocked</th><th>Not tested</th></tr>
+<tr><td>32</td><td class="pass">11</td><td class="fail">4</td><td class="block">3</td><td class="nt">14</td></tr></table>
+<p>Pass 34% · Fail 13% · Blocked 9% · Not tested 44%. Critical failures: 1 · High: 2 · Release blockers: 2.</p>
+<div class="bar"><i style="width:34%;background:#16a34a"></i></div><small>Green = passed share of matrix (rest failed/blocked/untested — see QA-TEST-MATRIX.md).</small>
+</div>
+
+<div class="card"><h2>Coverage (functional level)</h2>
+<table><tr><th>Metric</th><th>Found</th><th>Tested live</th><th>%</th></tr>
+<tr><td>Screens/routes</td><td>23</td><td>0</td><td>0%</td></tr>
+<tr><td>API registrations</td><td>243</td><td>0</td><td>0%</td></tr>
+<tr><td>Auth flows</td><td>~8</td><td>0</td><td>0%</td></tr>
+<tr><td>Unit tests (server)</td><td>5199</td><td>5199</td><td>100%</td></tr>
+<tr><td>Security checks</td><td>12</td><td>7</td><td>58%</td></tr></table>
+<p>No automated code-coverage % claimed (no coverage tool run) — percentages above are functional, per QA rules.</p>
+</div>
+
+<div class="card"><h2>Module health</h2>
+<table><tr><th>Module</th><th>Health</th><th>Note</th></tr>
+<tr><td>Build/typecheck</td><td><span class="badge b-green">HEALTHY</span></td><td>Both typechecks + 5199 tests green</td></tr>
+<tr><td>Startup</td><td><span class="badge b-amber">PARTIAL</span></td><td>Metro boots; device launch blocked</td></tr>
+<tr><td>Navigation/Auth</td><td><span class="badge b-red">FAILING</span></td><td>Gate disabled (BUG-001)</td></tr>
+<tr><td>API/DB</td><td><span class="badge b-amber">UNVERIFIED</span></td><td>Registered + unit-tested; no live calls</td></tr>
+<tr><td>Dependencies</td><td><span class="badge b-red">FAILING</span></td><td>1 critical / 9 high (BUG-003)</td></tr>
+<tr><td>Release config</td><td><span class="badge b-amber">AT RISK</span></td><td>Test ads; OTA off (documented); flags unconfirmed</td></tr></table></div>
+
+<div class="card"><h2>Security findings (summary)</h2>
+<table><tr><th>ID</th><th>Finding</th><th>Severity</th></tr>
+<tr><td>SEC-001</td><td>Client auth gate disabled</td><td class="fail">🔴 Critical</td></tr>
+<tr><td>SEC-002</td><td>Localhost-CORS prod flag (value unconfirmed)</td><td class="block">🟠 High</td></tr>
+<tr><td>SEC-003</td><td>1 critical + 9 high npm vulns</td><td class="block">🟠 High</td></tr>
+<tr><td>SEC-004</td><td>Dev bypass flags (values unconfirmed)</td><td class="nt">🟡 Medium</td></tr>
+<tr><td>SEC-005</td><td>Scoped secret scans clean + strong controls present</td><td class="pass">🔵 Info</td></tr></table>
+<p>Full detail: QA-SECURITY-REPORT.md. No exploit instructions; no secret values.</p></div>
+
+<div class="card"><h2>Defects (summary)</h2>
+<table><tr><th>ID</th><th>Title</th><th>Severity</th></tr>
+<tr><td>BUG-001</td><td>Protected routes accessible without login</td><td class="fail">🔴 Critical</td></tr>
+<tr><td>BUG-002</td><td>adb missing — E2E blocked</td><td class="block">🟠 High</td></tr>
+<tr><td>BUG-003</td><td>37 npm vulns (1 critical)</td><td class="block">🟠 High</td></tr>
+<tr><td>BUG-004</td><td>Test AdMob IDs in config</td><td class="nt">🟡 Medium</td></tr>
+<tr><td>BUG-005</td><td>JDK 25 vs expected 17</td><td class="nt">🟡 Medium</td></tr>
+<tr><td>BUG-006</td><td>Silent nav-state fallback</td><td class="pass">🟢 Low</td></tr></table>
+<p>Full repro steps: QA-BUG-REPORT.md. Test cases: QA-TEST-MATRIX.md.</p></div>
+
+<div class="card"><h2>QA quality score</h2>
+<table><tr><th>Area</th><th>/10</th><th>Area</th><th>/10</th></tr>
+<tr><td>Functional correctness</td><td>4</td><td>UI/UX</td><td>5</td></tr>
+<tr><td>Authentication</td><td>3</td><td>Accessibility</td><td>4</td></tr>
+<tr><td>Authorization</td><td>4</td><td>Performance</td><td>5</td></tr>
+<tr><td>Security</td><td>5</td><td>Stability</td><td>5</td></tr>
+<tr><td>API reliability</td><td>6</td><td>Error handling</td><td>6</td></tr>
+<tr><td>Data integrity</td><td>5</td><td>Testing</td><td>7</td></tr>
+<tr><td>Build/release</td><td>6</td><td>Maintainability</td><td>6</td></tr></table>
+<p>Scores reflect verified evidence only; dynamic areas capped until device testing runs.</p></div>
+
+<div class="card"><h2>Recommendations &amp; limitations</h2>
+<p><strong>Next:</strong> fix adb + boot emulator → live smoke/nav/auth → senior call on gate → patch vulns → prod-flag asserts → perf baseline → regression via matrix. Automation: P0 auth/checkout guards in Detox; P1 CRUD/429 contracts; CI adds audit + gitleaks (QA-AUTOMATION-PLAN.md).</p>
+<p><strong>Limitations:</strong> no emulator/device, no staging credentials exercised, no iOS env, no prod env, .env values never inspected, no perf measurements, no destructive/attack testing. Untested ≠ pass.</p>
+<p><em>"This QA assessment reflects only the functionality, security posture, performance, and behavior that could be verified within the available test environment, test data, application build, backend services, and authorized access. Items marked NOT TESTED, BLOCKED, UNKNOWN, or REQUIRES CONFIRMATION must not be interpreted as PASS. Production release should be based on the documented evidence, unresolved severity, business risk, and formal acceptance of any remaining issues."</em></p>
+</div>
+
+</div>
+</body>
+</html>

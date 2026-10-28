@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mero Kitab — Final Consolidated Report (Discovery + QA + History)</title>
+<style>
+:root{--bg:#f7f9fb;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--dark:#031A14;--red:#dc2626;--amber:#d97706;--green:#16a34a;--blue:#0284c7}
+*{box-sizing:border-box}body{margin:0;font-family:Segoe UI,Arial,Helvetica,sans-serif;background:var(--bg);color:var(--ink);line-height:1.65}
+header.cover{background:var(--dark);color:#fff;padding:48px 32px}header h1{margin:0 0 8px;font-size:32px}header p{margin:4px 0;color:#cbd5e1}
+.badge{display:inline-block;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:800;margin:4px 6px 0 0}
+.b-red{background:#fee2e2;color:#991b1b}.b-green{background:#dcfce7;color:#166534}.b-amber{background:#fef3c7;color:#92400e}.b-blue{background:#e0f2fe;color:#075985}.b-gray{background:#eef2f7;color:#475569}
+.wrap{max-width:1120px;margin:0 auto;padding:24px}nav.toc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 22px}
+nav.toc a{color:#0f766e;text-decoration:none}nav.toc li{margin:2px 0}nav.toc ol{columns:2}
+section.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px;margin:16px 0}
+h2{margin-top:0;border-bottom:2px solid var(--line);padding-bottom:8px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}th{background:#f1f5f9}
+pre{background:#0f172a;color:#e2e8f0;border-radius:8px;padding:12px;overflow:auto;font-size:12.5px}code.inline{background:#f1f5f9;padding:2px 6px;border-radius:4px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.flow div{background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:6px 10px;font-size:13px;font-weight:600}
+.pass{color:var(--green);font-weight:800}.fail{color:var(--red);font-weight:800}.block{color:var(--amber);font-weight:800}.nt{color:var(--muted);font-weight:800}
+details{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:8px 0}summary{cursor:pointer;font-weight:700}
+.score{display:inline-block;min-width:52px;text-align:center;font-weight:800;border-radius:8px;padding:2px 8px;background:#f1f5f9}
+@media print{nav.toc{display:none}section.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header class="cover">
+<h1>Mero Kitab — Final Consolidated Report</h1>
+<p>Discovery audit + Executed QA + Full report-history synthesis · <strong>2026-09-06</strong> · Senior review required · Prepared by Junior/Fresher Developer</p>
+<p>Project: Mero Kitab 1.0.0 (package <code>expo-app</code>) · React Native + Expo 54 + Express + PostgreSQL · Android / iOS / Web</p>
+<div><span class="badge b-red">🔴 RELEASE BLOCKED</span><span class="badge b-green">5199 unit tests PASS</span><span class="badge b-green">Typechecks PASS</span><span class="badge b-amber">Device QA BLOCKED</span><span class="badge b-gray">Secrets: [REDACTED]</span></div>
+</header>
+<div class="wrap">
+
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#c1">Report lineage (history synthesis)</a></li>
+<li><a href="#c2">Executive summary + release decision</a></li>
+<li><a href="#c3">Project identity + statistics</a></li>
+<li><a href="#c4">Technology stack</a></li>
+<li><a href="#c5">Architecture + working mechanism</a></li>
+<li><a href="#c6">Repository + file map</a></li>
+<li><a href="#c7">Startup + navigation + screens</a></li>
+<li><a href="#c8">Feature matrix (19 areas)</a></li>
+<li><a href="#c9">Components + state + data flow</a></li>
+<li><a href="#c10">API (243 registrations)</a></li>
+<li><a href="#c11">Auth + database + services + env</a></li>
+<li><a href="#c12">QA evidence (executed commands)</a></li>
+<li><a href="#c13">Bugs + security (incl. history CRITICAL)</a></li>
+<li><a href="#c14">Code-quality audits (TODO/console/any/dead)</a></li>
+<li><a href="#c15">Performance + UI/UX + testing + build</a></li>
+<li><a href="#c16">Debt + known problems + missing + improvements</a></li>
+<li><a href="#c17">Scores + roadmap + questions + first tasks + handover</a></li>
+<li><a href="#c18">Confidence + closing statements + appendix</a></li>
+</ol></nav>
+
+<section class="card" id="c1"><h2>1. Report lineage — what history already said</h2>
+<table><tr><th>Date</th><th>Report</th><th>Focus / contribution reused below</th></tr>
+<tr><td>Mar 2026</td><td>report/html/v1.x–v3.x, rr, rep, saturation audits</td><td>Iterative analysis evolution; OAuth fix analysis; Render env checklist</td></tr>
+<tr><td>Mar 2026</td><td>markdown files/: OAUTH_FIX, PRODUCTION_DEPLOYMENT, SECURITY_SECRETS_RUNBOOK, CODE_FIXES, ENV_TEMPLATE</td><td>Deploy + secrets procedures referenced in §16</td></tr>
+<tr><td>Apr 2026</td><td>report/latest.html (9 §)</td><td>Comprehensive analysis baseline</td></tr>
+<tr><td>Aug 2026</td><td>report/html/feature.html (19 §)</td><td>19-area feature matrix → §8</td></tr>
+<tr><td>Aug 26</td><td>report/PROJECT_TECHNICAL_DOCUMENTATION_REPORT.html (45 §, 122KB)</td><td>Deepest doc: file-by-file, mock/TODO/hardcoded/logging audits → §14</td></tr>
+<tr><td>Aug 28</td><td>report/security.html (10 §)</td><td>Secret-safety pass, PII flow, pentest (1 CRITICAL: git-history secrets) → §13</td></tr>
+<tr><td>Sep 3</td><td>report/audit_report.html (19 §, forensic)</td><td>Cross-layer call-chain verification, runtime/static checks → §12</td></tr>
+<tr><td>Sep 6</td><td>Discovery set + QA set (this session)</td><td>Fresh static audit + first executed tests → §12–13</td></tr></table>
+<p>Rule applied: where history and fresh evidence agree, marked <strong>CONFIRMED</strong>; where they differ or couldn't be re-run, marked <strong>HISTORY ONLY — RE-VERIFY</strong>. Nothing from history was deleted; gaps it found that still exist are carried forward.</p></section>
+
+<section class="card" id="c2"><h2>2. Executive summary + release decision</h2>
+<p><strong>Mero Kitab</strong> is a book marketplace (browse, sell, cart/checkout with eSewa/Khalti, wallet/points, chat, reviews, notifications, coupons, ads, admin). Stack is coherent (Expo 54 + React 19 + RN 0.81.5 + TS strict; Express 5 + Postgres + Redis + Socket.io). Unit/type base is green (5199 tests, both typechecks). <strong>But:</strong> client auth gate is disabled, git history reportedly contains live secrets (history finding — rotate + purge), 1 critical npm vuln is open, and zero on-device/API-live verification exists.</p>
+<p><span class="badge b-red">🔴 RELEASE BLOCKED</span> — Critical open-route gate (BUG-001) + historical git-history secrets CRITICAL + 1 critical dependency vuln + no device coverage. A single Critical normally blocks release unless formally accepted by the owner.</p></section>
+
+<section class="card" id="c3"><h2>3. Project identity + statistics (measured 2026-09-06)</h2>
+<table><tr><th>Item</th><th>Value</th></tr>
+<tr><td>Name/slug/IDs</td><td>Mero Kitab / merokitab · com.merokitab (Android + iOS) · scheme merokitab · EAS projectId 5efedfe1… (public ID, not secret)</td></tr>
+<tr><td>Platforms</td><td>android, ios, web · portrait · Hermes · newArchEnabled · v1.0.0 (versionCode/buildNumber 1)</td></tr>
+<tr><td>Source files</td><td>~116 TS/TSX (app, components, context, lib, server, shared, constants; no hooks/ dir)</td></tr>
+<tr><td>Routes</td><td>23 (17 stack screens + 5 tabs + layout) · API registrations: 243 (get/post/put/delete/patch/use)</td></tr>
+<tr><td>DB</td><td>~30–35 tables · 30+ indexes incl. FTS GIN · read-replica routing</td></tr>
+<tr><td>Tests</td><td>60+ server test files · 5199 tests PASS · Detox configured (e2e/)</td></tr>
+<tr><td>Hygiene counts</td><td>TODO/FIXME in source: <strong>0</strong> · client console.log/debug: <strong>16</strong> · <code class="inline">as any</code>: <strong>151</strong></td></tr>
+<tr><td>Docs</td><td>Root README.md EMPTY (history docs live in report/) · .env.example documents 40+ vars</td></tr></table></section>
+
+<section class="card" id="c4"><h2>4. Technology stack</h2>
+<table><tr><th>Layer</th><th>Key packages → use</th></tr>
+<tr><td>App</td><td>expo 54 · react 19.1 · react-native 0.81.5 · expo-router 6 · TS 5.9 strict → app/_layout.tsx, app/(tabs)/</td></tr>
+<tr><td>UI/device</td><td>MaterialUI, reanimated 4, gesture-handler, safe-area, vector-icons, NotoSansDevanagari · location, notifications, image-picker/manipulator, file-system, secure-store, haptics, blur</td></tr>
+<tr><td>Ads</td><td>react-native-google-mobile-ads 15.8.3 — <strong>test IDs in app.json (replace for prod)</strong></td></tr>
+<tr><td>Server</td><td>express 5 · helmet · compression · rate-limit+redis · zod · bcryptjs · jsonwebtoken · multer · pg 8 · ioredis 5 · socket.io 4 · firebase-admin 14 · azure/storage-blob 12 · pdf-lib · sharp · swagger · winston · sentry/node</td></tr>
+<tr><td>Environments</td><td>Node ≥20 (running v24.13.1) · JDK 25 present (AGP expects 17 — risk) · Expo CLI 54.0.27 · adb NOT on PATH</td></tr></table></section>
+
+<section class="card" id="c5"><h2>5. Architecture + working mechanism + lifecycle</h2>
+<p><strong>Actual (CONFIRMED):</strong> hybrid — feature route modules + layered flow + monolithic Express server. No Redux/Zustand/TanStack. Screen → context/hook → <code class="inline">lib/mobile-api.ts</code> → Express (JWT + rate-limit) → service → pg (read/write pools) / Redis → Socket.io push → UI. Documented architecture: UNKNOWN (README empty; history reports describe but no ADR in repo).</p>
+<div class="flow"><div>Launch</div>→<div>Splash+fonts</div>→<div>AppProvider</div>→<div>Onboarding?</div>→<div>Tabs</div>→<div>API</div>→<div>Postgres/Redis</div>→<div>Socket push</div>→<div>UI</div></div>
+<p>Lifecycle: list → browse/search → favorite/cart → checkout → order → chat → review → wallet payout. Business enums/statuses: HISTORY + code agree on shape; full enum lists REQUIRES CONFIRMATION.</p></section>
+
+<section class="card" id="c6"><h2>6. Repository + file map (highest-risk marked)</h2>
+<pre>app/_layout.tsx — root Stack, splash/fonts, onboarding redirect; AUTH GATE DISABLED (:137) [CRITICAL]
+app/(tabs)/{_layout,browse,cart,index,profile,sell}.tsx — bottom tabs + badges; guards commented [HIGH]
+app/{login,signup,onboarding,reset-password,oauthredirect,checkout,categories,…}.tsx
+app/book/[id]/, seller/[id]/, chat/[id]/, admin/ — dynamic + admin routes
+context/AppContext.tsx — 2758-LINE god-context (session/books/cart/chats/notifs) [PERF RISK]
+lib/{mobile-api,query-client,realtime-socket,analytics,encryption,media-optimizer,…}
+server/index.ts — helmet/CSP/HSTS, 12 rate limiters, CORS, Swagger, PII-safe logs
+server/routes/{auth,books,orders,payments,chats,reviews,notifications,wallet,sellers,
+  misc,analytics,recommendations,advanced-analytics,admin,websocket,middleware,…} (14 modules)
+server/database.ts — schema + legacy-column migrations + 30 indexes + opt-in seed [SENIOR ONLY]
+server/redis.ts — cache + rate-limit store + socket adapter (required in prod)</pre></section>
+
+<section class="card" id="c7"><h2>7. Startup + navigation + screens</h2>
+<p>Startup (VERIFIED static + Metro boot executed): splash → fonts (Ionicons/Feather/Noto) → providers → ads/analytics init → onboarding check → lazy tabs (freezeOnBlur). Expo start reached <code class="inline">Waiting on http://localhost:8081</code> with no errors; device render NOT TESTED.</p>
+<p>Navigation (CONFIRMED with history): Stack of 17 + 5 tabs (Home/Browse/Sell-FAB/Cart/Profile) with badges (notif/cart/chat/browse-new); deep links <code class="inline">merokitab://</code> + https://merokitab.com; no drawer; modals UNKNOWN. <strong>Guards off</strong> — /wallet, /checkout, /chat reachable logged-out (FAILED, BUG-001).</p></section>
+
+<section class="card" id="c8"><h2>8. Feature matrix (19 areas — history taxonomy + fresh status)</h2>
+<table><tr><th>#</th><th>Area</th><th>Status</th></tr>
+<tr><td>1–2</td><td>Auth &amp; user management · Book management</td><td>Partial (gate off) · Complete</td></tr>
+<tr><td>3–5</td><td>Shopping &amp; cart · Orders &amp; checkout · Payments (eSewa/Khalti)</td><td>Complete (keys unconfirmed)</td></tr>
+<tr><td>6–7</td><td>Wallet &amp; points · Real-time chat</td><td>Complete (Socket.io)</td></tr>
+<tr><td>8–11</td><td>Reviews · Notifications · Profiles · Search &amp; discovery (FTS)</td><td>Complete</td></tr>
+<tr><td>12–14</td><td>Admin panel · Analytics · Security</td><td>Partial · Partial · gate-off gap</td></tr>
+<tr><td>15–17</td><td>Monitoring &amp; ops (Sentry/healthz/readyz) · Monetization &amp; ads (test IDs) · Coupons/categories</td><td>Partial · At-risk · Complete</td></tr>
+<tr><td>18–19</td><td>PDF/softcopy review queue · Support/delivery/audit tables</td><td>Partial — confirm UI wiring</td></tr></table>
+<p>History's "incomplete features" + "missing functionality" sections agree: admin moderation UI, recommendation surfacing, and full offline queue remain partial — carried as tech debt (§16).</p></section>
+
+<section class="card" id="c9"><h2>9. Components + state + data flow</h2>
+<p>Components: MaterialUI, ErrorBoundary, AetherGrid, SplashScreen, BookCard, AdBanner (.native split); tab testIDs VERIFIED; duplication risk across book lists; a11y full pass NOT TESTED. State: god-context + useState + Redis <code class="inline">remember()</code>; no Redux — split + selectors recommended. Example flow: browse → BookCard → context → mobile-api GET /api/books → Express → readPool → Postgres → Redis TTL → UI → cart → POST /api/orders → provider → socket payment_status.</p></section>
+
+<section class="card" id="c10"><h2>10. API — 243 registrations, 14 modules</h2>
+<p>REST under /api + Swagger /api-docs; per-endpoint limiters (signup 3/15min, login 5/min, chat 30–100/min, api 200–2000/min). Key: /api/auth/*, /api/books(/detect), /api/orders, /api/payments, /api/wallet, /api/chats, /api/reviews, /api/coupons/validate, /api/admin/*. <strong>Zero live calls executed</strong> (no staging) — contracts from code + history's 80+ route doc; pagination/retry per-endpoint REQUIRES CONFIRMATION.</p></section>
+
+<section class="card" id="c11"><h2>11. Auth + database + services + env</h2>
+<p><strong>Auth:</strong> email/bcrypt-12 + social (Google/Facebook/Apple wiring) + JWT + refresh_tokens + verify/reset/2FA tables + secure-store; server middleware must be live-verified. <strong>DB:</strong> Postgres via pg Pool (TLS in prod), read replica, ~35 tables, 30+ indexes (FTS GIN, geo, chat/notify/order composites); versioned migrator still missing (legacy-column pattern). <strong>Services:</strong> Firebase push, AdMob, Azure-or-local /uploads, Sentry (PII-scrubbed), Redis (prod-required), SMTP. <strong>Env:</strong> fail-fast on DATABASE_URL/JWT_SECRET/ENCRYPTION_KEY (+REDIS_URL/CORS_ORIGINS in prod); EXPO_PUBLIC_* are client-bundled (no secrets found there); dev flags (ALLOW_SOCIAL_DEV_LOGIN, AUTO_CONFIRM_PAYMENTS_IN_DEV, EXPOSE_DEV_TOKENS) must be false in prod — live values never inspected by policy.</p></section>
+
+<section class="card" id="c12"><h2>12. QA evidence — executed commands (nothing invented)</h2>
+<table><tr><th>Command / check</th><th>Result</th><th>Status</th></tr>
+<tr><td><code class="inline">npm run typecheck:server</code></td><td>0 errors</td><td class="pass">VERIFIED</td></tr>
+<tr><td><code class="inline">npx tsc --noEmit</code></td><td>0 errors</td><td class="pass">VERIFIED</td></tr>
+<tr><td><code class="inline">npm test</code></td><td>5199 pass, 0 fail</td><td class="pass">VERIFIED</td></tr>
+<tr><td><code class="inline">npx expo start</code> (90s)</td><td>Metro OK, no errors; device bundle unreached</td><td class="block">PARTIAL</td></tr>
+<tr><td>Secret-pattern scans (app/, lib/)</td><td>Clean for checked patterns</td><td class="pass">VERIFIED</td></tr>
+<tr><td><code class="inline">npm audit --omit=dev</code></td><td>37 vulns (27 mod / 9 high / 1 crit)</td><td class="fail">FAILED</td></tr>
+<tr><td>Device flows (all screens, auth, payments, push, offline, a11y, perf)</td><td>No emulator/adb, no staging</td><td class="nt">BLOCKED / NOT TESTED</td></tr></table>
+<p>Matrix: 32 cases — 11 passed, 4 failed, 3 blocked, 14 not tested. Forensic history adds cross-layer call-chain + runtime/static checks (HISTORY ONLY where not re-runnable here).</p></section>
+
+<section class="card" id="c13"><h2>13. Bugs + security synthesis (fresh + history)</h2>
+<table><tr><th>ID</th><th>Finding</th><th>Source</th><th>Severity</th></tr>
+<tr><td>BUG-001/SEC-001</td><td>Client auth gate disabled — protected routes open</td><td>Fresh + history agree</td><td class="fail">🔴 Critical</td></tr>
+<tr><td>HIST-SEC</td><td>Git history reportedly contains live secrets (OAuth, private key, JWT/SMTP/encryption, keystore) — purge history + rotate before deploy</td><td>security.html (HISTORY ONLY — RE-VERIFY with <code class="inline">git log -p --all</code> by owner)</td><td class="fail">🔴 Critical</td></tr>
+<tr><td>BUG-003/SEC-003</td><td>1 critical + 9 high npm vulns (via expo-splash-screen chain)</td><td>Fresh executed</td><td class="block">🟠 High</td></tr>
+<tr><td>SEC-002</td><td>ALLOW_LOCALHOST_CORS prod flag (live value unconfirmed)</td><td>Fresh + history</td><td class="block">🟠 High</td></tr>
+<tr><td>BUG-002</td><td>adb missing — E2E blocked</td><td>Fresh executed</td><td class="block">🟠 High</td></tr>
+<tr><td>BUG-004/SEC-004</td><td>Test AdMob IDs · dev bypass flags (live values unconfirmed)</td><td>Fresh + history</td><td class="nt">🟡 Medium</td></tr>
+<tr><td>BUG-005/006</td><td>JDK 25 vs 17 · silent nav-state fallback</td><td>Fresh</td><td class="nt">🟡/🟢</td></tr></table>
+<p>Standing controls (CONFIRMED): helmet/CSP/HSTS, 12 limiters, bcrypt-12, PII scrub (Winston+Sentry), HTTPS enforcement, fail-fast env, history's 7/7 pre-deploy core checks noted. Full repro: QA-BUG-REPORT.md · QA-SECURITY-REPORT.md.</p></section>
+
+<section class="card" id="c14"><h2>14. Code-quality audits (history categories, fresh counts)</h2>
+<table><tr><th>Audit</th><th>Result</th><th>Verdict</th></tr>
+<tr><td>TODO/FIXME</td><td>0 in source</td><td class="pass">Clean</td></tr>
+<tr><td>Logging/debug</td><td>16 console.log/debug in client code; prod log sampling 0.05</td><td class="nt">Tidy before release (wrap in __DEV__)</td></tr>
+<tr><td>Type safety</td><td>151 <code class="inline">as any</code> — typechecks pass but safety diluted</td><td class="block">Reduce in auth/payments/chats first</td></tr>
+<tr><td>Hardcoded values</td><td>Test AdMob IDs (app.json); no passwords/keys in scanned source</td><td class="nt">Per-flavor IDs</td></tr>
+<tr><td>Dead/duplicate/partial/mock</td><td>Candidates: patches/, back/, server_dist/, dist/, .history-memo/, debug dumps, credentials/ duplication — grep + git-log before removal</td><td class="nt">Do not delete without evidence</td></tr></table></section>
+
+<section class="card" id="c15"><h2>15. Performance + UI/UX + testing + build</h2>
+<p><strong>Perf (no measurements — blocked):</strong> positives (lazy/freezeOnBlur tabs, Hermes+newArch, compression, Redis cache); risks (god-context re-renders, image caps, bundle size, chat polling). <strong>UI/UX:</strong> dark theme, blur iOS tabs, haptics, badges, safe-area — empty/error/keyboard/chat-input states need device pass; i18n file present, coverage unverified. <strong>Testing:</strong> 5199 green but auth/checkout/chat lack live coverage; Detox ready but unrunnable here; automation plan P0 auth guards → P1 CRUD/429 → P2 edges + CI audit/gitleaks. <strong>Build:</strong> EAS dev/preview/prod; OTA disabled (store releases only); esbuild server_dist; render.yaml sync:false vars must be set (see RENDER_ENV_CHECKLIST + PRODUCTION_DEPLOYMENT in history).</p></section>
+
+<section class="card" id="c16"><h2>16. Debt + known problems + missing + improvements</h2>
+<table><tr><th>Item</th><th>Horizon</th></tr>
+<tr><td>Auth gate + git-history purge/rotation + vuln patching</td><td>Immediate (block release)</td></tr>
+<tr><td>Split god-context · versioned migrations · prod-flag asserts · emulator E2E</td><td>Short-term</td></tr>
+<tr><td>Prod AdMob · image caps + bundle audit · 401/429 contract tests · README</td><td>Medium-term</td></tr>
+<tr><td>Design tokens (MUI/inline mix) · reco surfacing · offline queue · CODEOWNERS</td><td>Long-term</td></tr></table>
+<p>Deploy notes (history runbooks): rotate any secret ever committed; GOOGLE_OAUTH + SMTP + payment keys via dashboard only; OAUTH redirect URIs per platform; DB backups provider-managed (no local snapshots).</p></section>
+
+<section class="card" id="c17"><h2>17. Scores + roadmap + questions + first tasks + handover</h2>
+<p><strong>Discovery health:</strong> Arch 7 · Quality 7 · RN 7 · Expo 8 · Nav 7 · State 5 · API 7 · Backend 7 · DB 7 · Security 6 · Perf 6 · Test 5 · Docs 3 · DevOps 6 · Maintain 6 → <strong>6.3/10</strong>. <strong>QA scores:</strong> Functional 4 · Auth 3 · Authz 4 · Security 5 · API 6 · Data 5 · UI/UX 5 · A11y 4 · Perf 5 · Stability 5 · Error 6 · Testing 7 · Build 6 · Maintain 6.</p>
+<p><strong>Roadmap:</strong> now — routing/context/mobile-api + boot emulator; week — JWT/Redis/notifs + live smoke; month — payments/uploads/sockets + perf baseline; later — reco/admin/EAS. <strong>Top questions (30 in QUESTIONS-FOR-SENIOR.md):</strong> auth intent? prod CORS/secrets owner? 401 coverage? git-history rotation done? release date? <strong>First tasks:</strong> 🟢 run app, trace one API, run tests, docs · 🟡 empty states, one context slice · 🔴 auth/payments/migrations/signing need approval.</p>
+<details><summary>Handover checklist (FRESHER-HANDOVER-CHECKLIST.md)</summary>Env (Node≥20, .env keys, expo+server boot, emulator) · arch (entry, tabs, context, API trace, tables) · features (flows + enums) · security (gate, 401s, secure-store, no secrets) · deploy (EAS, OTA-off, render vars) · dev (lint/type/test, conventions, top-5 questions, one 🟢 task).</details></section>
+
+<section class="card" id="c18"><h2>18. Confidence + closing statements + appendix</h2>
+<p><strong>Confidence:</strong> High — inventory, stack, nav, schema, middleware, executed tests/audits (cited). Medium — runtime behaviors, push wiring, history pentest (needs owner re-run). Low/Unknown — business enums, modal edges, prod values, release timeline.</p>
+<p><em>"This report represents the current understanding of the project based on the available source code and configuration. Items marked UNKNOWN, REQUIRES CONFIRMATION, or ASSUMPTION must be verified with the senior developer/project owner before making architectural or production changes."</em></p>
+<p><em>"This QA assessment reflects only the functionality, security posture, performance, and behavior that could be verified within the available test environment, test data, application build, backend services, and authorized access. Items marked NOT TESTED, BLOCKED, UNKNOWN, or REQUIRES CONFIRMATION must not be interpreted as PASS. Production release should be based on the documented evidence, unresolved severity, business risk, and formal acceptance of any remaining issues."</em></p>
+<p><strong>Appendix — source reports (all preserved, none deleted):</strong> report/html/ (37 historical) · report/markdown files/ (8 runbooks) · report/latest.html · doc.html · PROJECT_TECHNICAL_DOCUMENTATION_REPORT.html · security.html · audit_report.html · feature.html · discovery set (PROJECT-TECHNICAL-ANALYSIS, project-discovery-report.html, handover .md/.pptx, FRESHER-*, QUESTIONS-*, HEALTH-SUMMARY) · QA set (QA-TEST-MATRIX, BUG, SECURITY, PERFORMANCE, COMPLETE-TEST-REPORT.html, SENIOR-PRESENTATION .md/.pptx, HANDOVER, AUTOMATION-PLAN). Open this file locally — no backend, no CDN.</p></section>
+
+</div>
+</body>
+</html>

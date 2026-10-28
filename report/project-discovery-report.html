@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mero Kitab — Project Discovery Report</title>
+<style>
+:root{--bg:#f7f9fb;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--green:#10b981;--dark:#031A14;--amber:#f59e0b;--red:#ef4444;--blue:#0ea5e9}
+*{box-sizing:border-box}body{margin:0;font-family:Segoe UI,Arial,Helvetica,sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
+header.cover{background:var(--dark);color:#fff;padding:48px 32px}.cover h1{margin:0 0 8px;font-size:34px}.cover p{margin:4px 0;color:#cbd5e1}
+.badges span{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;margin:4px 6px 0 0;font-weight:700}
+.b-green{background:#dcfce7;color:#166534}.b-amber{background:#fef3c7;color:#92400e}.b-red{background:#fee2e2;color:#991b1b}.b-blue{background:#e0f2fe;color:#075985}.b-gray{background:#f1f5f9;color:#475569}
+.wrap{max-width:1100px;margin:0 auto;padding:24px}nav.toc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 22px;position:sticky;top:0}
+nav.toc a{color:#0f766e;text-decoration:none}nav.toc li{margin:3px 0}section.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px;margin:18px 0}
+h2{margin-top:0;border-bottom:2px solid var(--line);padding-bottom:8px}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}th{background:#f1f5f9}
+code,pre{background:#0f172a;color:#e2e8f0;border-radius:8px}pre{padding:12px;overflow:auto;font-size:13px}code.inline{background:#f1f5f9;color:#0f172a;padding:2px 6px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.flow div{background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:6px 10px;font-size:13px;font-weight:600}
+.sev{font-weight:800}.crit{color:var(--red)}.high{color:#ea580c}.med{color:#b45309}.low{color:#15803d}.info{color:var(--blue)}
+details{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:8px 0}summary{cursor:pointer;font-weight:700}
+.score{display:inline-block;min-width:56px;text-align:center;font-weight:800;border-radius:8px;padding:2px 8px;background:#f1f5f9}
+@media print{nav.toc{display:none}section.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header class="cover">
+<h1>Mero Kitab — Project Discovery &amp; Technical Audit</h1>
+<p><strong>Project type:</strong> React Native + Expo (Android / iOS / Web) + Express + PostgreSQL full-stack marketplace</p>
+<p><strong>Audit date:</strong> 2026-09-05 &nbsp;|&nbsp; <strong>Status:</strong> Complete — Senior review required &nbsp;|&nbsp; <strong>Prepared for:</strong> Team Lead &nbsp;|&nbsp; <strong>Prepared by:</strong> Junior/Fresher Developer</p>
+<div class="badges"><span class="b-green">Expo 54</span><span class="b-green">React 19</span><span class="b-blue">expo-router 6</span><span class="b-blue">TypeScript strict</span><span class="b-amber">Auth gate DISABLED</span><span class="b-red">Secrets: [REDACTED]</span></div>
+</header>
+<div class="wrap">
+<nav class="toc"><strong>Table of contents</strong><ol>
+<li><a href="#s1">Executive Summary</a></li><li><a href="#s2">Project Overview</a></li><li><a href="#s3">Business Understanding</a></li><li><a href="#s4">Technology Stack</a></li><li><a href="#s5">Repository Structure</a></li><li><a href="#s6">Architecture</a></li><li><a href="#s7">Startup Flow</a></li><li><a href="#s8">Navigation</a></li><li><a href="#s9">Features</a></li><li><a href="#s10">Components</a></li><li><a href="#s11">State</a></li><li><a href="#s12">API</a></li><li><a href="#s13">Auth</a></li><li><a href="#s14">Database</a></li><li><a href="#s15">Third-party</a></li><li><a href="#s16">Env Config</a></li><li><a href="#s17">Security</a></li><li><a href="#s18">Dependencies</a></li><li><a href="#s19">Performance</a></li><li><a href="#s20">UI/UX</a></li><li><a href="#s21">Testing</a></li><li><a href="#s22">Build &amp; Deploy</a></li><li><a href="#s23">Dev Setup</a></li><li><a href="#s24">Data Flow</a></li><li><a href="#s25">User Flows</a></li><li><a href="#s26">Code Quality</a></li><li><a href="#s27">Tech Debt</a></li><li><a href="#s28">Bugs &amp; Risks</a></li><li><a href="#s29">Dead Code</a></li><li><a href="#s30">Doc Gap</a></li><li><a href="#s31">Roadmap</a></li><li><a href="#s32">Questions</a></li><li><a href="#s33">First Tasks</a></li><li><a href="#s34">Health Score</a></li><li><a href="#s35">Recommendations + Confidence</a></li>
+</ol></nav>
+
+<section class="card" id="s1"><h2>1. Executive Summary</h2>
+<p><strong>Mero Kitab</strong> (package <code class="inline">expo-app</code> v1.0.0) is a book buy/sell marketplace: browse books, seller listings, cart/checkout, wallet/transactions, chat, notifications, reviews, coupons, ads. Frontend is Expo Router + React Native 0.81.5 + React 19 + TypeScript strict. Backend is Express 5 + PostgreSQL (<code class="inline">pg</code>) + Redis (<code class="inline">ioredis</code>) + Socket.io + Firebase Admin + Azure Blob (optional).</p>
+<p><strong>Maturity:</strong> feature-rich, running dev/preview builds; <strong>not production-ready</strong> until auth-gate decision, CORS hardening, and env-secrets setup are confirmed.</p>
+<p><strong>Strengths:</strong> typed routes, helmet/CSP/HSTS, per-endpoint rate limits, bcrypt-12, PII scrubbing in logs/Sentry, 30+ DB indexes incl. FTS GIN, Swagger at <code class="inline">/api-docs</code>, EAS profiles, CI check script.</p>
+<p><strong>Weaknesses:</strong> auth gate disabled (all routes public), 2758-line <code class="inline">context/AppContext.tsx</code> god-context, legacy-column migrations instead of versioned migrations, README.md empty, test coverage gaps, React Compiler experiment on.</p></section>
+
+<section class="card" id="s2"><h2>2. Project Overview</h2>
+<table><tr><th>Item</th><th>Value</th></tr>
+<tr><td>Name / slug</td><td>Mero Kitab / merokitab (app.json)</td></tr>
+<tr><td>Platforms</td><td>android, ios, web; portrait; Hermes; newArchEnabled</td></tr>
+<tr><td>IDs</td><td>Android package + iOS bundle: com.merokitab; scheme merokitab; EAS projectId [REDACTED-prefix 5efedfe1…]</td></tr>
+<tr><td>Entry</td><td>expo-router/entry (package.json main)</td></tr>
+<tr><td>Source files</td><td>~116 TS/TSX under app, components, context, lib, server, shared, constants (hooks/ absent)</td></tr>
+<tr><td>Backend entry</td><td>server/index.ts → registerRoutes(app) in server/routes/index.ts (14 modules)</td></tr>
+<tr><td>Docs</td><td>README.md EMPTY — see §30</td></tr></table></section>
+
+<section class="card" id="s3"><h2>3. Business Understanding</h2>
+<p>Users: buyers, sellers (same account can do both), owner/admin. Entities: users, books, favorites, cart, chats/messages, orders/order_items, transactions/wallet, reviews, reports, badges, coupons, categories, ads, support_tickets, delivery_zones. Lifecycle: list book → browse/search → favorite/cart → checkout (eSewa/Khalti, Nepal providers) → order → chat → review/rating → wallet payout. Validation via zod schemas (server/routes/schemas.ts). Statuses: book status active/…, order payment_status pending/…, delivery_status pending/… REQUIRES CONFIRMATION for full enum lists.</p></section>
+
+<section class="card" id="s4"><h2>4. Technology Stack</h2>
+<table><tr><th>Layer</th><th>Key packages</th><th>Where used</th></tr>
+<tr><td>App</td><td>expo 54, react 19.1.0, react-native 0.81.5, expo-router 6, TS 5.9</td><td>app/_layout.tsx, app/(tabs)/</td></tr>
+<tr><td>UI</td><td>MaterialUI.tsx, AetherGrid, expo-image, reanimated 4, gesture-handler, safe-area, vector-icons, NotoSansDevanagari</td><td>components/</td></tr>
+<tr><td>Device</td><td>expo-location, notifications, image-picker/manipulator, file-system, secure-store, haptics, blur, clipboard, print, sharing, linking</td><td>app/, lib/media-optimizer.ts</td></tr>
+<tr><td>Ads</td><td>react-native-google-mobile-ads 15.8.3 (test IDs in app.json — replace for prod)</td><td>components/AdBanner*</td></tr>
+<tr><td>Server</td><td>express 5, helmet, compression, cookie-parser, express-rate-limit + rate-limit-redis, zod, bcryptjs, jsonwebtoken, multer, pg 8, ioredis 5, socket.io 4, @socket.io/redis-adapter, firebase-admin 14, @azure/storage-blob 12, pdf-lib, sharp, swagger, winston, @sentry/node</td><td>server/</td></tr></table>
+<p>Express → expo-router → screens → components → lib/mobile-api.ts → API → backend → PostgreSQL. Removing Expo Router breaks all navigation; removing Redis breaks prod rate-limit + cache (graceful in dev); removing pg breaks everything (DATABASE_URL required).</p></section>
+
+<section class="card" id="s5"><h2>5. Repository Structure</h2>
+<pre>app/_layout.tsx (root Stack, splash, fonts, providers, OAuth guard, onboarding redirect)
+app/(tabs)/{index,browse,sell,cart,profile}.tsx + _layout.tsx (bottom tabs)
+app/{login,signup,onboarding,reset-password,oauthredirect,checkout,categories,settings,edit-profile,wallet,transactions,notifications,features}.tsx
+app/book/[id]/, app/seller/[id]/, app/chat/[id]/, app/admin/
+components/{BookCard,ErrorBoundary,MaterialUI,AetherGrid,SplashScreen,AdBanner*} + admin/
+context/AppContext.tsx (2758 lines — session/books/cart/chats/notifications) + providers/ + types.ts
+lib/{mobile-api,query-client,realtime-socket,analytics,ads-util,encryption,media-optimizer,location-permission,wallet-points,book-price}
+server/{index,database,redis,i18n} routes/{auth,books,orders,payments,chats,reviews,notifications,wallet,sellers,misc,analytics,recommendations,advanced-analytics,admin,websocket,middleware,helpers,schemas} services/ utils/ templates/
+shared/ constants/ assets/ public/ uploads/ scripts/ e2e/ tests/ test/</pre>
+<p>Risk: AppContext edits are high-blast-radius; server/database.ts edits need senior approval (schema + seed).</p></section>
+
+<section class="card" id="s6"><h2>6. Architecture</h2>
+<p><strong>Actual:</strong> hybrid — feature-based routes (books, orders, chats…) + layered (screen → context/hook → lib service → HTTP → Express route → service → pg/Redis) + monolith server. <strong>Not</strong> clean-architecture/MVVM; no Redux/Zustand/TanStack. Documented architecture: UNKNOWN — README empty, no ADR found. Evidence: server/routes/index.ts registers 14 modules; lib/mobile-api.ts centralizes fetch; context/AppContext.tsx holds all client state.</p>
+<div class="flow"><div>User</div>→<div>Screen</div>→<div>Context/Hook</div>→<div>lib/mobile-api</div>→<div>Express</div>→<div>Service</div>→<div>Postgres/Redis</div>→<div>Socket push</div>→<div>UI</div></div></section>
+
+<section class="card" id="s7"><h2>7. Application Startup Flow</h2>
+<div class="flow"><div>Launch</div>→<div>preventAutoHide splash</div>→<div>AppProvider</div>→<div>ErrorBoundary</div>→<div>useFonts (Ionicons/Feather/Noto)</div>→<div>MeroKitabSplash</div>→<div>initializeAds + initAnalytics</div>→<div>RootLayoutNav: onboarding? /(tabs) : /onboarding</div>→<div>Tabs (lazy, freezeOnBlur)</div></div>
+<p>Files: app/_layout.tsx:79,187-239 (splash/fonts), :125-140 (onboarding redirect; login check disabled :137), components/SplashScreen.tsx, lib/ads-util.ts, lib/analytics.ts, context/AppContext.tsx.</p></section>
+
+<section class="card" id="s8"><h2>8. Navigation</h2>
+<p>Stack (app/_layout.tsx:158-183): onboarding, login, signup, reset-password, oauthredirect, (tabs), book/[id], categories, checkout, settings, seller/[id], chat/[id], edit-profile, transactions, wallet, notifications, +not-found. Tabs (app/(tabs)/_layout.tsx): Home(index), Browse, Sell (center FAB), Cart, Profile. Badges: notifications on Home, browseNewBooksCount on Browse, cartCount on Cart, unreadChatCount on Profile. Sell/Cart/Profile login checks commented out (152,171,190-194) — public. Deep links: merokitab:// + https://merokitab.com (app.json intentFilters + router origin). No drawer. Modals: UNKNOWN / REQUIRES CONFIRMATION.</p></section>
+
+<section class="card" id="s9"><h2>9. Feature Inventory</h2>
+<table><tr><th>Feature</th><th>Screens</th><th>Status</th></tr>
+<tr><td>Onboarding</td><td>onboarding</td><td>Complete</td></tr>
+<tr><td>Auth (email/social/reset)</td><td>login, signup, reset-password, oauthredirect</td><td>Partially complete — gate disabled</td></tr>
+<tr><td>Browse/search/categories/book detail</td><td>(tabs)/browse, categories, book/[id]</td><td>Complete</td></tr>
+<tr><td>Sell/list/edit</td><td>(tabs)/sell</td><td>Complete</td></tr>
+<tr><td>Cart/checkout/orders</td><td>(tabs)/cart, checkout, transactions</td><td>Complete</td></tr>
+<tr><td>Wallet (eSewa/Khalti)</td><td>wallet</td><td>Complete — verify provider keys</td></tr>
+<tr><td>Chat realtime</td><td>chat/[id]</td><td>Complete (Socket.io)</td></tr>
+<tr><td>Profile/settings</td><td>(tabs)/profile, edit-profile, settings</td><td>Complete</td></tr>
+<tr><td>Notifications</td><td>notifications</td><td>Complete</td></tr>
+<tr><td>Admin/reviews/coupons/ads/analytics/reco</td><td>app/admin, features</td><td>Partially complete — confirm UI wiring</td></tr></table></section>
+
+<section class="card" id="s10"><h2>10. Components</h2>
+<p>Common: MaterialUI.tsx, ErrorBoundary/ErrorFallback, AetherGrid, SplashScreen, BookCard, AdBanner (.native split). Duplication risk: book cards/lists across browse vs profile vs seller — audit for prop drift. Accessibility: labels/testIDs present on tabs (tab-home etc.) but coverage elsewhere UNKNOWN. Naming consistent (PascalCase). Image perf: expo-image used; verify FlatList (not ScrollView) for long lists.</p></section>
+
+<section class="card" id="s11"><h2>11. State Management</h2>
+<p>Global: AppContext (useSessionState, useBooksState, useCartState, useChatsState, useNotificationsState) — persisted pieces via AsyncStorage/secure-store (verify keys). Local: useState everywhere. Server: RedisCacheService.remember() (server/redis.ts:151). No Redux/Zustand/Query. Risk: single 2758-line context → unnecessary re-renders; recommend split + memo/selectors. Auth state: isLoggedIn/isLoading/profile in context.</p></section>
+
+<section class="card" id="s12"><h2>12. API Architecture</h2>
+<p>REST under /api (server/index.ts:260 apiLimiter; Swagger /api-docs). Modules: auth, books, orders, payments, chats, reviews, notifications, wallet, sellers, misc, analytics, recommendations, advanced-analytics, admin, websocket. Trace: Screen → context → lib/mobile-api.ts (EXPO_PUBLIC_API_URL, default https://merokitab.onrender.com) → fetch → Express + JWT middleware → service → db.prepare (read pool vs write pool) → Postgres → Socket broadcast (payments/chats). Pagination/timeout/retry: REQUIRES CONFIRMATION per-endpoint — check mobile-api.ts and books.ts.</p></section>
+
+<section class="card" id="s13"><h2>13. Authentication</h2>
+<p>Email/password (bcrypt-12) + social (Google/Facebook IDs; Apple bundle wired) + JWT access + refresh_tokens table + token_version + email verification + password_reset_tokens + 2FA codes table. Secure-store on client. Logout/revoke: verify. <span class="sev high">Finding: client gate disabled</span> — server middleware (server/routes/middleware.ts) must be verified to still enforce 401 on protected /api/*.</p></section>
+
+<section class="card" id="s14"><h2>14. Database</h2>
+<p>Postgres via pg Pool (PG_POOL_MAX, timeouts, TLS in prod unless PG_SSL=false). Read replica via DATABASE_READ_URL (SELECT→readPool, else pool). Core tables (~35 incl. users, books, favorites, cart, chats, messages, notifications, orders, order_items, transactions, payment_events, reviews, reports, badges, social_accounts, reset/verify/2FA tokens, refresh_tokens, ads, coupons, categories, pdf_reviews, support_tickets, ai_logs, audit_logs, privacy_requests, delivery_zones, metrics/analytics×4, preferences/behavior/reco). Indexes: 30+ incl. FTS GIN on books, geo, chat/notify/order composites. ER (text): users 1—N books/favorites/cart/chats/orders/notifications; orders 1—N order_items; chats 1—N messages.</p></section>
+
+<section class="card" id="s15"><h2>15. Third-Party Services</h2>
+<table><tr><th>Service</th><th>Purpose / files</th><th>Failure impact</th></tr>
+<tr><td>Firebase Admin</td><td>push (routes/helpers.ts health; REQUIRE_FIREBASE_PUSH)</td><td>no push if unconfigured</td></tr>
+<tr><td>AdMob/AdSense</td><td>monetization; test IDs in app.json</td><td>policy risk if shipped with test IDs</td></tr>
+<tr><td>Azure Blob</td><td>uploads (services/blob-storage.ts; REQUIRE_AZURE_BLOB) else local /uploads</td><td>local disk fills; no CDN</td></tr>
+<tr><td>Sentry</td><td>error tracking w/ PII scrub</td><td>blind ops if DSN unset</td></tr>
+<tr><td>Redis</td><td>cache + rate-limit store + socket adapter</td><td>degraded prod (readyz 503)</td></tr>
+<tr><td>eSewa/Khalti</td><td>Nepal payments (ESEWA_*, KHALTI_*)</td><td>checkout broken if keys missing</td></tr>
+<tr><td>SMTP</td><td>verify/reset emails</td><td>auth UX broken</td></tr></table></section>
+
+<section class="card" id="s16"><h2>16. Environment Configuration</h2>
+<p>Safe public (EXPO_PUBLIC_*): API URL, AdMob/Adsense IDs, Google client IDs — bundled in app, must never be secrets. Sensitive/secret: JWT_SECRET, ENCRYPTION_KEY, DATABASE_URL, REDIS_URL, SMTP_PASS, ESEWA/KHALTI keys, PAYMENT_RECONCILE_TOKEN, FIREBASE creds, GOOGLE_WEB_CLIENT_SECRET — server-only, [REDACTED] in report. Hardcoded findings: test AdMob IDs in app.json:83-108 (Medium — replace for release); no passwords/API keys found in scanned source. Env-dependent: CORS_ORIGINS, ALLOW_LOCALHOST_CORS, ALLOW_SOCIAL_DEV_LOGIN, AUTO_CONFIRM_PAYMENTS_IN_DEV, EXPOSE_DEV_TOKENS — must be false/off in prod.</p></section>
+
+<section class="card" id="s17"><h2>17. Security Audit</h2>
+<table><tr><th>Finding</th><th>Severity</th><th>Evidence</th><th>Recommendation</th></tr>
+<tr><td>Client auth gate disabled</td><td class="sev crit">🔴 Critical</td><td>app/_layout.tsx:137; (tabs)/_layout.tsx:152,171,190</td><td>Re-enable + server 401 tests; senior approval</td></tr>
+<tr><td>Localhost CORS allowed in prod (if flag true)</td><td class="sev high">🟠 High</td><td>server/index.ts:320-324 warns</td><td>ALLOW_LOCALHOST_CORS=false; set CORS_ORIGINS</td></tr>
+<tr><td>Test AdMob IDs shipped</td><td class="sev med">🟡 Medium</td><td>app.json:103-108</td><td>Use prod IDs via EXPO_PUBLIC_* per flavor</td></tr>
+<tr><td>Dev backdoors (social/auto-confirm/expose tokens)</td><td class="sev med">🟡 Medium</td><td>.env.example:40,60-61</td><td>Force false in prod; startup assert</td></tr>
+<tr><td>Good: helmet/CSP/HSTS/rate-limits/bcrypt-12/PII scrub</td><td class="sev info">🔵 Info</td><td>server/index.ts:109-261,53-98</td><td>Keep; add dep scan + SAST</td></tr></table></section>
+
+<section class="card" id="s18"><h2>18. Dependency Audit</h2>
+<p>Major: expo 54 + RN 0.81.5 + React 19.1 — coherent (Expo 54 supports new arch + Hermes). Navigation via expo-router (no @react-navigation direct dep — good). Native: reanimated 4, gesture-handler 2.28, screens 4.16, safe-area 5.6, svg 15.12 — check Expo 54 compat matrix before bumping. Server: express 5 (note v5 API changes vs v4 — verify middleware compat), pg 8, ioredis 5, socket.io 4.8.3. No overrides conflicts except tar 7.5.10 + pdf-lib tslib. Action: run npm audit + expo doctor; pin Node ≥20.</p></section>
+
+<section class="card" id="s19"><h2>19. Performance Audit</h2>
+<p>Positives: Tabs lazy + freezeOnBlur, Hermes + newArch, Redis remember(), compression, static-cache for /uploads, winston sampling. Watch: AppContext fan-out re-renders; image sizes (use expo-image cache + manipulator); FlatList vs ScrollView verification; duplicate polling vs socket events; bundle (web + native) — run expo export + bundle-analyzer. High-impact fix: split context + memo selectors.</p></section>
+
+<section class="card" id="s20"><h2>20. UI/UX Audit</h2>
+<p>Dark theme (#031A14) + blur tabs on iOS; haptics on tab press; badges; safe-area insets; keyboard-hide on tabs. Gaps to verify: Android ripple/elevation parity, keyboard covering chat input (KeyboardProvider fallback in Expo Go), empty/loading/error states per list, Nepali/English strings (i18n.ts present — verify coverage), dark/light toggle (theme in context; verify).</p></section>
+
+<section class="card" id="s21"><h2>21. Testing</h2>
+<p>Jest (jest-expo preset, mocks for winter modules), jest.setup/preload, testMatch __tests__/**/*.test; server tests via tsx --test tests/**/*.test.ts; Detox .detoxrc.js + e2e/; ~112 files under tests/test/e2e/__tests__ (count includes fixtures — verify real specs). Gap: coverage unknown; critical untested likely: auth refresh, checkout reconcile, chat realtime, upload validation. Action: npm test + coverage; detox build on CI.</p></section>
+
+<section class="card" id="s22"><h2>22. Build &amp; Deployment</h2>
+<pre>Source → Metro → Hermes bytecode → Expo prebuild → EAS (development/preview/production) → APK/AAB/IPA
+Updates: disabled (app.json:116-120) — no OTA; store release required for fixes.</pre>
+<p>IDs: version 1.0.0, android versionCode 1, ios buildNumber 1, autoIncrement (prod). Signing via EAS. Env: server_dist/ via esbuild; render.yaml present — verify sync:false vars set in dashboard.</p></section>
+
+<section class="card" id="s23"><h2>23. Development Setup</h2>
+<p>Req: Node ≥20, npm, Android Studio + SDK, Xcode (iOS). Steps: npm install → cp .env.example .env → fill DATABASE_URL/JWT_SECRET/ENCRYPTION_KEY → terminal1 npm run expo:dev → terminal2 npm run server:dev → Expo Go scan or npm run android/ios. Backend/DB: local Postgres + Redis (orRender URLs). Troubleshoot: --clear-cache, accept Android licenses, check CORS_ORIGINS, ensure REDIS_URL in prod.</p></section>
+
+<section class="card" id="s24"><h2>24. Data Flow (example: book purchase)</h2>
+<pre>USER → (tabs)/browse → BookCard → useBooksState → lib/mobile-api GET /api/books →
+Express auth/rate-limit → books service → pg readPool → Postgres →
+Redis set (TTL) → JSON → context → UI update → cart → POST /api/orders →
+payments (eSewa/Khalti) → orders + transactions → socket payment_status → buyer+seller UI</pre></section>
+
+<section class="card" id="s25"><h2>25. User Flows</h2>
+<details open><summary>Launch → Onboarding → Home</summary>Launch → splash/fonts → hasSeenOnboarding? /(tabs):/onboarding → Tabs Home.</details>
+<details><summary>Guest browse → detail → cart → checkout</summary>Currently possible WITHOUT login (gate disabled) — confirm intended vs bug. Server must 401 if login required.</details>
+<details><summary>Sell flow</summary>Sell tab → image picker → media-optimizer → POST /api/books (+detect) → moderation/pdf_reviews if softcopy.</details>
+<details><summary>Chat</summary>chat/[id] → Socket.io join → POST /api/chats message → Redis adapter broadcast → push via Firebase.</details></section>
+
+<section class="card" id="s26"><h2>26. Code Quality</h2>
+<p>Scores: Architecture 7, Quality 7, Maintainability 6 (god-context −1), Security 6 (gate −2, else solid), Performance 6, Testing 5, Docs 3 (README empty), DX 8. Naming consistent; TS strict true; zod used; winston structured. Coupling: screens→context tight; cohesion per-route good. Fix: split AppContext, add CODEOWNERS, typed API client.</p></section>
+
+<section class="card" id="s27"><h2>27. Technical Debt</h2>
+<table><tr><th>Debt</th><th>Impact</th><th>Priority</th></tr>
+<tr><td>Auth gate disabled</td><td>security hole</td><td>Immediate</td></tr>
+<tr><td>2758-line AppContext</td><td>perf + merge conflicts</td><td>Short-term: split providers</td></tr>
+<tr><td>Legacy-column migrations</td><td>drift, no rollback</td><td>Short-term: versioned migrator</td></tr>
+<tr><td>Test AdMob + OTA off + dev flags</td><td>release risk</td><td>Medium: flavors + asserts</td></tr>
+<tr><td>Inline styles + MUI mix</td><td>UX drift</td><td>Long-term: design tokens</td></tr></table></section>
+
+<section class="card" id="s28"><h2>28. Bugs &amp; Risks</h2>
+<table><tr><th>Location</th><th>Issue</th><th>Severity</th></tr>
+<tr><td>app/_layout.tsx:137</td><td>No login redirect — suspected misconfig, not proven broken; repro: logout → visit /wallet, observe access</td><td>High</td></tr>
+<tr><td>server/index.ts:347</td><td>Throws if CORS_ORIGINS empty in prod — fail-fast good, but renders 500 if misconfigured</td><td>Medium</td></tr>
+<tr><td>server/redis.ts:18</td><td>Dev lazyConnect + null-guard; prod requires REDIS_URL — risk of 503 readyz</td><td>Medium</td></tr>
+<tr><td>app/(tabs)/_layout.tsx:59-70</td><td>UNSTABLE_router rehydrate swallow — may hide nav state bugs</td><td>Low</td></tr></table></section>
+
+<section class="card" id="s29"><h2>29. Unused / Dead Code</h2>
+<p>Candidates (do NOT delete without evidence): patches/ (verify postinstall need), back/ + server_dist/ + dist/ (build artifacts — gitignore?), .history-memo/, attached_assets/, npx/tsc binaries at root, app/features.tsx + appinfo.txt + expo-*.txt/json debug dumps, credentials/ vs credentials.json duplication. Verify via grep for imports + git log before removal.</p></section>
+
+<section class="card" id="s30"><h2>30. Documented vs Actual</h2>
+<table><tr><th>Area</th><th>Docs say</th><th>Code does</th><th>Action</th></tr>
+<tr><td>Auth</td><td>(no README)</td><td>Gate disabled; server enforces per-route (verify)</td><td>Decide + document</td></tr>
+<tr><td>Updates</td><td>—</td><td>Disabled (app.json)</td><td>Document release process</td></tr>
+<tr><td>Ads</td><td>—</td><td>Test IDs</td><td>Swap per env</td></tr>
+<tr><td>README</td><td>Empty file</td><td>Nothing</td><td>Replace with FRESHER-QUICK-START link</td></tr></table></section>
+
+<section class="card" id="s31"><h2>31. Fresher Learning Roadmap</h2>
+<p><strong>Immediately:</strong> expo-router file routing (app/_layout.tsx, (tabs)/_layout.tsx), AppContext hooks, lib/mobile-api.ts base URL + auth header, books + auth routes.<br><strong>This week:</strong> JWT refresh, Redis remember(), expo-notifications, zod schemas.<br><strong>This month:</strong> payments reconcile, Azure upload, Socket chat, EAS profiles.<br><strong>Later:</strong> recommendations/AI logs, advanced-analytics, admin moderation.</p></section>
+
+<section class="card" id="s32"><h2>32. Questions for Senior</h2><p>See <code class="inline">QUESTIONS-FOR-SENIOR.md</code> (30 prioritized). Top 3: (1) auth-gate intent, (2) prod CORS + Redis + secrets ownership, (3) release readiness + AdMob/prod IDs.</p></section>
+
+<section class="card" id="s33"><h2>33. Recommended First Tasks</h2>
+<p>🟢 Very Safe: run expo+server locally; read onboarding + browse; run npm test; map one API trace.<br>🟡 Moderate: add empty/error states; split one context slice; document one route.<br>🟠 Risky: touch rate limits / migrations.<br>🔴 Senior approval: auth gate, payments, signing, prod env.</p></section>
+
+<section class="card" id="s34"><h2>34. Project Health Score</h2>
+<table><tr><th>Area</th><th>/10</th></tr>
+<tr><td>Architecture</td><td><span class="score">7</span></td></tr><tr><td>Code Quality</td><td><span class="score">7</span></td></tr>
+<tr><td>React Native</td><td><span class="score">7</span></td></tr><tr><td>Expo</td><td><span class="score">8</span></td></tr>
+<tr><td>Navigation</td><td><span class="score">7</span></td></tr><tr><td>State</td><td><span class="score">5</span></td></tr>
+<tr><td>API</td><td><span class="score">7</span></td></tr><tr><td>Backend</td><td><span class="score">7</span></td></tr>
+<tr><td>Database</td><td><span class="score">7</span></td></tr><tr><td>Security</td><td><span class="score">6</span></td></tr>
+<tr><td>Performance</td><td><span class="score">6</span></td></tr><tr><td>Testing</td><td><span class="score">5</span></td></tr>
+<tr><td>Documentation</td><td><span class="score">3</span></td></tr><tr><td>DevOps</td><td><span class="score">6</span></td></tr>
+<tr><td>Maintainability</td><td><span class="score">6</span></td></tr></table>
+<p><strong>Overall: 6.3/10 — functional, well-architected, NOT prod-ready until auth/CORS/secrets resolved.</strong></p></section>
+
+<section class="card" id="s35"><h2>35. Final Recommendations + Confidence</h2>
+<p><strong>Next:</strong> (1) senior decision on auth, (2) CORS + secrets hardening, (3) split AppContext, (4) versioned migrations, (5) coverage for auth/checkout/chat, (6) prod AdMob + OTA policy, (7) fill README.</p>
+<p><strong>Confidence:</strong> High — inventory, stack, navigation, DB schema, security middleware (files cited). Medium — pagination/retry, push wiring, test pass rate (need runtime). Low — business enums, modal/deep-link edge cases. Unknowns: intended auth policy, prod origins, release timeline — see QUESTIONS file.</p>
+<p><em>"This report represents the current understanding of the project based on the available source code and configuration. Items marked UNKNOWN, REQUIRES CONFIRMATION, or ASSUMPTION must be verified with the senior developer/project owner before making architectural or production changes."</em></p>
+<p style="color:var(--muted)">No secrets included — all sensitive values rendered as [REDACTED]. Open this file locally (no backend needed; no external CDN used).</p></section>
+</div>
+</body>
+</html>

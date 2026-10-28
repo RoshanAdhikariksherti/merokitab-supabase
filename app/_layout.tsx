@@ -24,8 +24,8 @@
 
 
 
-import { Stack, router, useGlobalSearchParams, usePathname, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { Stack, router, useGlobalSearchParams, usePathname, useSegments } from "expo-router";
 import { reloadAppAsync } from "expo";
 import React, { useEffect, useState } from "react";
 import { View, StyleSheet, Text, Pressable, Platform } from "react-native";
@@ -43,8 +43,7 @@ import {
   NotoSansDevanagari_700Bold,
 } from "@expo-google-fonts/noto-sans-devanagari";
 
-// ── NEW: custom splash ──────────────────────────────────────────────────────
-import MeroKitabSplash from "@/components/SplashScreen";
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 // Conditionally import KeyboardProvider — it uses native modules that are
 // unavailable in Expo Go and on web. Fall back to a plain View wrapper.
@@ -65,7 +64,7 @@ if (Platform.OS !== "web") {
   };
 }
 
-const PUBLIC_ROUTES = new Set(["", "(tabs)", "book", "categories", "login", "signup", "reset-password", "onboarding", "oauthredirect"]);
+// Auth gate disabled: all routes are public, no login check.
 const OAUTH_QUERY_KEYS = ["code", "id_token", "access_token", "error", "error_description"] as const;
 
 function hasOAuthQueryParams(params: Record<string, string | string[] | undefined>) {
@@ -76,7 +75,6 @@ function hasOAuthQueryParams(params: Record<string, string | string[] | undefine
   }
   return false;
 }
-SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function FontBootFailure({ error }: { error: Error }) {
   const [isReloading, setIsReloading] = useState(false);
@@ -120,7 +118,6 @@ function RootLayoutNav() {
   const globalParams = useGlobalSearchParams();
 
   const firstSegment = segments[0] || "";
-  const isPublicRoute = PUBLIC_ROUTES.has(firstSegment);
   const hasOAuthParams = hasOAuthQueryParams(globalParams as Record<string, string | string[] | undefined>);
 
   useEffect(() => {
@@ -132,17 +129,13 @@ function RootLayoutNav() {
       return;
     }
     if (hasSeenOnboarding && firstSegment === "onboarding") {
-      router.replace(isLoggedIn ? "/(tabs)" : "/(tabs)");
-      return;
-    }
-    if (!isLoggedIn && !isPublicRoute) {
-      router.replace("/login");
-      return;
-    }
-    if (isLoggedIn && (firstSegment === "login" || firstSegment === "signup" || firstSegment === "reset-password")) {
       router.replace("/(tabs)");
+      return;
     }
-  }, [isLoading, hasOAuthParams, isLoggedIn, isPublicRoute, hasSeenOnboarding, firstSegment, isGoogleAuthInProgress]);
+    // NOTE: login check disabled — all routes accessible without auth.
+    // Previously: redirected to /login when !isLoggedIn && !isPublicRoute,
+    // and redirected away from login/signup when isLoggedIn.
+  }, [isLoading, hasOAuthParams, hasSeenOnboarding, firstSegment, isGoogleAuthInProgress]);
 
   useEffect(() => {
     const stableUserId = (profile?.id || profile?.userId || "").trim();
@@ -190,8 +183,6 @@ function RootLayoutNav() {
 
 
 function RootLayoutContent() {
-  const [splashDone, setSplashDone] = useState(false);
-
   const [fontsLoaded, fontError] = useFonts({
     ...Ionicons.font,
     ...Feather.font,
@@ -205,20 +196,29 @@ function RootLayoutContent() {
   });
 
   useEffect(() => {
+    if (fontsLoaded || fontError) {
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [fontsLoaded, fontError]);
+
+  useEffect(() => {
     void initializeAds();
     void initAnalyticsMonitoring();
   }, []);
 
-  // Determine what to render
-  const showApp = fontsLoaded && !fontError && splashDone;
+  const { colors } = useSessionState();
+
+  if (!fontsLoaded && !fontError) {
+    return null;
+  }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <AetherGrid />
       
       {fontError ? (
         <FontBootFailure error={fontError} />
-      ) : showApp ? (
+      ) : (
         <GestureHandlerRootView style={styles.container}>
           <KeyboardProviderWrapper>
             <MUIProvider>
@@ -226,8 +226,6 @@ function RootLayoutContent() {
             </MUIProvider>
           </KeyboardProviderWrapper>
         </GestureHandlerRootView>
-      ) : (
-        <MeroKitabSplash onFinish={() => setSplashDone(true)} />
       )}
     </View>
   );

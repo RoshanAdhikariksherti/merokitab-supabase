@@ -16,6 +16,7 @@ import { runRewardedAd } from "@/lib/ads-util";
 import { sendSupportChatApi } from "@/lib/mobile-api";
 
 const THEME_OPTIONS: { key: ThemeName; label: string; color: string; icon: string }[] = [
+  { key: "system", label: "System", color: "#4A6B5B", icon: "book" },
   { key: "light", label: "Light", color: "#1c4e4f", icon: "sunny" },
   { key: "dark", label: "Dark", color: "#81999b", icon: "moon" },
   { key: "light-green", label: "Green", color: "#10B981", icon: "leaf" },
@@ -23,7 +24,6 @@ const THEME_OPTIONS: { key: ThemeName; label: string; color: string; icon: strin
   { key: "light-purple", label: "Purple", color: "#8b44a9", icon: "umbrella" },
   { key: "light-pink", label: "Pink", color: "#fb6f92", icon: "heart" },
   { key: "light-red", label: "Red", color: "#fe423f", icon: "flame" },
-  { key: "lime", label: "Lime", color: "#BFF29E", icon: "leaf" },
 ];
 
 const PREMIUM_THEMES: { key: ThemeName; label: string; color: string; icon: string }[] = [
@@ -360,10 +360,10 @@ export default function SettingsScreen() {
                     <InfoItem label="Primary Location" value={profile.location || "N/A"} icon="location" colors={colors} />
                   </View>
 
-                  <Pressable 
+                  <Pressable
                     onPress={() => setShowAccountInfoModal(false)}
                     style={({ pressed }) => [
-                      styles.premiumActionBtn, 
+                      styles.premiumActionBtn,
                       { backgroundColor: colors.primary, opacity: pressed ? 0.9 : 1, marginTop: 10 }
                     ]}
                   >
@@ -494,7 +494,7 @@ const styles = StyleSheet.create({
   chatbotInputRow: { flexDirection: "row", alignItems: "center", padding: 10, gap: 8, borderTopWidth: 1 },
   chatbotInput: { flex: 1, borderRadius: 20, borderWidth: 1.5, paddingHorizontal: 14, paddingVertical: 10, fontSize: 13, fontFamily: "Poppins_400Regular" },
   chatbotSendBtn: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  
+
   /* Premium Modal */
   premiumModalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.75)", justifyContent: "center", alignItems: "center", padding: 24 },
   premiumModalContainer: { width: "100%", maxWidth: 340, borderRadius: 32, overflow: "hidden", elevation: 20, shadowColor: "#000", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.3, shadowRadius: 20 },
@@ -510,7 +510,7 @@ const styles = StyleSheet.create({
   premiumActionText: { color: "#fff", fontSize: 16, fontFamily: "Poppins_700Bold" },
   premiumCancelBtn: { marginTop: 16, padding: 8 },
   premiumCancelText: { fontSize: 14, fontFamily: "Poppins_600SemiBold" },
-  
+
   /* Info List */
   infoList: { width: "100%", gap: 16, marginBottom: 20 },
   infoItem: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 12 },

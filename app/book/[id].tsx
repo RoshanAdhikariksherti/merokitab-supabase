@@ -34,7 +34,7 @@ export default function BookDetailScreen() {
   const { books, updateBook, toggleFavorite, isFavorite } = useBooksState();
   const { cart, addToCart } = useCartState();
   const { startChat, sendMessage, chats } = useChatsState();
-  const { colors, profile, isLoggedIn } = useSessionState();
+  const { colors, profile } = useSessionState();
   const { showWarning, showSuccess, showToast } = useMUI();
   const [adding, setAdding] = useState(false);
   const [showChat, setShowChat] = useState(false);
@@ -153,10 +153,7 @@ export default function BookDetailScreen() {
   const displayBookPrice = formatBookPriceLabel(currentBook.price, currentBook.isSoftcopy);
 
   async function handleBuyNow() {
-    if (!isLoggedIn) {
-      router.push("/login");
-      return;
-    }
+    // Login check disabled — allow guest buy flow.
     if (currentBook.isSold) return;
     showWarning(
       "Purchase Warning",
@@ -180,10 +177,7 @@ export default function BookDetailScreen() {
   }
 
   async function handleAddToCart() {
-    if (!isLoggedIn) {
-      router.push("/login");
-      return;
-    }
+    // Login check disabled — allow guest add-to-cart.
     if (currentBook.isSold) return;
     showWarning(
       "Purchase Warning",
@@ -209,10 +203,7 @@ export default function BookDetailScreen() {
   }
 
   async function handleStartChat() {
-    if (!isLoggedIn) {
-      router.push("/login");
-      return;
-    }
+    // Login check disabled — allow guest chat.
     if (isOwnListing) return;
     // FIX: Navigate directly to dedicated chat screen
     const chatThread = await startChat(currentBook.id, currentBook.sellerPhone, currentBook.sellerName);

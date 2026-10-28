@@ -628,6 +628,7 @@ function setupErrorHandler(appInstance: express.Application) {
   app.use(cookieParser());
   setupBodyParsing(app);
   setupRequestLogging(app);
+  setupSwagger(app);
 
   // Quick liveness probe — responds before any heavy middleware
   app.get("/healthz", (_req, res) => res.status(200).json({ status: "ok" }));

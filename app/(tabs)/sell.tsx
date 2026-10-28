@@ -93,7 +93,7 @@ function formatLocationForDisplay(locationName: string): string {
 export default function SellScreen() {
   const insets = useSafeAreaInsets();
   const { addBook } = useBooksState();
-  const { profile, colors, isLoggedIn } = useSessionState();
+  const { profile, colors } = useSessionState();
   const { showSuccess, showToast, showWarning, showAlert } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const tabBarHeight = 56 + insets.bottom;
@@ -257,10 +257,7 @@ export default function SellScreen() {
   }
 
   async function pickPdfFile() {
-    if (!isLoggedIn) {
-      showWarning("Login Required", "Please login to continue.");
-      return;
-    }
+    // Login check disabled.
 
     setPickingPdf(true);
     try {
@@ -323,10 +320,7 @@ export default function SellScreen() {
   }
 
   async function pickImageInternal() {
-    if (!isLoggedIn) {
-      showWarning("Login Required", "Please login to continue.");
-      return;
-    }
+    // Login check disabled.
     if (isSoftcopyActive) return;
     if (imageUri) {
       showAlert({
@@ -477,10 +471,7 @@ export default function SellScreen() {
   }
 
   async function handleSubmit() {
-    if (!isLoggedIn) {
-      showWarning("Login Required", "Please login to continue.");
-      return;
-    }
+    // Login check disabled.
 
     if (!form.title.trim()) {
       showWarning("Missing fields", "Book title is required.");

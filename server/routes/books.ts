@@ -188,7 +188,9 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
   });
 
   /** @route GET /api/books/:id — Get book detail with seller info and reviews */
-  app.get("/api/books/:id", optionalAuth, cacheMiddleware(3600), async (req, res) => {
+  app.get("/api/books/:id", optionalAuth, cacheMiddleware(3600), async (req, res, next) => {
+    // Reserved single-segment paths (registered below) must not be swallowed by :id.
+    if (req.params.id === "recommendations") return next();
     const book = await db.prepare(`
       SELECT b.*, u.name as seller_name, u.avatar_url as seller_avatar, u.rating as seller_rating,
         u.review_count as seller_review_count, u.is_verified as seller_verified, u.total_sold as seller_total_sold,
@@ -594,96 +596,117 @@ export function registerBookRoutes(app: Express, broadcastToAll: BroadcastFn) {
       const excludeIds = new Set<string>();
       let userCategories: string[] = [];
 
-      if (req.userId) {
-        // Collect categories from user's favorites and cart history
-        const historyRows = await db.prepare(`
-          SELECT b.categories, b.category, b.id
-          FROM books b
-          WHERE b.id IN (
-            SELECT book_id FROM favorites WHERE user_id = ?
-            UNION
-            SELECT book_id FROM cart WHERE user_id = ?
-          )
-        `).all(req.userId, req.userId);
+      // Add timeout mechanism to prevent long-running queries
+      const timeoutPromise = new Promise((_, reject) => {
+        setTimeout(() => reject(new Error('Recommendations query timeout')), 7000); // 7 second timeout
+      });
 
-        for (const row of historyRows as any[]) {
-          excludeIds.add(row.id);
-          const cats = row.categories ? row.categories.split(",") : [row.category || "Fiction"];
-          userCategories.push(...cats);
-        }
-      }
+      // Run the main logic with Promise.race to handle timeout
+      const recommendationsPromise = (async () => {
+        if (req.userId) {
+          // Collect categories from user's favorites and cart history
+          // Optimized query to limit results and add timeout protection
+          const historyRows = await db.prepare(`
+            SELECT b.categories, b.category, b.id
+            FROM books b
+            WHERE b.id IN (
+              (SELECT book_id FROM favorites WHERE user_id = ? LIMIT 20)
+              UNION
+              (SELECT book_id FROM cart WHERE user_id = ? LIMIT 20)
+            )
+            LIMIT 20
+          `).all(req.userId, req.userId);
 
-      // Count frequency of categories
-      const categoryCounts = userCategories.reduce((acc, cat) => {
-        acc[cat] = (acc[cat] || 0) + 1;
-        return acc;
-      }, {} as Record<string, number>);
-
-      // Sort categories by frequency
-      const topCategories = Object.entries(categoryCounts)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 3)
-        .map((c) => c[0].trim())
-        .filter(Boolean);
-
-      let query = `
-        SELECT b.*, u.name as seller_name, u.avatar_url as seller_avatar 
-        FROM books b 
-        JOIN users u ON b.seller_id = u.id 
-        WHERE b.status = 'active'
-      `;
-      const queryParams: unknown[] = [];
-
-      if (req.userId) {
-        query += ` AND b.seller_id != ?`;
-        queryParams.push(req.userId);
-      }
-
-      if (excludeIds.size > 0) {
-        query += ` AND b.id NOT IN (${Array.from(excludeIds).map(() => '?').join(',')})`;
-        queryParams.push(...Array.from(excludeIds));
-      }
-
-      const getTopBooks = async (limitNum: number) => {
-        const popQuery = query + ` ORDER BY (b.views + b.favorites_count * 5) DESC, b.created_at DESC LIMIT ?`;
-        return await db.prepare(popQuery).all(...queryParams, limitNum);
-      };
-
-      if (topCategories.length > 0) {
-        const catConditions = topCategories.map(() => `(b.category = ? OR b.categories LIKE ?)`).join(' OR ');
-        const catParams = topCategories.flatMap(cat => [cat, `%${cat}%`]);
-        
-        const recQuery = query + ` AND (${catConditions}) ORDER BY (b.views + b.favorites_count * 2) DESC, b.created_at DESC LIMIT ?`;
-        const recBooks = await db.prepare(recQuery).all(...queryParams, ...catParams, limit);
-        
-        books = recBooks;
-        // Fill the rest with popular books if recommendations are not enough
-        if (books.length < limit) {
-          excludeIds.forEach((id) => excludeIds.add(id));
-          const popBooks = await getTopBooks(limit - books.length);
-          books = [...books, ...popBooks];
-          // Remove duplicates if any
-          const uniqueBooks = [];
-          const seen = new Set();
-          for (const rawBook of books) {
-             if (!seen.has(rawBook.id)) {
-                 seen.add(rawBook.id);
-                 uniqueBooks.push(rawBook);
-             }
+          for (const row of historyRows as any[]) {
+            excludeIds.add(row.id);
+            const cats = row.categories ? row.categories.split(",") : [row.category || "Fiction"];
+            userCategories.push(...cats);
           }
-          books = uniqueBooks;
         }
-      } else {
-        // Guest or user with no history -> top popular books
-        books = await getTopBooks(limit) as any[];
-      }
+
+        // Count frequency of categories
+        const categoryCounts = userCategories.reduce((acc, cat) => {
+          acc[cat] = (acc[cat] || 0) + 1;
+          return acc;
+        }, {} as Record<string, number>);
+
+        // Sort categories by frequency
+        const topCategories = Object.entries(categoryCounts)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map((c) => c[0].trim())
+          .filter(Boolean);
+
+        let query = `
+          SELECT b.*, u.name as seller_name, u.avatar_url as seller_avatar 
+          FROM books b 
+          JOIN users u ON b.seller_id = u.id 
+          WHERE b.status = 'active'
+        `;
+        const queryParams: unknown[] = [];
+
+        if (req.userId) {
+          query += ` AND b.seller_id != ?`;
+          queryParams.push(req.userId);
+        }
+
+        if (excludeIds.size > 0) {
+          query += ` AND b.id NOT IN (${Array.from(excludeIds).map(() => '?').join(',')})`;
+          queryParams.push(...Array.from(excludeIds));
+        }
+
+        const getTopBooks = async (limitNum: number) => {
+          const popQuery = query + ` ORDER BY (b.views + b.favorites_count * 5) DESC, b.created_at DESC LIMIT ?`;
+          return await db.prepare(popQuery).all(...queryParams, limitNum);
+        };
+
+        if (topCategories.length > 0) {
+          const catConditions = topCategories.map(() => `(b.category = ? OR b.categories LIKE ?)`).join(' OR ');
+          const catParams = topCategories.flatMap(cat => [cat, `%${cat}%`]);
+          
+          const recQuery = query + ` AND (${catConditions}) ORDER BY (b.views + b.favorites_count * 2) DESC, b.created_at DESC LIMIT ?`;
+          // Limit the recommendation query to prevent slow execution
+          const recBooks = await db.prepare(recQuery).all(...queryParams, ...catParams, Math.min(limit, 10));
+          
+          books = recBooks;
+          // Fill the rest with popular books if recommendations are not enough
+          if (books.length < limit) {
+            const popBooks = await getTopBooks(limit - books.length);
+            books = [...books, ...popBooks];
+            // Remove duplicates if any
+            const uniqueBooks = [];
+            const seen = new Set();
+            for (const rawBook of books) {
+               if (!seen.has(rawBook.id)) {
+                   seen.add(rawBook.id);
+                   uniqueBooks.push(rawBook);
+               }
+            }
+            books = uniqueBooks;
+          }
+        } else {
+          // Guest or user with no history -> top popular books
+          books = await getTopBooks(limit) as any[];
+        }
+        
+        const booksWithFavorited = books.map((row: any) => ({ ...row, is_favorited: false }));
+        return booksWithFavorited;
+      })();
+
+      // Race the recommendations promise against the timeout
+      const booksWithFavorited = await Promise.race([recommendationsPromise, timeoutPromise]) as any[];
       
-      const booksWithFavorited = books.map((row: any) => ({ ...row, is_favorited: false }));
       res.json({ books: booksWithFavorited });
     } catch (e: any) {
       const correlationId = (req as any).correlationId || uuidv4();
-      logger.error("Recommendations fetch failed", { error: e.message, correlationId, stack: e.stack });
-      res.status(500).json({ error: "Internal Server Error", correlationId });
+      if (e.message === 'Recommendations query timeout') {
+        logger.warn("Recommendations query timed out", { userId: req.userId, correlationId });
+        // Return empty array or fallback recommendations when timeout occurs
+        res.json({ books: [] });
+      } else {
+        logger.error("Recommendations fetch failed", { error: e.message, correlationId, stack: e.stack });
+        res.status(500).json({ error: "Internal Server Error", correlationId });
+      }
     }
   });
 

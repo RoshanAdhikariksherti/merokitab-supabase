@@ -1,4 +1,4 @@
-﻿import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback, ReactNode } from "react";
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback, ReactNode } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
 import * as ExpoLocation from "expo-location";
@@ -90,10 +90,10 @@ if (notificationsModule) {
   });
 }
 
-const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || undefined;
-const GOOGLE_ANDROID_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() || undefined;
-const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || undefined;
-const GOOGLE_FALLBACK_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID?.trim() || undefined;
+const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || "662441050610-cq3902of8hhs46jeump8arscgfa3a3l2.apps.googleusercontent.com";
+const GOOGLE_ANDROID_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() || "662441050610-hksufea7pr3q8k6h7l86hrjkk88hpnpl.apps.googleusercontent.com";
+const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || "662441050610-ndkq46jfh3t9evcreid88r6hf5qaps17.apps.googleusercontent.com";
+const GOOGLE_FALLBACK_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID?.trim() || GOOGLE_WEB_CLIENT_ID;
 // Do NOT use Google client secrets in EXPO_PUBLIC_* variables. Only use public client IDs below.
 const GOOGLE_PKCE_STORAGE_KEY = "mk_google_pkce_verifier";
 const GOOGLE_AUTH_PENDING_KEY = "mk_google_auth_pending";
@@ -821,7 +821,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [chats, setChats] = useState<ChatThread[]>([]);
   const [typingByChat, setTypingByChat] = useState<Record<string, string>>({});
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [theme, setThemeState] = useState<ThemeName>("light");
+  const [theme, setThemeState] = useState<ThemeName>("system");
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isGoogleAuthInProgress, setIsGoogleAuthInProgress] = useState(false);
   const [hasSeenOnboarding, setHasSeenOnboardingState] = useState(false);
@@ -1713,7 +1713,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         getStoredAuthToken(),
       ]);
 
-      if (savedTheme && savedTheme in themes) setThemeState(savedTheme as ThemeName);
+      if (savedTheme && savedTheme in themes) {
+        setThemeState(savedTheme as ThemeName);
+      } else {
+        setThemeState("system");
+      }
       if (savedOnboarding === "true") setHasSeenOnboardingState(true);
 
       if (token) {

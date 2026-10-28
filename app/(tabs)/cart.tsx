@@ -80,7 +80,7 @@ export default function CartScreen() {
   const insets = useSafeAreaInsets();
   const { books } = useBooksState();
   const { cart, cartTotal, cartCount, removeFromCart, setHasSeenCart } = useCartState();
-  const { colors, isLoggedIn } = useSessionState();
+  const { colors } = useSessionState();
   const { width } = useWindowDimensions();
   const { showAlert, showToast } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
@@ -163,17 +163,7 @@ export default function CartScreen() {
   }
 
   function handleCheckout() {
-    if (!isLoggedIn) {
-      showAlert({
-        title: "Login Required",
-        message: "Please login to continue.",
-        type: "warning",
-        confirmText: "Login",
-        cancelText: "Cancel",
-        onConfirm: () => router.push("/login"),
-      });
-      return;
-    }
+    // Login check disabled — allow guest checkout.
     if (isMultiSeller) {
       showAlert({
         title: "Multiple Sellers",

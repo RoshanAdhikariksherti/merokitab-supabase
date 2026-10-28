@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MeroKitab — Forensic Technical Audit Report</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#121821; --panel2:#161d28; --text:#dbe4ee; --muted:#8fa1b3;
+    --border:#243040; --accent:#4da3ff;
+    --crit:#ff4d4f; --high:#ff9f43; --med:#ffd43b; --low:#69db7c; --info:#74c0fc;
+  }
+  *{box-sizing:border-box;}
+  body{background:var(--bg);color:var(--text);font-family:Segoe UI,Arial,Helvetica,sans-serif;margin:0;line-height:1.55;}
+  header{background:linear-gradient(135deg,#0f1620,#1a2433);padding:36px 6vw;border-bottom:1px solid var(--border);}
+  header h1{margin:0 0 6px;font-size:28px;}
+  header p{margin:4px 0;color:var(--muted);}
+  .badge{display:inline-block;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:600;margin-left:6px;}
+  .b-crit{background:rgba(255,77,79,.15);color:var(--crit);border:1px solid var(--crit);}
+  .b-high{background:rgba(255,159,67,.15);color:var(--high);border:1px solid var(--high);}
+  .b-med{background:rgba(255,212,59,.15);color:var(--med);border:1px solid var(--med);}
+  .b-low{background:rgba(105,219,124,.15);color:var(--low);border:1px solid var(--low);}
+  .b-info{background:rgba(116,192,252,.15);color:var(--info);border:1px solid var(--info);}
+  main{max-width:1180px;margin:0 auto;padding:28px 6vw 80px;}
+  nav.toc{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:18px 22px;margin:24px 0 36px;}
+  nav.toc h2{margin-top:0;font-size:16px;color:var(--accent);}
+  nav.toc ol{columns:2;column-gap:32px;padding-left:20px;}
+  nav.toc li{margin-bottom:6px;}
+  nav.toc a{color:var(--text);text-decoration:none;}
+  nav.toc a:hover{color:var(--accent);text-decoration:underline;}
+  section{margin-bottom:48px;}
+  h2{border-bottom:2px solid var(--border);padding-bottom:8px;color:#fff;font-size:22px;scroll-margin-top:16px;}
+  h3{color:var(--accent);font-size:17px;margin-top:28px;}
+  table{width:100%;border-collapse:collapse;margin:14px 0 22px;font-size:13.5px;}
+  th,td{border:1px solid var(--border);padding:8px 10px;text-align:left;vertical-align:top;}
+  th{background:var(--panel2);color:#fff;}
+  tr:nth-child(even){background:rgba(255,255,255,.02);}
+  code, .code, pre{font-family:Consolas,"Courier New",monospace;}
+  pre{background:#0a0e13;border:1px solid var(--border);border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:13px;color:#c9d6e3;}
+  code{background:#0a0e13;padding:1px 6px;border-radius:4px;font-size:13px;color:#9fd3ff;}
+  .card{background:var(--panel);border:1px solid var(--border);border-left:4px solid var(--info);border-radius:8px;padding:16px 20px;margin:16px 0;}
+  .card.crit{border-left-color:var(--crit);}
+  .card.high{border-left-color:var(--high);}
+  .card.med{border-left-color:var(--med);}
+  .card.low{border-left-color:var(--low);}
+  .card.info{border-left-color:var(--info);}
+  .card h4{margin:0 0 10px;font-size:15px;color:#fff;}
+  .meta{display:grid;grid-template-columns:120px 1fr;gap:4px 12px;font-size:13.5px;margin-bottom:10px;}
+  .meta b{color:var(--muted);font-weight:600;}
+  .mask{color:#ff9f43;font-family:Consolas,monospace;background:#241a10;padding:1px 6px;border-radius:4px;}
+  .callout{background:rgba(77,163,255,.08);border:1px solid rgba(77,163,255,.35);border-radius:8px;padding:14px 18px;margin:16px 0;}
+  .exec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin:20px 0;}
+  .stat{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:14px;text-align:center;}
+  .stat .n{font-size:26px;font-weight:700;color:#fff;}
+  .stat .l{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;}
+  footer{border-top:1px solid var(--border);padding:24px 6vw;color:var(--muted);font-size:12.5px;}
+  .tag{display:inline-block;background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:1px 8px;font-size:11.5px;margin-right:4px;color:var(--muted);}
+</style>
+</head>
+<body>
+<header>
+  <h1>MeroKitab — Forensic Technical Audit Report</h1>
+  <p><b>Repository:</b> <code>merokitab</code> (Expo/React Native mobile app + embedded Node/Express backend, deployed to Render)</p>
+  <p><b>Audit date:</b> 2026-09-02 &nbsp;|&nbsp; <b>Method:</b> Static source review, recursive cross-layer reference tracing, configuration inspection (read-only, no code changes made)</p>
+  <p><b>Tooling limitation disclosed:</b> No terminal or <code>git</code> access was available during this audit. No <code>.git</code> directory was found in the project root at audit time, so git commit history, blame, and prior-commit content could <u>not</u> be directly inspected. Statements about git history below are based on in-repo textual evidence (comments, `.gitignore` rules) unless otherwise noted, and are explicitly marked as inferred.</p>
+</header>
+<main>
+
+<div class="exec-grid">
+  <div class="stat"><div class="n" style="color:var(--crit)">2</div><div class="l">Critical Findings</div></div>
+  <div class="stat"><div class="n" style="color:var(--high)">5</div><div class="l">High Findings</div></div>
+  <div class="stat"><div class="n" style="color:var(--med)">9</div><div class="l">Medium Findings</div></div>
+  <div class="stat"><div class="n" style="color:var(--low)">7</div><div class="l">Low Findings</div></div>
+  <div class="stat"><div class="n">~130</div><div class="l">Files Directly Inspected</div></div>
+  <div class="stat"><div class="n">19</div><div class="l">Backend Route Modules</div></div>
+  <div class="stat"><div class="n">~60</div><div class="l">Server Logic Test Files</div></div>
+</div>
+
+<nav class="toc">
+<h2>Contents</h2>
+<ol>
+  <li><a href="#s1">Repository Structure Discovery</a></li>
+  <li><a href="#s2">Configuration Discovery</a></li>
+  <li><a href="#s3">Dependency Discovery</a></li>
+  <li><a href="#s4">Frontend Entry Points</a></li>
+  <li><a href="#s5">Navigation / Routes</a></li>
+  <li><a href="#s6">State Management</a></li>
+  <li><a href="#s7">API / Network Layer</a></li>
+  <li><a href="#s8">Backend Entry Points</a></li>
+  <li><a href="#s9">API Routes / Controllers / Services</a></li>
+  <li><a href="#s10">Database / Schema / Migrations</a></li>
+  <li><a href="#s11">Authentication / Authorization</a></li>
+  <li><a href="#s12">Storage / Cloud Integrations</a></li>
+  <li><a href="#s13">Environment / Secrets</a></li>
+  <li><a href="#s14">Tests</a></li>
+  <li><a href="#s15">Build / Deployment</a></li>
+  <li><a href="#s16">Cross-Layer Call-Chain Verification</a></li>
+  <li><a href="#s17">Runtime / Static Checks</a></li>
+  <li><a href="#s18">Final Audit &amp; Prioritized Remediation</a></li>
+</ol>
+</nav>
+
+<section id="s1">
+<h2>1. Repository Structure Discovery</h2>
+<p>MeroKitab is a single monorepo containing an Expo Router mobile/web client and a co-located Express server, sharing one <code>package.json</code>/lockfile. Top-level layout:</p>
+<table>
+<tr><th>Path</th><th>Role</th><th>Notes</th></tr>
+<tr><td><code>app/</code></td><td>Expo Router screens (client)</td><td>File-based routing: tabs, book, chat, seller, admin (empty), root layout</td></tr>
+<tr><td><code>context/</code></td><td>Global client state</td><td><code>AppContext.tsx</code>, <code>types.ts</code>, empty <code>providers/</code></td></tr>
+<tr><td><code>lib/</code></td><td>Client-side service/API helpers</td><td>mobile-api, query-client, realtime-socket, ads, analytics, encryption (client stub), wallet-points, premium-features</td></tr>
+<tr><td><code>components/</code></td><td>Reusable UI</td><td>Includes platform-split <code>.native.tsx</code> variants; empty <code>components/admin/</code></td></tr>
+<tr><td><code>server/</code></td><td>Express backend</td><td><code>index.ts</code>, <code>routes/</code> (19 files), <code>services/</code> (4 files), <code>database.ts</code>, <code>redis.ts</code>, <code>i18n.ts</code>, <code>utils/</code>, <code>templates/</code></td></tr>
+<tr><td><code>shared/</code></td><td>Intended cross-layer types</td><td><b>Empty directory</b> — no shared contract types actually exist between client and server today</td></tr>
+<tr><td><code>tests/</code></td><td>Server/logic unit tests (node:test)</td><td>~60 files</td></tr>
+<tr><td><code>test/</code></td><td>Jest mocks for RN unit tests</td><td><code>test/mocks/</code></td></tr>
+<tr><td><code>e2e/</code></td><td>Detox end-to-end tests</td><td>13 spec files + helpers/init/config</td></tr>
+<tr><td><code>android/</code></td><td>Expo prebuild output (native Android project)</td><td>Standard Gradle project structure</td></tr>
+<tr><td><code>credentials/android/keystore.jks</code></td><td>Real Android release signing key material</td><td>Present on disk; excluded from <code>.gitignore</code> (see §13)</td></tr>
+<tr><td><code>back/</code></td><td><b>Confirmed dead legacy backup</b></td><td>Stale duplicate <code>package.json</code>/lockfile pinning ancient/inconsistent versions (expo ^46 next to expo-router ^57); zero references from any script, CI file, or source import</td></tr>
+<tr><td><code>report/</code></td><td>43 historical AI-generated audit report snapshots + a couple of useful runbooks</td><td>Repo bloat; not excluded from Docker/EAS build contexts</td></tr>
+<tr><td><code>.history-memo/</code></td><td>Empty</td><td>No content</td></tr>
+<tr><td><code>server_dist/</code>, <code>dist/</code>, <code>uploads/</code></td><td>Build/runtime output dirs</td><td>Empty at audit time (correctly gitignored)</td></tr>
+<tr><td>Root loose files (20+)</td><td>Mixed: AI session transcripts, stale debug logs, backups, tooling config</td><td>See §13/§15 — several should not ship in build artifacts</td></tr>
+</table>
+<div class="callout"><b>Observation:</b> No <code>.git</code> directory was found at the project root during this audit. Either the working copy is not currently a git checkout, or version-control metadata was excluded from the accessible file surface. This materially limits verification of "was this ever committed" claims found in code comments (see §13) — those claims are reported as-is from the source, not independently confirmed against git history.</div>
+</section>
+
+<section id="s2">
+<h2>2. Configuration Discovery</h2>
+<p>Key configuration files reviewed: <code>package.json</code>, <code>app.json</code> (+ <code>.backup</code>), <code>eas.json</code>, <code>tsconfig.json</code>, <code>tsconfig.server.json</code>, <code>babel.config.cjs</code>, <code>metro.config.cjs</code>, <code>react-native.config.js</code>, <code>render.yaml</code>, <code>Dockerfile</code>, <code>.dockerignore</code>, <code>.easignore</code>, <code>.gitignore</code>, <code>.github/workflows/ci.yml</code>, <code>.detoxrc.js</code>.</p>
+
+<div class="card high">
+<h4>Finding: expo-updates installed and configured but OTA updates are hard-disabled</h4>
+<div class="meta"><b>Severity:</b> High &nbsp;<span class="badge b-high">HIGH</span><br><b>File:</b> merokitab/app.json<br><b>Line:</b> 87-91</div>
+<pre>"updates": {
+  "enabled": false,
+  "checkAutomatically": "NEVER",
+  "fallbackToCacheTimeout": 0
+}</pre>
+<p><b>Why it matters:</b> <code>expo-updates ~29.0.20</code> is a production dependency and <code>eas.json</code> defines update channels per build profile, yet OTA is fully disabled at the app-config level. Root-level snapshot files (<code>expo-test.json</code>, <code>expo-no-ads.json</code>) show <code>enabled: true</code> was used in at least one prior experiment — this looks like an unresolved toggle left from debugging rather than a deliberate final decision, not a documented product decision.</p>
+<p><b>Confidence:</b> MEDIUM</p>
+<p><b>Recommended fix:</b> Explicitly decide: either remove <code>expo-updates</code> and the channel config entirely, or enable it and document the OTA rollout policy (staged rollout %, rollback plan).</p>
+</div>
+
+<div class="card high">
+<h4>Finding: Missing AdMob config plugin / App IDs despite active native AdMob usage</h4>
+<div class="meta"><b>Severity:</b> High &nbsp;<span class="badge b-high">HIGH</span><br><b>File:</b> merokitab/app.json<br><b>Line:</b> 61-86 (plugins array)</div>
+<pre>"plugins": [
+  ["expo-router", {...}], ["expo-font", {...}],
+  "expo-web-browser", "expo-image-picker", "expo-secure-store",
+  ["expo-location", {...}]
+]  // no "react-native-google-mobile-ads" plugin entry</pre>
+<p><b>Why it matters:</b> <code>react-native-google-mobile-ads@15.8.3</code> is a real dependency used natively in <code>lib/ads-util.native.ts</code>, but without the Expo config plugin (and Android/iOS App IDs) injected via <code>app.json</code>, a native/EAS build will not populate the required manifest entries — this is a documented crash cause upstream. The now-gitignored <code>expo-no-ads.json</code> snapshot in the repo root does include this plugin, implying it was present at some point and dropped.</p>
+<p><b>Confidence:</b> MEDIUM (config-only evidence; a live native build was not executed as part of this audit — no terminal available)</p>
+<p><b>Recommended fix:</b> Add the <code>react-native-google-mobile-ads</code> config plugin with real App IDs to <code>app.json</code>, or fully remove the dependency/native ad calls if ads are intentionally disabled for this build channel.</p>
+</div>
+
+<h3>Configuration Summary Table</h3>
+<table>
+<tr><th>File</th><th>Key setting</th><th>Observation</th></tr>
+<tr><td>app.json</td><td><code>newArchEnabled: true</code></td><td>Consistent with RN 0.81.5 / Expo SDK 54 New Architecture defaults</td></tr>
+<tr><td>app.json</td><td><code>experiments.typedRoutes: true</code>, <code>reactCompiler: true</code></td><td>Modern Expo Router + React Compiler opt-ins; both require SDK 54-level tooling, which matches installed versions</td></tr>
+<tr><td>tsconfig.json / tsconfig.server.json</td><td>Split client/server TS configs</td><td>Reasonable separation; server typechecked independently via <code>typecheck:server</code> script</td></tr>
+<tr><td>render.yaml</td><td><code>env: node</code></td><td>Render uses its native Node buildpack — the repo's <code>Dockerfile</code> is <b>not</b> the artifact Render actually deploys from (see §15)</td></tr>
+<tr><td>.easignore</td><td>Only excludes node_modules/.git/.expo/dist/android-build-artifacts/logs</td><td>Does <b>not</b> exclude <code>credentials/</code>, <code>opencode.json</code>, <code>report/</code>, <code>back/</code>, <code>security.html</code> — EAS ignores <code>.gitignore</code> entirely once <code>.easignore</code> exists, so those files are uploaded to EAS build servers (see §13)</td></tr>
+<tr><td>.dockerignore</td><td>Only excludes node_modules/.expo/dist/server_dist/*.db/.env*</td><td>Does <b>not</b> exclude <code>credentials/</code>, <code>opencode.json</code>, <code>back/</code>, <code>report/</code> — all copied into the Docker build context via <code>COPY . .</code> (see §13, §15)</td></tr>
+<tr><td>.github/workflows/ci.yml</td><td>Lint step uses <code>|| true</code></td><td>Lint failures never fail CI — see §15</td></tr>
+</table>
+</section>
+
+<section id="s3">
+<h2>3. Dependency Discovery</h2>
+<h3>Dependency Risk Table</h3>
+<table>
+<tr><th>Package</th><th>Version</th><th>Concern</th><th>Confidence</th></tr>
+<tr><td>react-native-google-mobile-ads</td><td>15.8.3</td><td>Peer-compatible with RN 0.81/New Arch, but missing config plugin in app.json (see §2); this exact version also has an open upstream iOS crash report for GAM app-events (low practical relevance unless that feature is used)</td><td>MEDIUM</td></tr>
+<tr><td>expo-updates</td><td>~29.0.20</td><td>Installed but disabled via app.json — dead weight or unresolved config drift</td><td>MEDIUM</td></tr>
+<tr><td>react-native-worklets</td><td>0.5.1 (exact pin)</td><td>Correctly exact-pinned to match Reanimated v4 / SDK 54 native requirement — JS/native version mismatches are a common worklets crash source, so exact pin here is the <i>right</i> pattern</td><td>LOW</td></tr>
+<tr><td>expo</td><td>^54.0.37 (caret)</td><td>Caret range on a major SDK package is unconventional (Expo recommends exact SDK pins); inconsistent with exact-pinned <code>react-native-svg</code>/<code>react-native-worklets</code> in the same file. Low practical risk since caret only allows 54.x drift</td><td>LOW</td></tr>
+<tr><td>expo-notifications</td><td>~0.32.17</td><td>Matches SDK 54 versioning; note push notifications require a dev client (unavailable in Expo Go on Android since SDK 53) — verify team tests with a dev build</td><td>LOW</td></tr>
+<tr><td>sharp</td><td>^0.35.3</td><td>Native binary dependency bundled into the Alpine-based server Docker image (<code>node:20-alpine</code>); sharp/libvips has historic Alpine/musl prebuilt-binary pitfalls — not confirmed broken, worth a build-log check</td><td>LOW</td></tr>
+<tr><td><code>back/package.json</code>: expo</td><td>^46.0.21</td><td>Confirmed dead — see §1/§15, no references anywhere in the active codebase</td><td>HIGH</td></tr>
+<tr><td><code>back/package.json</code>: expo-router</td><td>^57.0.15</td><td>Confirmed dead, and internally inconsistent even within its own stale file (paired with expo ^46)</td><td>HIGH</td></tr>
+<tr><td>patch-package (postinstall)</td><td>^8.0.0</td><td><code>patches/</code> directory is empty — the postinstall step is currently a no-op; either cleanup leftover or a sign expected native patches were lost</td><td>LOW</td></tr>
+</table>
+<p><b>Note on "updatable":</b> Bumping any Expo-adjacent package independently of the SDK 54 BOM risks native/JS version drift (particularly Reanimated/worklets and google-mobile-ads). Any dependency bump here should go through <code>npx expo install --check</code> and a full EAS dev-client rebuild + Detox e2e pass — none of which could be executed during this static audit (no terminal available).</p>
+</section>
+
+<section id="s4">
+<h2>4. Frontend Entry Points</h2>
+<p><b>Entry chain:</b> <code>package.json</code> → <code>"main": "expo-router/entry"</code> → Expo Router boots from <code>app/_layout.tsx</code> (root layout, wraps the app in <code>AppContext</code> provider, error boundary, splash screen) → <code>app/index.tsx</code> (initial redirect logic: routes to <code>/oauthredirect</code>, onboarding, or the <code>(tabs)</code> group depending on auth/onboarding state) → <code>app/(tabs)/_layout.tsx</code> (bottom tab navigator: Home, Browse, Sell, Cart, Profile).</p>
+<p>Special Expo Router files present and functioning as designed: <code>app/+not-found.tsx</code> (404 fallback) and <code>app/+native-intent.tsx</code> (deep-link URL rewriting, invoked before route matching — relevant to OAuth redirect and <code>merokitab://</code> custom scheme handling declared in <code>app.json</code>'s iOS <code>CFBundleURLTypes</code> and Android <code>intentFilters</code>).</p>
+<div class="card info">
+<h4>Finding: Empty admin UI scaffolding</h4>
+<div class="meta"><b>Severity:</b> Info &nbsp;<span class="badge b-info">INFO</span><br><b>File:</b> merokitab/app/admin, merokitab/lib/admin, merokitab/components/admin</div>
+<p><b>Evidence:</b> All three directories exist but contain zero files.</p>
+<p><b>Why it matters:</b> Despite a fully-implemented, admin-role-gated backend API (§9), there is no client-side admin UI anywhere in the app. Admin operations (user management, book moderation, analytics) can currently only be performed via direct API calls (e.g. Postman/curl with an admin JWT), not through the shipped mobile/web app.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Either build the admin UI against the existing backend surface, or remove the empty scaffold directories and track this as a documented product gap rather than apparent-but-nonexistent functionality.</p>
+</div>
+</section>
+
+<section id="s5">
+<h2>5. Navigation / Routes (Client)</h2>
+<table>
+<tr><th>Route file</th><th>Parent navigator</th><th>Reachability</th></tr>
+<tr><td>app/_layout.tsx</td><td>Root (Expo Router entry)</td><td>Reachable — root Stack</td></tr>
+<tr><td>app/index.tsx</td><td>Root Stack (implicit index)</td><td>Reachable — first screen; redirects based on auth/onboarding state</td></tr>
+<tr><td>app/onboarding.tsx</td><td>Root Stack</td><td>Reachable</td></tr>
+<tr><td>app/login.tsx / signup.tsx / reset-password.tsx</td><td>Root Stack</td><td>Reachable</td></tr>
+<tr><td>app/oauthredirect.tsx</td><td>Root Stack</td><td>Reachable — also driven by +native-intent.tsx deep-link rewriting</td></tr>
+<tr><td>app/(tabs)/index, browse, sell, cart, profile</td><td>Tabs navigator</td><td>Reachable (Sell/Cart/Profile gated by login)</td></tr>
+<tr><td>app/book/[id].tsx</td><td>Root Stack</td><td>Reachable from BookCard, home rails, cart</td></tr>
+<tr><td>app/categories.tsx, checkout.tsx, settings.tsx, edit-profile.tsx, notifications.tsx</td><td>Root Stack</td><td>Reachable with confirmed in-app navigation triggers</td></tr>
+<tr><td>app/seller/[id].tsx, app/chat/[id].tsx</td><td>Root Stack</td><td>Reachable</td></tr>
+<tr><td>app/transactions.tsx, app/wallet.tsx</td><td>Root Stack</td><td>Registered and technically navigable, but an in-app UI trigger (<code>router.push</code> call site) was <b>not directly located</b> during this audit</td></tr>
+<tr><td>app/features.tsx</td><td><b>Not declared</b> in root Stack's explicit &lt;Stack.Screen&gt; list</td><td>Reachable anyway (Expo Router auto-registers file-based routes); triggered from <code>settings.tsx</code> via <code>router.push("/features" as any)</code></td></tr>
+<tr><td>app/+not-found.tsx, app/+native-intent.tsx</td><td>Expo Router special files</td><td>Reachable by framework design</td></tr>
+<tr><td>app/admin/**</td><td>—</td><td>N/A — directory is empty</td></tr>
+</table>
+<div class="card low">
+<h4>Finding: Unconfirmed navigation entry points for Wallet/Transactions</h4>
+<div class="meta"><b>Severity:</b> Low &nbsp;<span class="badge b-low">LOW</span><br><b>File:</b> merokitab/app/transactions.tsx, merokitab/app/wallet.tsx</div>
+<p><b>Why it matters:</b> Both screens are registered in the root navigator and have full backend support (<code>server/routes/wallet.ts</code>, order/payment endpoints), so they are not orphaned in the strict sense, but no direct <code>router.push("/wallet")</code> / <code>router.push("/transactions")</code> call site was found within the time budget of this audit. This should be confirmed with a targeted grep before assuming full reachability from the Profile screen.</p>
+<p><b>Confidence:</b> LOW (negative result — absence of evidence, not evidence of absence)</p>
+<p><b>Recommended fix:</b> Grep the codebase for <code>"/wallet"</code> and <code>"/transactions"</code> route-push calls to confirm a UI entry point exists (e.g. a Profile menu item); add one if missing.</p>
+</div>
+<div class="card low">
+<h4>Finding: app/features.tsx missing explicit Stack.Screen declaration</h4>
+<div class="meta"><b>Severity:</b> Low &nbsp;<span class="badge b-low">LOW</span><br><b>File:</b> merokitab/app/_layout.tsx (RootLayoutNav); merokitab/app/settings.tsx<br><b>Line:</b> settings.tsx ~251-252</div>
+<pre>router.push("/features" as any)</pre>
+<p><b>Why it matters:</b> The <code>as any</code> cast bypasses Expo Router's typed-routes safety net (<code>experiments.typedRoutes: true</code> in app.json), meaning a future rename of <code>features.tsx</code> would not be caught by the type checker at this call site.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Add an explicit <code>&lt;Stack.Screen name="features" /&gt;</code> entry and remove the <code>as any</code> cast once route types regenerate.</p>
+</div>
+</section>
+
+<section id="s6">
+<h2>6. State Management</h2>
+<p><code>context/AppContext.tsx</code> is the single global state container, provided once at <code>app/_layout.tsx</code> and consumed throughout <code>app/</code> and <code>components/</code>. It owns: authenticated user profile, auth/loading flags, cart, favorites, and orchestrates calls into <code>lib/mobile-api.ts</code> for all network operations (login, signup, profile updates, book/order/chat actions).</p>
+<div class="card med">
+<h4>Finding: login()/signup() swallow all errors into a boolean, making UI error-handling dead code</h4>
+<div class="meta"><b>Severity:</b> Medium &nbsp;<span class="badge b-med">MEDIUM</span><br><b>File:</b> merokitab/context/AppContext.tsx<br><b>Line:</b> ~1810-1869 (login/signup); merokitab/app/login.tsx ~62-77 (dead catch block)</div>
+<pre>} catch (error) {
+  void trackFunnelStep("login", "failed", { reason: "api_error", ... });
+  void trackApiFailure("/api/auth/login", error, { stage: "login" });
+  return false;
+}</pre>
+<p><b>Why it matters:</b> Every failure mode — wrong password, dead server, cold-start timeout, network drop — collapses into a single <code>false</code> return. The screen-level <code>try/catch</code> in <code>app/login.tsx</code> that's meant to show a distinct "Cannot reach server" message can never execute, because <code>login()</code> never rethrows. Users see a generic "Invalid email or password" message even during a server outage, which misleads users and complicates support triage.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Change <code>login()</code>/<code>signup()</code> to rethrow, or return a discriminated result type (<code>{ ok: true } | { ok: false, reason: "credentials" | "network" | "server" }</code>) so the UI can differentiate.</p>
+</div>
+<div class="card info">
+<h4>Finding: Secure token storage correctly refuses silent downgrade on native</h4>
+<div class="meta"><b>Severity:</b> Info (positive finding) &nbsp;<span class="badge b-info">INFO</span><br><b>File:</b> merokitab/lib/mobile-api.ts<br><b>Line:</b> 47-64</div>
+<pre>if (isExpectedFallback) {
+  await AsyncStorage.setItem(AUTH_TOKEN_KEY, token);
+} else {
+  console.error("[AuthToken] SecureStore set failed — not falling back to insecure storage", error);
+  throw error;
+}</pre>
+<p><b>Why it matters:</b> Tokens are stored in <code>expo-secure-store</code> (Keychain/Keystore-backed) on native platforms, with AsyncStorage used only as an expected fallback on web/Expo Go — the code deliberately avoids silently downgrading to plaintext storage on real native devices. This is a well-reasoned security pattern.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> None needed.</p>
+</div>
+</section>
+
+<section id="s7">
+<h2>7. API / Network Layer (Client)</h2>
+<ul>
+<li><b>Base URL resolution</b> (<code>lib/query-client.ts</code>): priority order is (1) last known-healthy URL cached in memory, (2) <code>EXPO_PUBLIC_API_URL</code>, (3) hardcoded fallback <code>https://merokitab.onrender.com</code>, (4) <code>EXPO_PUBLIC_DOMAIN</code>. A LAN-IP <code>http://</code> local-dev fallback (<code>getExpoHostApiUrl()</code>) exists but is dead code — never invoked by <code>getApiUrlCandidates()</code>.</li>
+<li><b>Request execution</b> (<code>lib/mobile-api.ts: apiRequest</code>): iterates all base-URL candidates in order; on success calls <code>markApiBaseUrlHealthy()</code> to pin that URL for subsequent calls.</li>
+<li><b>Auth attachment:</b> access token read from SecureStore (AsyncStorage fallback only on web/Expo Go) and sent as <code>Authorization: Bearer &lt;token&gt;</code>.</li>
+<li><b>401 handling:</b> a single-flight <code>tryRefreshAccessToken()</code> exchanges the stored refresh token via <code>POST /api/auth/refresh</code>; success retries the original request once; failure clears both tokens (forced logout).</li>
+<li><b>Cold-start handling:</b> Render-hosted auth endpoints get a second attempt with a long timeout (default 60s, configurable via <code>EXPO_PUBLIC_RENDER_COLD_START_TIMEOUT_MS</code>) to absorb free-tier cold starts.</li>
+</ul>
+<div class="card low">
+<h4>Finding: No HTTPS enforcement on configured API URL; dead HTTP LAN fallback code path</h4>
+<div class="meta"><b>Severity:</b> Low &nbsp;<span class="badge b-low">LOW</span><br><b>File:</b> merokitab/lib/query-client.ts<br><b>Line:</b> 65-91</div>
+<pre>const hasScheme = /^https?:\/\//i.test(trimmed);
+const withScheme = hasScheme ? trimmed : `https://${trimmed}`;
+// ...
+function getExpoHostApiUrl(): string | null {
+  return `http://${host}:5000`;   // unused
+}</pre>
+<p><b>Why it matters:</b> <code>normalizeConfiguredUrl</code> preserves an operator-supplied <code>http://</code> value for <code>EXPO_PUBLIC_API_URL</code>/<code>EXPO_PUBLIC_DOMAIN</code> with no upgrade to HTTPS and no warning — a misconfigured build env could ship unencrypted API traffic (including Bearer tokens) in production. The dead LAN-HTTP fallback function confirms an abandoned "dev-over-HTTP" pattern that could be silently re-enabled by a future edit.</p>
+<p><b>Confidence:</b> HIGH (code); MEDIUM (real-world exploitability, since production env vars are conventionally set to the HTTPS Render URL)</p>
+<p><b>Recommended fix:</b> Enforce HTTPS for any non-localhost/non-LAN host in <code>normalizeConfiguredUrl</code>; delete or <code>__DEV__</code>-gate <code>getExpoHostApiUrl</code>.</p>
+</div>
+<div class="card med">
+<h4>Finding: Auth token duplicated into Socket.IO connection query string</h4>
+<div class="meta"><b>Severity:</b> Medium &nbsp;<span class="badge b-med">MEDIUM</span><br><b>File:</b> merokitab/lib/realtime-socket.ts<br><b>Line:</b> 30-41</div>
+<pre>const socket = io(getApiUrl(), {
+  path: "/socket.io",
+  auth: { token: options.token },
+  query: { token: options.token },
+});</pre>
+<p><b>Why it matters:</b> The JWT is sent both via the socket.io <code>auth</code> handshake payload (correct, not URL-visible) and duplicated in <code>query</code>, which socket.io appends to the connection URL as a query string — commonly captured in reverse-proxy/CDN/server access logs and browser history on web builds, widening the blast radius of token exposure.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Remove the redundant <code>query: { token }</code>; confirm server-side socket auth (<code>server/routes/websocket.ts</code>) reads exclusively from <code>socket.handshake.auth</code>.</p>
+</div>
+<div class="card med">
+<h4>Finding: Client-side chat decryption is a permanent no-op stub</h4>
+<div class="meta"><b>Severity:</b> Medium &nbsp;<span class="badge b-med">MEDIUM</span><br><b>File:</b> merokitab/lib/encryption.ts<br><b>Line:</b> 18-32</div>
+<pre>export async function encryptData(text: string): Promise&lt;string&gt; { return text; }
+export async function decryptData(encryptedText: string): Promise&lt;string&gt; { return encryptedText; }</pre>
+<p><b>Why it matters:</b> <code>context/AppContext.tsx</code> (~line 656-658) explicitly checks <code>isEncrypted(contentRaw)</code> and calls <code>decryptData()</code> on chat message content, implying an expectation that the server may return AES-256-GCM ciphertext (<code>iv:authTag:ciphertext</code> format). Since the client decrypt function is a pass-through no-op, if the backend ever returns genuinely encrypted content, the client would render raw ciphertext to users instead of decrypting it.</p>
+<p><b>Confidence:</b> HIGH on the client-side stub behavior; LOW on whether this currently manifests, since it depends on server-side behavior in <code>server/routes/chats.ts</code>, which was reviewed for auth but not specifically for whether it ever encrypts stored message content at rest.</p>
+<p><b>Recommended fix:</b> Either implement real client-side decryption matching the server cipher, or confirm the server never sends ciphertext to clients and remove the misleading <code>isEncrypted</code>/<code>decryptData</code> dead code path.</p>
+</div>
+</section>
+
+<section id="s8">
+<h2>8. Backend Entry Points</h2>
+<p><b>Boot chain:</b> <code>server:dev</code>/<code>server:prod</code> scripts → <code>server/index.ts</code> → <code>validateCriticalEnv()</code> (fails fast if <code>DATABASE_URL</code>, <code>JWT_SECRET</code>, or <code>ENCRYPTION_KEY</code> are missing; additionally requires <code>REDIS_URL</code> and <code>CORS_ORIGINS</code> in production) → Express app assembly: Helmet (CSP/HSTS/frameguard), compression, cookie-parser, Sentry init (with PII-scrubbing <code>beforeSend</code>), Winston logger, CORS allowlist (env-driven + Replit dev domain support), HTTPS-enforcement middleware, rate limiting (Redis-backed in production), Swagger UI, then <code>registerRoutes(app)</code> from <code>server/routes/index.ts</code>, then <code>/healthz</code> and <code>/readyz</code> endpoints, then <code>server.listen(...)</code>.</p>
+<p>Production build: <code>esbuild server/index.ts → server_dist/index.js</code> (ESM, external packages). This is the artifact actually run by both <code>render.yaml</code>'s <code>startCommand</code> and the <code>Dockerfile</code>'s <code>CMD</code> (see §15 for which of the two is actually used by the live deployment).</p>
+</section>
+
+<section id="s9">
+<h2>9. API Routes / Controllers / Services</h2>
+<h3>Route Inventory (abridged — full detail confirmed via direct file review)</h3>
+<table>
+<tr><th>Method &amp; Path</th><th>Auth</th><th>Admin</th><th>File</th></tr>
+<tr><td>POST /api/auth/signup, /login, /refresh, /logout, /forgot-password, /reset-password, /social</td><td>None (credential/token-based)</td><td>—</td><td>routes/auth.ts</td></tr>
+<tr><td>GET /api/auth/me, PUT /profile, PUT /password, POST /2fa/*, POST /avatar, DELETE /account</td><td>authMiddleware</td><td>—</td><td>routes/auth.ts</td></tr>
+<tr><td>GET/POST /api/books*, PUT /api/books/:id</td><td>optionalAuth (read) / authMiddleware + ownership check (write)</td><td>—</td><td>routes/books.ts</td></tr>
+<tr><td>POST /api/orders, GET orders*, POST /:id/cancel, POST /coupons/validate</td><td>authMiddleware + ownership filter</td><td>—</td><td>routes/orders.ts</td></tr>
+<tr><td>POST /api/payments/esewa|khalti/initiate|verify, GET /audit, POST /reconcile</td><td>authMiddleware + order-ownership check</td><td>—</td><td>routes/payments.ts</td></tr>
+<tr><td>GET/POST /api/payments/esewa/callback, POST /khalti/webhook</td><td>None — HMAC-signature verified server-side (mandatory secret)</td><td>—</td><td>routes/payments.ts</td></tr>
+<tr><td>POST /api/internal/payments/reconcile</td><td>Shared-secret header (<code>x-reconcile-token</code>)</td><td>—</td><td>routes/payments.ts</td></tr>
+<tr><td>/api/chats*</td><td>authMiddleware + participant check</td><td>—</td><td>routes/chats.ts</td></tr>
+<tr><td>/api/wallet, /api/wallet/withdraw</td><td>authMiddleware</td><td>—</td><td>routes/wallet.ts</td></tr>
+<tr><td>/api/admin/* (users, books, reports, categories, pdf-reviews, ads/upload)</td><td>—</td><td>adminMiddleware (DB-checked, all routes)</td><td>routes/admin.ts</td></tr>
+<tr><td>GET /api/admin/analytics/insights, /api/analytics/system, /api/analytics/user/:id/behavior</td><td>—</td><td>adminMiddleware</td><td>routes/analytics.ts, advanced-analytics.ts</td></tr>
+<tr><td>GET /healthz, /readyz</td><td>None</td><td>—</td><td>routes/misc.ts / index.ts</td></tr>
+<tr><td>GET /metrics</td><td>Shared secret (<code>x-metrics-token</code>)</td><td>—</td><td>routes/misc.ts</td></tr>
+<tr><td>POST /api/internal/db/backup</td><td>Shared secret (<code>x-backup-token</code>)</td><td>—</td><td>routes/misc.ts</td></tr>
+</table>
+<p>All 14 route-registration modules imported in <code>server/routes/index.ts</code> are confirmed registered in <code>registerRoutes()</code> — no dead/unregistered route files, and no route pointing at a missing handler.</p>
+
+<div class="card med">
+<h4>Finding: No owner/admin privilege separation — any admin can grant itself "owner"</h4>
+<div class="meta"><b>Severity:</b> Medium &nbsp;<span class="badge b-med">MEDIUM</span><br><b>File:</b> merokitab/server/database.ts (~106-114); merokitab/server/routes/admin.ts (~107-137)</div>
+<pre>const validRoles = ["owner", "admin", "staff", "seller", "buyer", "user"];
+computedIsAdmin = safeRole === "owner" || safeRole === "admin" ? 1 : 0;</pre>
+<p><b>Why it matters:</b> <code>adminMiddleware</code> only checks the boolean <code>is_admin</code> flag and does not distinguish <code>role: "owner"</code> from <code>role: "admin"</code>. Any account with <code>is_admin = 1</code> can call <code>PUT /api/admin/users/:id</code> and grant itself (or anyone) the <code>owner</code> role. The schema models an owner/admin distinction that the authorization layer does not actually enforce.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Add an <code>ownerMiddleware</code> (checks <code>role === 'owner'</code>) and require it for role-escalation operations; restrict which roles a non-owner admin may assign to others.</p>
+</div>
+
+<div class="card med">
+<h4>Finding: Global input HTML-escaping applied to password fields risks silent bcrypt truncation</h4>
+<div class="meta"><b>Severity:</b> Medium &nbsp;<span class="badge b-med">MEDIUM</span><br><b>File:</b> merokitab/server/routes/helpers.ts (~188-195, parseBody); merokitab/server/routes/schemas.ts (~11, passwordSchema)</div>
+<pre>export function parseBody&lt;T&gt;(schema, body, res): T | null {
+  const parsed = schema.safeParse(body);
+  return sanitizeInput(parsed.data) as T;
+}</pre>
+<p><b>Why it matters:</b> <code>parseBody</code> is used on every schema-validated endpoint including login/signup/password-change/reset. <code>sanitizeInput</code> HTML-escapes string fields (each of <code>&amp; &lt; &gt; " ' / \` =</code> expands to several characters). Passwords up to 128 chars containing many such characters can expand past bcrypt's 72-byte input limit, silently truncating and reducing effective password entropy — functional login still works because the same transform is applied consistently, but this is an entropy-weakening bug, not an auth bypass.</p>
+<p><b>Confidence:</b> MEDIUM</p>
+<p><b>Recommended fix:</b> Exclude password fields (and any intentionally-opaque/binary fields, e.g. tokens) from HTML-escaping; only escape fields that are later rendered as HTML/text.</p>
+</div>
+
+<div class="card low">
+<h4>Finding: Google OAuth audience check is skippable if GOOGLE_OAUTH_CLIENT_IDS is unset</h4>
+<div class="meta"><b>Severity:</b> Low &nbsp;<span class="badge b-low">LOW</span><br><b>File:</b> merokitab/server/services/social-auth.ts<br><b>Line:</b> 41-46, 236-239</div>
+<pre>if (audiences.length > 0 && tokenInfo.aud && !audiences.includes(tokenInfo.aud)) { throw ... }</pre>
+<p><b>Why it matters:</b> If <code>GOOGLE_OAUTH_CLIENT_IDS</code> is unset, <code>server/index.ts</code> only <i>warns</i> in production (doesn't fail startup), and the audience check above is skipped entirely — any valid Google ID token from any Google OAuth client (not just this app's registered clients) would pass signature verification and be accepted for login.</p>
+<p><b>Confidence:</b> MEDIUM</p>
+<p><b>Recommended fix:</b> Make <code>GOOGLE_OAUTH_CLIENT_IDS</code> a hard production startup requirement (fail closed, not warn) and reject id-token social logins when it's unset.</p>
+</div>
+
+<div class="card low">
+<h4>Finding: Timing-unsafe comparison for internal shared-secret endpoints</h4>
+<div class="meta"><b>Severity:</b> Low &nbsp;<span class="badge b-low">LOW</span><br><b>File:</b> merokitab/server/routes/payments.ts (~354-357); merokitab/server/routes/misc.ts (~119-123, 150-153)</div>
+<pre>if (!reconcileToken || providedToken !== reconcileToken) { ... }</pre>
+<p><b>Why it matters:</b> <code>/api/internal/payments/reconcile</code>, <code>/metrics</code>, and <code>/api/internal/db/backup</code> compare shared secrets with plain <code>!==</code> instead of <code>crypto.timingSafeEqual</code>, unlike the eSewa/Khalti webhook signature checks elsewhere in the same codebase, which correctly use constant-time comparison. Practical exploitability is low given network jitter and high-entropy secrets, but it's an inconsistency with the project's own established pattern.</p>
+<p><b>Confidence:</b> MEDIUM</p>
+<p><b>Recommended fix:</b> Use <code>crypto.timingSafeEqual</code> (with a length pre-check) for all shared-secret comparisons.</p>
+</div>
+
+<div class="card low">
+<h4>Finding: Public, unauthenticated URLs for uploaded content including chat images</h4>
+<div class="meta"><b>Severity:</b> Low &nbsp;<span class="badge b-low">LOW</span><br><b>File:</b> merokitab/server/services/blob-storage.ts (~38-46); merokitab/server/routes/index.ts (~96-99, static /uploads route)</div>
+<pre>function getBlobUrl(blobPath) {
+  return `https://${accountName}.blob.core.windows.net/${containerName}/${blobPath}`;
+}</pre>
+<p><b>Why it matters:</b> Azure Blob and the local <code>/uploads</code> static route serve all uploaded content — including chat images — as permanent, unauthenticated public URLs with no ACL/expiry. Confidentiality relies solely on filename unguessability (chat images do use a <code>uuidv4()</code> suffix, but avatar/ad images use predictable <code>userId-timestamp</code> patterns). Any leaked URL (via referrer headers, cache, logs, screenshots) grants permanent access to potentially private chat photos.</p>
+<p><b>Confidence:</b> MEDIUM</p>
+<p><b>Recommended fix:</b> Use short-lived SAS tokens (Azure) or an authenticated proxy route for genuinely private content such as chat images.</p>
+</div>
+
+<div class="card info">
+<h4>Finding: dead code — server/utils/response.ts never used</h4>
+<div class="meta"><b>Severity:</b> Info &nbsp;<span class="badge b-info">INFO</span><br><b>File:</b> merokitab/server/utils/response.ts (whole file)</div>
+<p><b>Evidence:</b> <code>safeJsonSend</code>/<code>sanitizeResponse</code> defined but zero call sites found anywhere in <code>server/routes/**</code> via project-wide search. Output-layer escaping is not what actually protects the app — input-layer sanitization (<code>server/utils/sanitize.ts</code>'s <code>sanitizeInput</code>/<code>escapeHtml</code>, wired through <code>parseBody</code>) is what's consistently used instead.</p>
+<p><b>Why it matters:</b> Not a vulnerability by itself, but its unused presence could mislead a future contributor into assuming response-layer escaping exists when it does not.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Remove the unused module, or adopt it consistently and document the decision.</p>
+</div>
+
+<div class="card info">
+<h4>Finding: SQLite-syntax query will 500 on the current Postgres-only runtime</h4>
+<div class="meta"><b>Severity:</b> Info / functional bug &nbsp;<span class="badge b-info">INFO</span><br><b>File:</b> merokitab/server/routes/advanced-analytics.ts<br><b>Line:</b> ~702</div>
+<pre>WHERE created_at &gt;= datetime('now', '-30 days')</pre>
+<p><b>Why it matters:</b> <code>datetime('now', '-30 days')</code> is SQLite syntax; <code>server/database.ts</code> confirms "SQLite runtime has been removed" and the app runs on PostgreSQL exclusively. This admin-only query (<code>GET /api/analytics/recommendations/performance</code>) will throw at runtime and always return a 500.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Replace with <code>NOW() - INTERVAL '30 days'</code>.</p>
+</div>
+
+<div class="card info">
+<h4>Finding: Payment verification is correctly server-authoritative (positive finding)</h4>
+<div class="meta"><b>Severity:</b> Info (positive) &nbsp;<span class="badge b-info">INFO</span><br><b>File:</b> merokitab/server/services/payments.ts, merokitab/server/routes/payments.ts (reviewed in full)</div>
+<p><b>Evidence:</b> Both eSewa and Khalti flows verify payment status server-side against the provider's own status/lookup API, validate returned amount against the stored order amount, bind the transaction ID to a specific order, and mandatorily HMAC-verify callback/webhook signatures (timing-safe comparison). No "trust the client's success flag" pattern was found.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> None required.</p>
+</div>
+</section>
+
+<section id="s10">
+<h2>10. Database / Schema / Migrations</h2>
+<div class="card info">
+<h4>Finding: No migrations framework — schema created ad hoc, idempotently, at every boot</h4>
+<div class="meta"><b>Severity:</b> Info &nbsp;<span class="badge b-info">INFO</span><br><b>File:</b> merokitab/server/database.ts (ensureCoreSchema / initDatabase, ~L112-899)</div>
+<pre>await pool.query(`CREATE TABLE IF NOT EXISTS pending_signups (...)`);
+await pool.query("CREATE INDEX IF NOT EXISTS idx_pending_signups_email ...");</pre>
+<p><b>Why it matters:</b> No <code>migrations/</code> directory exists anywhere in the project. Schema is built via <code>CREATE TABLE/INDEX IF NOT EXISTS</code> and <code>ALTER TABLE ADD COLUMN IF NOT EXISTS</code> run at every process start. This is idempotent and functionally safe but has no version history, no rollback path, and risks silent schema drift across environments since there's no single authoritative "current schema version."</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Adopt a migration tool (e.g. <code>node-pg-migrate</code>, Prisma Migrate) for auditability and safer rollbacks. Not urgent, but relevant to the "updatable" assessment for future schema changes.</p>
+</div>
+<div class="card info">
+<h4>Finding: Opt-in account seeding reviewed — no default-credential risk</h4>
+<div class="meta"><b>Severity:</b> Info (positive) &nbsp;<span class="badge b-info">INFO</span><br><b>File:</b> merokitab/server/database.ts<br><b>Line:</b> 984-1031 (seedDefaultAccounts)</div>
+<pre>if (process.env.SEED_DEFAULT_ACCOUNTS !== "true") return;
+const seedPwd = explicitPwd || crypto.randomBytes(12).toString("base64url");</pre>
+<p><b>Why it matters:</b> Seeding is opt-in via env flag, generates a strong random password when none is explicitly supplied (never a guessable default like "test1234"), and never logs the password in full. No privilege-escalation or default-credential risk found.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> None required.</p>
+</div>
+<p><b>Connection layer:</b> <code>server/database.ts</code> uses <code>pg.Pool</code> with TLS enforced in production (<code>ssl: { rejectUnauthorized: false }</code> unless <code>PG_SSL=false</code>), separate optional read-replica pool via <code>DATABASE_READ_URL</code>, and configurable pool sizing/timeouts via env vars. Queries reviewed throughout <code>routes/</code> consistently use parameterized queries (<code>$1, $2...</code> placeholders) — no string-concatenated SQL injection pattern was found in the files directly reviewed.</p>
+</section>
+
+<section id="s11">
+<h2>11. Authentication / Authorization</h2>
+<ul>
+<li><b>Password hashing:</b> bcrypt via <code>bcryptjs</code>, cost factor 12, applied consistently across signup/login/password-change/reset/2FA/delete-confirmation.</li>
+<li><b>JWT:</b> HS256, access token expiry 15 minutes, signed with <code>JWT_SECRET</code>. Production startup fails fast if <code>JWT_SECRET</code> is missing or under 32 characters; non-production falls back to an ephemeral <code>crypto.randomBytes(32)</code> value — never a hardcoded literal.</li>
+<li><b>Refresh tokens:</b> 48-byte random token, stored <b>hashed</b> in a <code>refresh_tokens</code> table, 30-day expiry, rotated on every use (old token revoked, new pair issued). Reuse of an already-revoked token triggers mass revocation of all of that user's tokens (theft-detection pattern).</li>
+<li><b>Revocation:</b> a <code>token_version</code> column is checked on every authenticated request; password change/reset increments it, immediately invalidating all outstanding access tokens (defends against stolen long-lived JWTs even before their 15-minute expiry).</li>
+<li><b>Social login (Google):</b> ID token verified server-side via Google's <code>tokeninfo</code> endpoint (or access-token via <code>userinfo</code>), requires <code>email_verified=true</code>, optional audience allowlist (see §9 Low finding re: audience-check bypass when unset). A dev-only unverified-profile fallback exists, gated to non-production plus an explicit opt-out flag.</li>
+<li><b>Admin authorization:</b> <code>adminMiddleware</code> re-verifies the JWT and independently queries <code>users.is_admin</code> from the database on every request (not trusted from the JWT claim itself) — consistently applied across all admin-only routes. (See §9 Medium finding re: missing owner/admin separation within that same check.)</li>
+<li><b>Rate limiting:</b> dedicated limiters for signup, login, forgot-password, OTP, refresh, payments, chat, uploads, orders, reviews, coupons, plus a global API limiter — Redis-backed in production for consistency across horizontally scaled instances.</li>
+</ul>
+<p>Overall, the authentication/authorization implementation is materially stronger than typical for an app of this size and shows no critical structural weaknesses in the reviewed code. The two actionable gaps are the owner/admin separation (§9) and the Google audience "warn not fail" behavior above.</p>
+</section>
+
+<section id="s12">
+<h2>12. Storage / Cloud Integrations</h2>
+<p><b>Azure Blob Storage</b> (<code>server/services/blob-storage.ts</code>) is the primary file store, gated by <code>isBlobStorageConfigured()</code> and the <code>REQUIRE_AZURE_BLOB</code> env flag (set to <code>"true"</code> in <code>render.yaml</code>, meaning production refuses to run in a degraded local-disk mode). A local <code>uploads/</code> directory exists as a fallback path for non-Azure-configured environments (e.g. local dev) and is correctly gitignored and empty in this checkout. See §9 for the public-URL confidentiality finding regarding this integration.</p>
+<p><b>Firebase Admin</b> (push notifications) — gated by <code>REQUIRE_FIREBASE_PUSH=true</code> in production, with a documented <code>/readyz</code> health check (<code>getFirebasePushHealthStatus()</code>) that reports degraded status if push isn't initialized. Credential sourcing is via <code>FIREBASE_SERVICE_ACCOUNT_BASE64</code>/<code>FIREBASE_SERVICE_ACCOUNT_JSON</code> env vars in production, or a local <code>credentials.json</code> file in development (see §13 — the committed <code>credentials.json</code> is a placeholder template, not real credentials).</p>
+<p><b>Redis</b> (<code>server/redis.ts</code>, via <code>ioredis</code>) backs rate limiting and Socket.IO's cross-instance adapter (<code>@socket.io/redis-adapter</code>); required in production, defaults to <code>redis://127.0.0.1:6379</code> otherwise.</p>
+<p><b>Sentry</b> — error tracking initialized only if <code>SENTRY_DSN</code> is set, with an explicit <code>beforeSend</code> scrubber that redacts emails, Bearer tokens, and generic <code>token=...</code> patterns before events leave the process.</p>
+</section>
+
+<section id="s13">
+<h2>13. Environment / Secrets</h2>
+<p>This section is the highest-severity portion of the audit. Two real, unredacted credential-shaped values were found sitting in plaintext at the repository root, neither of which is excluded from the Docker build context, and one of which is also not excluded from the EAS build upload context.</p>
+
+<div class="card crit">
+<h4>Finding: Live-looking LLM API key hardcoded in plaintext at repo root</h4>
+<div class="meta"><b>Severity:</b> Critical &nbsp;<span class="badge b-crit">CRITICAL</span><br><b>File:</b> merokitab/opencode.json<br><b>Line:</b> 44</div>
+<pre>"qwencloud": {
+  "options": {
+    "baseURL": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "apiKey": "sk-ws-H.DDHH************************************dJQmo"
+  }
+}</pre>
+<p><b>Category:</b> Third-party AI/LLM API key (Alibaba Cloud DashScope / "QwenCloud" compatible-mode endpoint), used by an AI coding-agent tool config (<code>opencode</code>), not by the MeroKitab application itself.</p>
+<p><b>Public or private:</b> Private/server-side-class secret — an API key that authorizes billed API usage under whatever account it belongs to. It is not a client-safe identifier (unlike, e.g., the Google OAuth client IDs found in <code>render.yaml</code>, which are intentionally public).</p>
+<p><b>Notably:</b> The same file correctly uses environment-variable interpolation for a sibling provider two lines away — <code>"apiKey": "{env:ORCAROUTER_API_KEY}"</code> — proving the author knows the safe pattern but did not apply it here.</p>
+<p><b>Likely committed to git:</b> UNVERIFIED — no <code>.git</code> directory was available to this audit to check history directly. <code>opencode.json</code> is <i>not</i> listed in the current <code>.gitignore</code>'s explicit secrets section (it only appears under a "Misc" comment further down alongside unrelated files like <code>doc.html</code>), so if a commit was ever made prior to that ignore rule being added — or if it's tracked despite the ignore rule (ignore rules do not un-track already-tracked files) — this key could be present in git history right now. This must be verified directly against the actual git history by someone with local git access.</p>
+<p><b>Confidence:</b> HIGH (the key's presence and shape); MEDIUM on whether it is still active/billable (not tested — testing it would itself be a security/ethics concern outside this audit's scope).</p>
+<p><b>Rotation required:</b> YES — treat as compromised. Rotate/revoke this key at the provider (Alibaba Cloud DashScope console) immediately regardless of git-history findings, since it is currently readable by anyone with filesystem or build-artifact access.</p>
+<p><b>Recommended fix:</b>
+<br>1. Revoke the key in the DashScope/Alibaba Cloud console now.
+<br>2. Replace with <code>{env:QWENCLOUD_API_KEY}</code>-style interpolation matching the existing <code>ORCAROUTER_API_KEY</code> pattern in the same file.
+<br>3. If git is available to the team, run <code>git log --all --full-history -- opencode.json</code> and, if found, purge it from history (<code>git filter-repo</code> / BFG) and force-push with team coordination.
+<br>4. Add <code>opencode.json</code> to <code>.dockerignore</code> and <code>.easignore</code> (currently missing from both — see findings below).
+</p>
+</div>
+
+<div class="card crit">
+<h4>Finding: Android release signing keystore is not excluded from the Docker build context</h4>
+<div class="meta"><b>Severity:</b> Critical &nbsp;<span class="badge b-crit">CRITICAL</span><br><b>File:</b> merokitab/Dockerfile (line 8: <code>COPY . .</code>); merokitab/.dockerignore; merokitab/credentials/android/keystore.jks</div>
+<pre>COPY . .
+RUN npm run server:build</pre>
+<p><b>Category:</b> Android app-signing private key material (<code>.jks</code> keystore) — not an API credential, but a cryptographic signing key. Private/build-time secret; if leaked, allows an attacker to sign a malicious APK/AAB that Android/Play Protect would treat as an authentic update from this app's developer, enabling app-impersonation or supply-chain attacks against real users.</p>
+<p><b>Public or private:</b> Private, server/build-side only — must never be shipped in a runtime artifact.</p>
+<p><b>Committed to git:</b> No — correctly excluded via <code>.gitignore</code> (<code>*.jks</code>, <code>*.keystore</code>). This is <i>not</i> a git-history leak. The issue is specifically that git-ignore status does not protect it from <code>COPY . .</code> inside a Docker build.</p>
+<p><b>Why it matters:</b> The current <code>.dockerignore</code> only excludes <code>node_modules, .expo, .git, .github, npm-debug.log, yarn-error.log, dist, server_dist, *.db*, .env, .env.*</code>. It does not exclude <code>credentials/</code>. Because the Dockerfile does <code>COPY . .</code> then runs the server build, the keystore is copied into an intermediate build layer of the produced image. Anyone with pull/registry access to that image (or access to a cached layer) can extract the real Android signing key even though it was never in git.</p>
+<p><b>Rotation required:</b> Only if this Docker image has actually been built and distributed/pushed anywhere with this <code>.dockerignore</code> in place — verify build/registry history; if confirmed, rotating an Android release signing key is disruptive (requires Play Console key-upgrade process) so treat this as urgent to contain via <code>.dockerignore</code> immediately regardless.</p>
+<p><b>Recommended fix:</b> Add <code>credentials/</code>, <code>android/</code>, <code>ios/</code> to <code>.dockerignore</code> immediately; better, replace <code>COPY . .</code> with an explicit allow-list (<code>COPY server/ server/</code>, <code>package*.json .</code>, <code>tsconfig*.json .</code>) since the Express server has no legitimate need for Android/iOS project files at all.</p>
+</div>
+
+<div class="card high">
+<h4>Finding: .easignore does not exclude sensitive/bloat files; .gitignore rules do not apply to EAS builds</h4>
+<div class="meta"><b>Severity:</b> High &nbsp;<span class="badge b-high">HIGH</span><br><b>File:</b> merokitab/.easignore (full content)</div>
+<pre>node_modules/
+.git/
+.expo/
+dist/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+*.log</pre>
+<p><b>Why it matters:</b> Per EAS CLI behavior, once a <code>.easignore</code> file exists, it is used <i>instead of</i> <code>.gitignore</code> for determining the build upload context — <code>.gitignore</code>'s protections (which cover <code>credentials.json</code>, <code>*.jks</code>, etc.) do not automatically carry over. The current <code>.easignore</code> does not exclude <code>credentials/</code>, <code>opencode.json</code>, <code>back/</code>, <code>report/</code>, <code>security.html</code>/<code>security.txt</code>, or any of the root-level debug/backup files. All of these are therefore uploaded to Expo's EAS build servers on every <code>eas build</code> invocation.</p>
+<p><b>Confidence:</b> HIGH (based on documented EAS CLI ignore-file precedence behavior and the observed file contents); the actual historical build-upload logs were not accessible to confirm what was uploaded in the past.</p>
+<p><b>Recommended fix:</b> Add explicit entries to <code>.easignore</code> for <code>credentials/</code>, <code>*.jks</code>, <code>*.keystore</code>, <code>credentials.json</code>, <code>opencode.json</code>, <code>back/</code>, <code>report/</code>, <code>*.backup</code>, <code>security.*</code>, <code>doc.html</code>, <code>latest.html</code>, <code>MASTER PROMPT.txt</code>, <code>appinfo.txt</code>, <code>.history-memo/</code>.</p>
+</div>
+
+<div class="card info">
+<h4>Finding: credentials.json is a safe placeholder, but its own comment implies a real credential was historically committed</h4>
+<div class="meta"><b>Severity:</b> Info / unverified &nbsp;<span class="badge b-info">INFO</span><br><b>File:</b> merokitab/credentials.json<br><b>Line:</b> 2-3</div>
+<pre>"_comment": "DO NOT COMMIT REAL CREDENTIALS. This is a placeholder template.",
+"_instructions": "... 4. Rotate immediately if a previous real credentials.json was committed — the old private key is still in git history."</pre>
+<p><b>Category:</b> Firebase service-account credential (private key) — if the historical version referenced by this comment existed, it would be a server-side/private secret granting Firebase Admin SDK access (push notifications, and potentially broader project access depending on IAM role scope).</p>
+<p><b>Current state:</b> The file present today contains only placeholder values (<code>REPLACE_WITH_...</code>) — no real secret is exposed in the current working tree.</p>
+<p><b>Committed to git:</b> The file's own instructional comment explicitly warns that an earlier, real version of this file may still exist in git history and instructs rotation "if a previous real credentials.json was committed." This audit could <b>not</b> independently confirm or deny this because no <code>.git</code> directory was accessible. This must be treated as an open item requiring direct git-history verification (<code>git log --all -- credentials.json</code>, inspect any historical blob contents) by someone with repository access.</p>
+<p><b>Rotation required:</b> Conditionally YES — if git history confirms a real key was ever committed, that Firebase service account key must be rotated in the Firebase/GCP console immediately, independent of whether the file is gitignored today (removing a file from tracking does not invalidate an already-exposed key).</p>
+<p><b>Confidence:</b> HIGH that the current file is safe; LOW/UNVERIFIED on the historical-git-exposure question — flagged for human follow-up specifically because this audit lacked git access.</p>
+<p><b>Recommended fix:</b> Run <code>git log --all --source -- credentials.json</code> (and check any earlier repository mirrors/forks/CI caches). If a real key surfaces anywhere in history, rotate it in the Firebase console immediately and purge history.</p>
+</div>
+
+<h3>Environment Variable Handling — Positive Observations</h3>
+<ul>
+<li>Application secrets (<code>JWT_SECRET</code>, <code>ENCRYPTION_KEY</code>, <code>DATABASE_URL</code>, payment gateway secrets, SMTP credentials, Azure connection string, Firebase service account) are consistently sourced via <code>process.env</code> in <code>server/</code>, never hardcoded.</li>
+<li><code>render.yaml</code> correctly marks all genuinely sensitive values as <code>sync: false</code> (dashboard-only, not stored in the YAML file itself); values present directly in the YAML (Google OAuth client IDs, CORS origins, feature flags, SMTP host/port) are all intentionally public/non-secret configuration.</li>
+<li>No hardcoded secrets, API keys, or credentials were found anywhere under <code>server/</code>, <code>app/</code>, <code>lib/</code>, <code>context/</code>, or <code>components/</code> during targeted pattern searches (AIza-style keys, sk_live/pk_live Stripe-style keys, PEM private key blocks, generic <code>secret=...</code>/<code>apiKey=...</code> literals). The one literal secret-shaped string found in the entire source tree outside root-level tooling config (<code>tests/payment-service.test.ts</code>, value <code>8g8M89P27HJq8763</code>) is eSewa's own publicly documented sandbox/test merchant secret for the <code>EPAYTEST</code> test product code, not a real credential.</li>
+</ul>
+</section>
+
+<section id="s14">
+<h2>14. Tests</h2>
+<p>Three distinct test surfaces exist: <code>tests/</code> (~60 files, Node's built-in <code>node:test</code> runner, targets server/lib logic), RN component tests under <code>app/__tests__/</code> and <code>components/__tests__/</code> (Jest via <code>jest-expo</code>), and <code>e2e/</code> (13 Detox specs). Only the first group runs in CI (see §15).</p>
+
+<div class="card high">
+<h4>Finding: A large share of "unit tests" re-implement production logic instead of importing it — false coverage</h4>
+<div class="meta"><b>Severity:</b> High &nbsp;<span class="badge b-high">HIGH</span><br><b>File:</b> merokitab/tests/api-infrastructure.test.ts, server-config.test.ts, app-context-utils.test.ts, database-core.test.ts, location-util.test.ts, media-utils.test.ts, mobile-api-utils.test.ts, offline-queue.test.ts, path-utils.test.ts, premium-features.test.ts, security-utils.test.ts, server-helpers.test.ts, wallet-points.test.ts, book-price.test.ts</div>
+<pre>// Logic extracted from query-client.ts and mobile-api.ts
+function normalizeConfiguredUrl(value: string | undefined): string | null { ... }</pre>
+<p><b>Why it matters:</b> These files paste a hand-copied reimplementation of production logic into the test file and assert against that copy rather than importing the real exported function from <code>lib/mobile-api.ts</code>, <code>lib/query-client.ts</code>, <code>context/AppContext.tsx</code>, <code>server/index.ts</code>, <code>server/database.ts</code>, etc. If the real source changes or breaks, these tests keep passing — they provide a false sense of coverage for exactly the modules an "unused/dead code" or "did this change break something" analysis would most want to trust.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Refactor to import the real exported functions. Where the real module isn't unit-test-friendly as a whole (e.g. <code>server/index.ts</code> bootstraps the entire app), extract the pure logic into a small dedicated, importable helper module and test that directly instead of re-declaring it inline in the test file.</p>
+</div>
+
+<div class="card high">
+<h4>Finding: RN component/screen test suite (Jest) is entirely excluded from CI</h4>
+<div class="meta"><b>Severity:</b> High &nbsp;<span class="badge b-high">HIGH</span><br><b>File:</b> merokitab/.github/workflows/ci.yml<br><b>Line:</b> 37-38</div>
+<pre># Mobile jest suites are excluded for now: they require native deps
+# (e.g. expo-asset) that fail in bare CI environments.</pre>
+<p><b>Why it matters:</b> Every test under <code>app/__tests__/</code> and <code>components/__tests__/</code> — the only tests that exercise actual React Native rendering and screen behavior — provides zero merge protection today, since CI never runs <code>npm run test:mobile</code>. Only the ~60 server/logic tests in <code>tests/</code> gate pull requests.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Get the RN Jest suite running in CI (e.g. a properly configured container/Docker image with native deps mocked, or split into a separate workflow), or explicitly document this as a known, accepted CI gap in the README so it isn't assumed to be covered.</p>
+</div>
+
+<div class="card med">
+<h4>Finding: A test file pads its count with tautological, non-asserting permutation loops</h4>
+<div class="meta"><b>Severity:</b> Medium &nbsp;<span class="badge b-med">MEDIUM</span><br><b>File:</b> merokitab/app/__tests__/component-exhaustion.test.tsx<br><b>Line:</b> 81-103</div>
+<pre>it.each(perms)('renders MUI Integration variant %p', (i) => {
+  render(&lt;MUIProvider&gt;&lt;React.Fragment /&gt;&lt;/MUIProvider&gt;);
+  expect(true).toBe(true);
+});
+it.each(perms)('validates signup flow permutation %p', (i) => {
+  expect(i).toBeGreaterThanOrEqual(0);
+});</pre>
+<p><b>Why it matters:</b> This file (self-titled "Giga-UI Saturation, 5,000+ Tests") inflates the visible test count with assertions that can never fail and exercise no real application logic. It adds CI runtime cost with zero regression protection and could mislead anyone judging coverage quality by raw test count.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Remove the no-op <code>describe</code> blocks, or replace them with assertions that actually exercise <code>MUIProvider</code>/screen rendering output.</p>
+</div>
+
+<h3>Test Coverage Gap List (server + lib modules)</h3>
+<table>
+<tr><th>Module</th><th>Coverage</th><th>Notes</th></tr>
+<tr><td>server/routes/admin.ts</td><td><b>None</b></td><td>No direct import found in any test file</td></tr>
+<tr><td>server/routes/analytics.ts</td><td><b>None</b></td><td>Distinct from advanced-analytics.ts, which does have coverage</td></tr>
+<tr><td>server/routes/index.ts</td><td><b>None</b></td><td>Thin wiring file; lower risk</td></tr>
+<tr><td>server/routes/notifications.ts</td><td><b>None</b> (route layer)</td><td>Only its dependency <code>sendFirebasePush</code> in helpers.ts is tested</td></tr>
+<tr><td>server/routes/schemas.ts</td><td><b>None</b> (dedicated)</td><td>Only indirectly exercised via other route tests</td></tr>
+<tr><td>server/routes/misc.ts</td><td>Weak / fake</td><td>misc-logic.test.ts explicitly "simulates" logic rather than importing it</td></tr>
+<tr><td>server/index.ts</td><td>Weak / fake</td><td>server-config.test.ts is an extracted-logic copy; core bootstrap/CORS/static-serving has no real test</td></tr>
+<tr><td>server/database.ts</td><td>Partial</td><td>Real init/connection logic untested; consumers mock the <code>db</code> object</td></tr>
+<tr><td>lib/ad-config.ts, lib/ads-util.ts, lib/ads-util.native.ts</td><td><b>None</b></td><td>Zero test coverage of any kind</td></tr>
+<tr><td>lib/analytics.ts</td><td><b>None</b></td><td>Distinct from server/routes/analytics.ts</td></tr>
+<tr><td>lib/encryption.ts</td><td><b>None</b></td><td>Distinct from server/utils/encryption.ts, which IS tested — this client-side no-op stub (§7 finding) is entirely untested</td></tr>
+<tr><td>lib/location-permission.ts</td><td><b>None</b></td><td>—</td></tr>
+<tr><td>lib/mobile-api.ts, lib/query-client.ts, lib/realtime-socket.ts, lib/premium-features.ts, lib/wallet-points.ts, lib/media-optimizer.ts</td><td>Weak / fake</td><td>Only "logic extracted" reimplementation tests exist, not direct imports</td></tr>
+<tr><td>context/AppContext.tsx</td><td>Weak / fake</td><td>Same "extracted logic" pattern across 3 test files</td></tr>
+</table>
+</section>
+
+<section id="s15">
+<h2>15. Build / Deployment</h2>
+<div class="card high">
+<h4>Finding: CI lint step cannot fail the pipeline</h4>
+<div class="meta"><b>Severity:</b> High &nbsp;<span class="badge b-high">HIGH</span><br><b>File:</b> merokitab/.github/workflows/ci.yml<br><b>Line:</b> 22-23</div>
+<pre>- name: Lint (expo)
+  run: npx expo lint || true</pre>
+<p><b>Why it matters:</b> <code>|| true</code> forces this step to always report success regardless of lint errors, making lint purely decorative in the merge-gate pipeline.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Remove <code>|| true</code>; if some current lint errors are known-acceptable debt, fix them or use targeted <code>eslint-disable</code> comments with justification instead of disabling the whole gate.</p>
+</div>
+
+<div class="card med">
+<h4>Finding: Dockerfile and render.yaml represent two deployment paths, only one of which Render actually uses</h4>
+<div class="meta"><b>Severity:</b> Medium &nbsp;<span class="badge b-med">MEDIUM</span><br><b>File:</b> merokitab/render.yaml (line 4); merokitab/Dockerfile</div>
+<pre>env: node
+buildCommand: npm ci && npm run server:build
+startCommand: npm run server:prod</pre>
+<p><b>Why it matters:</b> <code>render.yaml</code> declares <code>env: node</code>, meaning Render uses its native Node buildpack and ignores the repository's <code>Dockerfile</code> entirely (Docker-based Render deploys require <code>env: docker</code>). The build/start commands in both files happen to match today, so there's no active drift, but the <code>Dockerfile</code>/its <code>HEALTHCHECK</code> is effectively dead weight for the platform this repo actually deploys to, unless it's intentionally kept for a separate manual/local/alternate-host use case that isn't documented anywhere in the repo.</p>
+<p><b>Confidence:</b> MEDIUM</p>
+<p><b>Recommended fix:</b> Document which artifact is authoritative for production (README note), or switch <code>render.yaml</code> to <code>env: docker</code> if the Dockerfile is meant to be the real deploy path.</p>
+</div>
+
+<div class="card med">
+<h4>Finding: Confirmed-dead legacy backup folder shipped in repo</h4>
+<div class="meta"><b>Severity:</b> Medium &nbsp;<span class="badge b-med">MEDIUM</span><br><b>File:</b> merokitab/back/package.json, merokitab/back/package-lock.json</div>
+<p><b>Evidence:</b> Pins an internally inconsistent, pre-SDK-54 dependency set (<code>expo: ^46.0.21</code> alongside <code>expo-router: ^57.0.15</code> — a combination that doesn't correspond to any real Expo SDK release lineup). No file anywhere in the project imports from <code>back/</code>; no CI, Docker, EAS, or npm script references it.</p>
+<p><b>Why it matters:</b> Pure clutter and a lockfile-confusion risk if any tooling is ever accidentally pointed at that directory.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Delete <code>back/</code> entirely, or move it outside version control into a separate archive location.</p>
+</div>
+
+<h3>Root-Level Loose File Classification</h3>
+<table>
+<tr><th>File / directory</th><th>Classification</th><th>Risk</th></tr>
+<tr><td>MASTER PROMPT.txt, appinfo.txt</td><td>Leaked AI coding-agent session transcript (raw commands, absolute local Windows paths, internal tool-call logs)</td><td>Medium — information disclosure about internal tooling/methodology and local environment layout</td></tr>
+<tr><td>security.txt</td><td>Leaked internal audit prompt text</td><td>Medium — effectively documents attack classes considered relevant to this exact app (IDOR, price tampering, JWT handling)</td></tr>
+<tr><td>security.html, doc.html, latest.html, PROJECT_TECHNICAL_DOCUMENTATION_REPORT.html</td><td>Generated documentation/report artifacts</td><td>Low–Medium — bloat; would become a vulnerability-disclosure document if ever accidentally served statically (confirmed not currently referenced by any Express static route)</td></tr>
+<tr><td>expo-config-output.txt, expo-config.json, expo-debug.txt, expo-debug2.txt, expo-no-ads.json, expo-test.json, expo-test-15.json</td><td>Stale debug/config snapshots (mostly empty at audit time)</td><td>Low</td></tr>
+<tr><td>gradle-error.txt, kotlin-deps.txt, ksp-error.txt, npx, tsc</td><td>Legacy debug artifacts / empty stub files (gradle-error.txt was previously ~4MB of raw build logs per appinfo.txt's historical listing)</td><td>Low, but <code>npx</code>/<code>tsc</code> stub files are notably NOT covered by <code>.gitignore</code> today</td></tr>
+<tr><td>package.json.backup, package-lock.json.backup, app.json.backup</td><td>Stale manual backups</td><td>Low–Medium — lockfile confusion risk if ever installed from by mistake</td></tr>
+<tr><td>test_tokenrouter.py</td><td>Unrelated standalone LLM-proxy smoke-test script (correctly uses <code>os.getenv</code>, not a hardcoded key)</td><td>Low — clutter, wrong repo, but not itself insecure</td></tr>
+<tr><td>.history-memo/</td><td>Empty directory</td><td>None</td></tr>
+<tr><td>report/ (43 files)</td><td>Historical AI-generated audit report snapshots + a couple of genuinely useful runbooks (SECURITY_SECRETS_RUNBOOK.md, RENDER_ENV_CHECKLIST.md)</td><td>Low — bloat; not excluded from Docker/EAS contexts</td></tr>
+<tr><td>back/</td><td>Confirmed dead legacy project backup</td><td>Medium — confusion risk, see finding above</td></tr>
+<tr><td>opencode.json</td><td>AI-tooling config <b>with a leaked live-looking API key</b></td><td><b>Critical</b> — see §13</td></tr>
+<tr><td>credentials.json</td><td>Safe placeholder template today; comment implies historical real-credential exposure</td><td>Unverified — see §13</td></tr>
+<tr><td>tests/test_output.txt, test_output_v2.txt, test_output_v3.txt</td><td>Stale, encoding-corrupted local Jest run output committed inside the tests/ directory, documenting at least one known-failing test (MaterialUI.test.tsx) not tracked anywhere else</td><td>Low–Medium — clutter plus an untracked known failure</td></tr>
+</table>
+
+<h3>scripts/build.cjs</h3>
+<p>A standalone static "Expo Go" deployment script, separate from the <code>server:build</code>/production path: it starts a local Metro instance, downloads JS bundles/manifests for iOS/Android directly from Metro's dev server, rewrites asset/bundle URLs to a target domain (Replit-oriented env vars: <code>REPLIT_INTERNAL_APP_DOMAIN</code>, <code>REPLIT_DEV_DOMAIN</code>), and stages output into <code>static-build/</code>. This is Replit-specific legacy tooling that appears orphaned relative to the Render/Docker/EAS deployment path documented elsewhere in the repo — worth confirming with the team whether it's still in active use.</p>
+</section>
+
+<section id="s16">
+<h2>16. Cross-Layer Call-Chain Verification</h2>
+<p>Representative end-to-end chains traced directly from source (not assumed):</p>
+<div class="callout">
+<b>Login flow:</b> <code>app/login.tsx</code> → <code>context/AppContext.tsx: login()</code> → <code>lib/mobile-api.ts: apiRequest()</code> → <code>POST /api/auth/login</code> → <code>server/routes/auth.ts</code> (loginLimiter → parseBody(loginSchema) → bcrypt.compare → JWT sign + refresh-token issue via <code>server/services/refresh-tokens.ts</code>) → <code>server/database.ts</code> (parameterized user lookup). Token stored client-side via <code>expo-secure-store</code>. <b>Chain confirmed intact end-to-end.</b>
+</div>
+<div class="callout">
+<b>Payment flow:</b> <code>app/checkout.tsx</code> → <code>AppContext</code> order/payment actions → <code>lib/mobile-api.ts</code> → <code>POST /api/payments/esewa|khalti/initiate</code> → <code>server/routes/payments.ts</code> (authMiddleware + order-ownership check) → <code>server/services/payments.ts</code> (signature generation) → provider redirect → provider callback/webhook → HMAC verification → <code>verifyEsewaPayment</code>/Khalti lookup call → order status update in <code>server/database.ts</code>. <b>Chain confirmed intact and server-authoritative at every trust boundary.</b>
+</div>
+<div class="callout">
+<b>Chat/real-time flow:</b> <code>app/chat/[id].tsx</code> → <code>lib/realtime-socket.ts</code> (socket.io client, JWT in handshake) → <code>server/routes/websocket.ts</code> (<code>io.use</code> JWT verify + token_version check) → per-message participant check against <code>chats</code> table → broadcast to per-user rooms. <b>Chain confirmed intact;</b> no arbitrary room-join capability found. Note the parallel §7 finding that the same JWT is also placed in the socket <code>query</code> object unnecessarily.</p>
+</div>
+<div class="callout">
+<b>Admin moderation flow:</b> No client screen exists (§4 — <code>app/admin/</code> is empty) → chain is broken at the presentation layer only; the backend chain <code>server/routes/admin.ts</code> (adminMiddleware) → DB writes is otherwise complete and independently testable via direct API calls. <b>Confirmed as a UI-layer gap, not a backend defect.</b>
+</div>
+<div class="callout">
+<b>Premium/ad-reward "unlock" flow:</b> <code>lib/premium-features.ts</code> / <code>lib/wallet-points.ts</code> → <code>AsyncStorage</code> only — <b>no server call exists in this chain at all.</b> This is a genuine broken/short-circuited chain: the feature never reaches the backend, so any server-side entitlement enforcement that might exist elsewhere is bypassable simply by writing to local device storage. See finding below.</div>
+
+<div class="card high">
+<h4>Finding: Premium unlocks and wallet-earning points are entirely client-side with no server verification</h4>
+<div class="meta"><b>Severity:</b> High &nbsp;<span class="badge b-high">HIGH</span><br><b>File:</b> merokitab/lib/premium-features.ts (whole file), merokitab/lib/wallet-points.ts (whole file)</div>
+<pre>const PREMIUM_UNLOCKS_KEY = "mk_premium_feature_unlocks_v1";
+export async function unlockPremiumFeature(feature, durationMs = ...) {
+  const unlocks = await getPremiumUnlocks();
+  unlocks[feature] = Date.now() + durationMs;
+  await saveUnlocks(unlocks); // AsyncStorage only — no API call
+}</pre>
+<p><b>Why it matters:</b> Premium feature unlocks (e.g. media-edit unlock, free-PDF unlock) and wallet-earning-point grants are stored entirely in local <code>AsyncStorage</code> with zero API calls to the backend anywhere in these two files (confirmed by full-file review and cross-referenced against the complete backend route inventory in §9 — there is no corresponding server endpoint these functions call). Any user with basic AsyncStorage-editing tools (RN debugger, rooted device/ADB, Expo dev menu storage inspector) can grant themselves unlimited premium unlocks and wallet points without ever completing the intended ad-view flow, directly undermining the app's monetization/points economy. This is distinct from the server-verified real-money payment flow (§9, which is solid) — it is specifically the ad-reward/points economy that has no server leg at all.</p>
+<p><b>Confidence:</b> HIGH</p>
+<p><b>Recommended fix:</b> Move unlock/earn state to a server-verified endpoint — e.g., verify AdMob server-side reward callbacks (SSV) against a per-user nonce, and mint/record the unlock or point grant only after that server-side verification succeeds, mirroring the trust model already used correctly for real-money payments.</p>
+</div>
+</section>
+
+<section id="s17">
+<h2>17. Runtime / Static Checks</h2>
+<p><b>Limitation:</b> No terminal was available during this audit, so <code>npm run ci:check</code>, <code>tsc --noEmit</code>, <code>npm test</code>, <code>npm run server:build</code>, and any native/EAS build could not actually be executed. The IDE's diagnostics tool was queried and returned "No errors or warnings found," but this reflects only files with currently-open language-server buffers at query time, not a full project-wide typecheck/build/test run — it should not be treated as equivalent to a clean <code>ci:check</code> pass.</p>
+<p>Static-only findings relevant to runtime correctness were folded into their respective sections above, notably:</p>
+<ul>
+<li>§9 — SQLite-syntax query (<code>datetime('now', '-30 days')</code>) in <code>advanced-analytics.ts</code> that will throw against the Postgres-only runtime (confirmed 500 at that specific admin endpoint whenever it's called).</li>
+<li>§6 — dead <code>getExpoHostApiUrl()</code> function in <code>lib/query-client.ts</code>, confirmed via project-wide reference search to have zero call sites.</li>
+<li>§9 — <code>server/utils/response.ts</code>, confirmed via project-wide reference search to have zero call sites.</li>
+</ul>
+<div class="callout"><b>Recommendation:</b> Before relying on this report as a "the codebase compiles and tests pass" signal, run <code>npm run ci:check</code> locally/in CI and treat any failures there as authoritative over this document's static analysis, which cannot substitute for an actual compile/test/build pass.</div>
+</section>
+
+<section id="s18">
+<h2>18. Final Audit &amp; Prioritized Remediation</h2>
+
+<h3>Overall Assessment</h3>
+<p>The MeroKitab backend is unusually well-hardened for its class: bcrypt(12) password hashing, rotating hashed refresh tokens with reuse-detection and mass-revocation, <code>token_version</code>-based immediate revocation, mandatory JWT-secret validation, comprehensive per-endpoint rate limiting, strict CORS/CSP/HSTS, server-authoritative payment verification for both eSewa and Khalti with signature checks, and a DB-backed admin authorization check applied consistently. The frontend correctly uses hardware-backed secure storage for tokens and shows no hardcoded secrets. These are genuine engineering strengths and should be preserved through any remediation work below.</p>
+<p>The most serious problems found are not in the application's core security architecture — they are in <b>repository hygiene and build-artifact hygiene</b>: a live secret and a real signing key sitting unprotected at the root of the working tree, and CI/EAS/Docker ignore-file configuration that fails to shield either of them from actually shipping. A secondary, distinct problem is a client-side-only monetization mechanism (premium unlocks / wallet points) that has no backend trust boundary at all, unlike the otherwise-solid real-money payment path.</p>
+
+<h3>Prioritized Remediation Checklist</h3>
+<table>
+<tr><th>#</th><th>Priority</th><th>Action</th><th>Section</th></tr>
+<tr><td>1</td><td>Critical</td><td>Revoke/rotate the DashScope API key in <code>opencode.json</code>; replace with env-var interpolation; add file to <code>.dockerignore</code>/<code>.easignore</code></td><td>§13</td></tr>
+<tr><td>2</td><td>Critical</td><td>Add <code>credentials/</code>, <code>android/</code>, <code>ios/</code> to <code>.dockerignore</code> (or switch to an allow-list <code>COPY</code> strategy) to stop the Android signing keystore from entering Docker image layers</td><td>§13, §15</td></tr>
+<tr><td>3</td><td>High</td><td>Verify git history for <code>credentials.json</code> and <code>opencode.json</code>; rotate the Firebase service-account key if a real historical version is found</td><td>§13</td></tr>
+<tr><td>4</td><td>High</td><td>Update <code>.easignore</code> to exclude all sensitive/bloat root files (credentials, opencode.json, back/, report/, security.*, backups)</td><td>§13</td></tr>
+<tr><td>5</td><td>High</td><td>Move premium-unlock and wallet-point-earning logic to a server-verified endpoint</td><td>§16</td></tr>
+<tr><td>6</td><td>High</td><td>Fix CI: remove <code>|| true</code> from the lint step; get the RN Jest suite executing in CI or explicitly document the gap</td><td>§14, §15</td></tr>
+<tr><td>7</td><td>Medium</td><td>Refactor "logic extracted from X" tests to import the real production modules instead of re-declaring logic</td><td>§14</td></tr>
+<tr><td>8</td><td>Medium</td><td>Add owner-vs-admin authorization separation for role-escalation endpoints</td><td>§9</td></tr>
+<tr><td>9</td><td>Medium</td><td>Exclude password/token fields from HTML-escaping in <code>parseBody</code>/<code>sanitizeInput</code></td><td>§9</td></tr>
+<tr><td>10</td><td>Medium</td><td>Delete the confirmed-dead <code>back/</code> folder and remove stale root debug/backup files</td><td>§15</td></tr>
+<tr><td>11</td><td>Medium</td><td>Remove the redundant JWT-in-query-string on the Socket.IO client connection</td><td>§7</td></tr>
+<tr><td>12</td><td>Medium</td><td>Fix or remove the login()/signup() error-swallowing pattern so network/server errors are distinguishable from bad credentials in the UI</td><td>§6</td></tr>
+<tr><td>13</td><td>Low</td><td>Fix the SQLite-syntax query in advanced-analytics.ts; add missing AdMob config plugin/App IDs; decide on OTA update policy; use timing-safe comparison for internal shared-secret endpoints</td><td>§2, §9</td></tr>
+<tr><td>14</td><td>Low</td><td>Clean up remaining repo bloat (report/ snapshots, stale test_output*.txt, empty stub files not covered by .gitignore)</td><td>§15</td></tr>
+</table>
+
+<h3>Categorization Recap (per audit instructions)</h3>
+<ul>
+<li><b>Source-code unusedness (confirmed dead code):</b> <code>back/</code> folder, <code>server/utils/response.ts</code>, <code>lib/query-client.ts: getExpoHostApiUrl</code>/<code>shouldUseLocalFallbacks</code>, no-op assertions in <code>component-exhaustion.test.tsx</code>.</li>
+<li><b>Runtime unreachable / will-error code:</b> the SQLite-syntax query in <code>advanced-analytics.ts</code> (reachable but always errors on the current Postgres runtime).</li>
+<li><b>Development-only code:</b> <code>EXPOSE_DEV_TOKENS</code> dev-token exposure gate in <code>auth.ts</code>, dev-only unverified social-auth fallback in <code>social-auth.ts</code> — both correctly gated to non-production.</li>
+<li><b>Test-only code:</b> the entire <code>tests/</code>, <code>e2e/</code>, and <code>__tests__/</code> trees; also the sandbox eSewa secret literal in <code>payment-service.test.ts</code>, which is a public test credential, not a leak.</li>
+<li><b>Legacy code:</b> <code>back/</code> folder, root-level AI-session transcripts and stale debug artifacts, <code>report/</code> historical snapshots, <code>scripts/build.cjs</code> (Replit-oriented static-publish tooling that appears orphaned relative to the current Render/EAS deployment path).</li>
+<li><b>Conditionally loaded code:</b> Azure Blob storage (gated by <code>REQUIRE_AZURE_BLOB</code>/<code>isBlobStorageConfigured</code>), Firebase push (gated by <code>REQUIRE_FIREBASE_PUSH</code>), Sentry (gated by presence of <code>SENTRY_DSN</code>), Redis-backed vs in-memory rate limiting (environment-dependent) — all correctly designed to degrade or fail closed based on configuration, not silently no-op in production.</li>
+</ul>
+
+</section>
+</main>
+<footer>
+  Report generated via static, read-only source analysis. No files in the audited repository were modified as part of producing this report. Findings involving credentials have been masked in this document; do not treat masked values as safe to leave in place — see §13 for required rotation actions.
+</footer>
+</body>
+</html>

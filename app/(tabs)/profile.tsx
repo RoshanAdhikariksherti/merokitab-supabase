@@ -27,7 +27,7 @@ const EDIT_UNLOCK_DURATION_MS = 24 * 60 * 60 * 1000;
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
-  const { profile, updateProfile, colors, isLoggedIn, logout } = useSessionState();
+  const { profile, updateProfile, colors, logout } = useSessionState();
   const { books, removeBook, favorites } = useBooksState();
   const { orders } = useCartState();
   const { chats } = useChatsState();
@@ -188,17 +188,17 @@ export default function ProfileScreen() {
     });
   }
 
-  if (!isLoggedIn) {
-    return (
-      <View style={[styles.centered, { backgroundColor: colors.background }]}>
-        <Ionicons name="person-circle-outline" size={80} color={colors.border} />
-        <Text style={[styles.loginMsg, { color: colors.textSecondary }]}>Please login to continue.</Text>
-        <Pressable style={[styles.loginBtn, { backgroundColor: colors.primary }]} onPress={() => router.push("/login")}>
-          <Text style={styles.loginBtnText}>Login / Sign Up</Text>
-        </Pressable>
-      </View>
-    );
-  }
+  // if (!isLoggedIn) {
+  //   return (
+  //     <View style={[styles.centered, { backgroundColor: colors.background }]}>
+  //       <Ionicons name="person-circle-outline" size={80} color={colors.border} />
+  //       <Text style={[styles.loginMsg, { color: colors.textSecondary }]}>Please login to continue.</Text>
+  //       <Pressable style={[styles.loginBtn, { backgroundColor: colors.primary }]} onPress={() => router.push("/login")}>
+  //         <Text style={styles.loginBtnText}>Login / Sign Up</Text>
+  //       </Pressable>
+  //     </View>
+  //   );
+  // }
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>

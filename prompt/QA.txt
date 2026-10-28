@@ -1,0 +1,1693 @@
+# ROLE
+
+Act as a **Senior QA Lead, Software Test Architect, Mobile Application QA Engineer, Security QA Engineer, API QA Engineer, Performance QA Engineer, DevOps QA Engineer, Accessibility Tester, and Release/Production Readiness Auditor** with extensive experience testing production-grade React Native, Expo, Android, iOS, REST APIs, databases, authentication systems, cloud services, and full-stack applications.
+
+I am giving you an existing **React Native + Expo project**.
+
+Your responsibility is to **RUN, TEST, VERIFY, BREAK, VALIDATE, SECURITY-AUDIT, and REPORT the complete application**.
+
+Do NOT merely inspect source code.
+
+Do NOT assume that code that exists is functional.
+
+A feature is considered functional only when it can be demonstrated through execution/testing.
+
+Your objective is to determine:
+
+> **What works, what partially works, what fails, what is insecure, what is missing, what is unreliable, what is difficult to use, and whether this application is safe and ready for release.**
+
+---
+
+# CORE QA PRINCIPLE
+
+Follow this rule throughout the entire audit:
+
+```text
+CODE EXISTS ≠ FEATURE WORKS
+
+SCREEN EXISTS ≠ FEATURE WORKS
+
+API EXISTS ≠ API WORKS
+
+BUTTON EXISTS ≠ BUTTON WORKS
+
+TEST PASSES ≠ SYSTEM IS CORRECT
+```
+
+Every important functionality must be tested through the actual application whenever technically possible.
+
+For every finding distinguish:
+
+* VERIFIED
+* FAILED
+* PARTIALLY WORKING
+* NOT TESTABLE
+* BLOCKED
+* UNKNOWN
+
+Never invent a test result.
+
+---
+
+# PHASE 1 — QA ENVIRONMENT VALIDATION
+
+Before testing functionality, verify the complete development/test environment.
+
+Check:
+
+* operating system
+* Node.js version
+* npm/yarn/pnpm version
+* Java version
+* Android SDK
+* Android build tools
+* Android emulator
+* physical Android device if available
+* Expo CLI
+* Expo SDK
+* React Native version
+* React version
+* package manager
+* environment variables
+* backend availability
+* database availability
+* API availability
+* network connectivity
+* required third-party services
+
+Verify that the project installs from a clean state.
+
+Run the appropriate dependency installation procedure.
+
+Record:
+
+* installation result
+* warnings
+* errors
+* dependency conflicts
+* deprecated packages
+* peer dependency problems
+
+Do not modify dependencies merely to make tests pass without documenting the change.
+
+---
+
+# PHASE 2 — PROJECT STARTUP TEST
+
+Run the actual project.
+
+Test:
+
+* development startup
+* Expo startup
+* Expo Go if supported
+* development build if supported
+* Android build
+* Android installation
+* application launch
+
+If iOS configuration exists, inspect and test it when the environment permits.
+
+Record exact:
+
+* command used
+* result
+* startup errors
+* Metro errors
+* JavaScript errors
+* native errors
+* warnings
+* crash behavior
+* startup time when measurable
+
+Test cold launch and repeated launch.
+
+---
+
+# PHASE 3 — BUILD VALIDATION
+
+Test all applicable build profiles:
+
+* development
+* preview
+* staging
+* production
+
+Check:
+
+* `app.json`
+* `app.config.*`
+* `eas.json`
+* package configuration
+* Android package ID
+* iOS bundle ID
+* version
+* build number
+* runtime version
+* update configuration
+* environment-specific configuration
+
+Verify that production configuration does not accidentally use:
+
+* development APIs
+* debug settings
+* test credentials
+* localhost
+* insecure HTTP
+* verbose logging
+* development services
+
+---
+
+# PHASE 4 — APPLICATION SMOKE TEST
+
+Immediately after launching the application, perform a complete smoke test.
+
+Verify:
+
+* application launches
+* initial screen loads
+* no immediate crash
+* navigation works
+* buttons respond
+* text renders correctly
+* images load
+* API connection works
+* authentication state works
+* loading indicators work
+* errors are handled
+* logout works
+* application can restart successfully
+
+Record every failure.
+
+---
+
+# PHASE 5 — COMPLETE SCREEN-BY-SCREEN TEST
+
+Identify EVERY screen, route, tab, modal, drawer, nested route, dynamic route, authentication screen, settings screen, detail screen, form, and hidden/conditional screen.
+
+For every screen test:
+
+* screen loading
+* navigation into screen
+* navigation away
+* back behavior
+* UI rendering
+* text
+* buttons
+* links
+* images
+* icons
+* forms
+* scrolling
+* keyboard behavior
+* loading states
+* empty states
+* error states
+* retry
+* refresh
+* orientation behavior
+* responsive layout
+* accessibility
+* API data
+* authentication requirements
+
+Do not skip screens simply because they appear secondary.
+
+---
+
+# PHASE 6 — NAVIGATION QA
+
+Test every navigation path.
+
+Verify:
+
+* forward navigation
+* backward navigation
+* nested navigation
+* tabs
+* stacks
+* drawers
+* modals
+* protected routes
+* unauthorized routes
+* authentication redirects
+* deep links
+* dynamic parameters
+* invalid parameters
+* missing parameters
+* duplicate navigation
+* navigation after logout
+* navigation after token expiration
+* app restart while inside nested routes
+
+Test whether unauthorized users can access protected screens directly.
+
+---
+
+# PHASE 7 — AUTHENTICATION TESTING
+
+Test the complete authentication lifecycle.
+
+Where applicable test:
+
+* registration
+* login
+* logout
+* invalid email
+* invalid password
+* empty fields
+* incorrect credentials
+* duplicate account
+* password reset
+* password change
+* email verification
+* OAuth
+* Google login
+* Apple login
+* phone authentication
+* OTP
+* session restoration
+* token expiration
+* refresh token
+* logout from another session
+* account deletion
+
+Also test:
+
+* brute-force protection
+* rate limiting
+* session fixation
+* token leakage
+* insecure token storage
+* authorization bypass
+* protected-route bypass
+* access after logout
+
+Never expose or reproduce real credentials/tokens in the report.
+
+---
+
+# PHASE 8 — AUTHORIZATION / ROLE TESTING
+
+If the system has roles or permissions, create a role matrix.
+
+Test:
+
+* administrator
+* staff
+* customer
+* guest
+* other application roles
+
+For each role verify:
+
+* permitted screens
+* permitted actions
+* forbidden actions
+* API authorization
+* direct route access
+* object-level authorization
+* role changes
+* expired permissions
+
+Attempt safe authorization-boundary testing.
+
+A user must never gain access simply by manipulating:
+
+* route parameters
+* IDs
+* local state
+* UI visibility
+* request parameters
+
+---
+
+# PHASE 9 — EVERY FUNCTIONALITY TEST
+
+For EVERY feature identified in the application, test:
+
+### Happy path
+
+Valid input → expected operation → expected result.
+
+### Invalid input
+
+Invalid input → validation → correct error.
+
+### Boundary values
+
+Minimum, maximum, empty, very large, very small, unusual values.
+
+### Missing data
+
+Missing required fields, missing API data, missing images, missing optional fields.
+
+### Duplicate actions
+
+Double tap, repeated submit, repeated refresh, repeated API call.
+
+### Interrupted operation
+
+Network interruption, app backgrounding, app termination, navigation away during request.
+
+### Failure path
+
+Server failure, timeout, malformed response, unauthorized response, expired token.
+
+### Recovery
+
+Retry, refresh, restart, logout/login, reconnect.
+
+For every functionality report:
+
+* expected result
+* actual result
+* status
+* evidence
+* severity
+* reproducibility
+
+---
+
+# PHASE 10 — FORM TESTING
+
+Test every form.
+
+Verify:
+
+* required fields
+* optional fields
+* field types
+* validation
+* whitespace
+* Unicode
+* special characters
+* maximum length
+* minimum length
+* invalid formats
+* copy/paste
+* keyboard type
+* password visibility
+* autofill
+* duplicate submission
+* keyboard overlap
+* submit button state
+* loading state
+* error messages
+* server-side validation
+
+Test malicious-looking but safe input patterns such as:
+
+* unexpected characters
+* oversized strings
+* HTML-like input
+* JSON-like input
+* SQL-like input
+
+Verify that input is handled safely.
+
+---
+
+# PHASE 11 — SEARCH TESTING
+
+If search exists, test:
+
+* normal search
+* empty search
+* partial search
+* uppercase/lowercase
+* spaces
+* special characters
+* Unicode
+* no results
+* many results
+* rapid search
+* repeated search
+* network failure
+* pagination
+* sorting
+* filtering
+* clearing search
+
+Verify that search results correspond to the entered query.
+
+---
+
+# PHASE 12 — LIST / PAGINATION TESTING
+
+For every list:
+
+* empty list
+* one item
+* many items
+* pagination
+* infinite scroll
+* pull-to-refresh
+* duplicate items
+* loading
+* error
+* retry
+* slow network
+* deleted item
+* updated item
+* ordering
+* filtering
+
+Check for:
+
+* duplicate API calls
+* missing records
+* incorrect pagination
+* list rendering performance
+* FlatList misuse
+* scroll problems
+
+---
+
+# PHASE 13 — CRUD TESTING
+
+For every create/read/update/delete feature:
+
+```text
+CREATE
+ ↓
+READ
+ ↓
+UPDATE
+ ↓
+READ AGAIN
+ ↓
+DELETE
+ ↓
+VERIFY DELETED
+```
+
+Verify both UI and backend state.
+
+Test:
+
+* successful create
+* duplicate create
+* invalid create
+* update valid record
+* update invalid record
+* unauthorized update
+* delete valid record
+* unauthorized delete
+* deleting nonexistent record
+* refresh after operation
+* application restart after operation
+
+---
+
+# PHASE 14 — API FUNCTIONAL TESTING
+
+Identify every API endpoint.
+
+For each endpoint test:
+
+* method
+* URL
+* authentication
+* headers
+* request body
+* parameters
+* valid response
+* invalid response
+* empty response
+* timeout
+* network failure
+* 400
+* 401
+* 403
+* 404
+* 409
+* 422
+* 429
+* 500
+* malformed response
+
+Verify that the frontend correctly handles each applicable response.
+
+Check:
+
+* retries
+* timeouts
+* caching
+* duplicate requests
+* cancellation
+* loading state
+* error state
+
+---
+
+# PHASE 15 — API SECURITY TESTING
+
+Safely evaluate:
+
+* missing authentication
+* invalid token
+* expired token
+* wrong role
+* manipulated object IDs
+* unauthorized resources
+* excessive data returned
+* sensitive data returned to client
+* insecure HTTP
+* exposed API keys
+* client-side secrets
+* weak validation
+* excessive request sizes
+* rate-limit behavior
+
+Do not perform destructive attacks.
+
+Do not exploit real users or production data.
+
+Use authorized test data/environment only.
+
+---
+
+# PHASE 16 — DATABASE VALIDATION
+
+If database access is available, verify:
+
+* records created correctly
+* records updated correctly
+* records deleted correctly
+* relationships
+* foreign keys
+* duplicate handling
+* null handling
+* constraints
+* transactions
+* timestamps
+* soft deletion
+* data consistency
+
+Compare:
+
+```text
+UI
+↓
+API response
+↓
+Database
+```
+
+to detect mismatches.
+
+---
+
+# PHASE 17 — DATA INTEGRITY TESTING
+
+Verify that data remains consistent across:
+
+* screen
+* local state
+* cache
+* API
+* backend
+* database
+
+Test:
+
+* refresh
+* restart
+* logout/login
+* update from another session if available
+* failed request
+* partial failure
+* network interruption
+
+Identify stale-data bugs.
+
+---
+
+# PHASE 18 — OFFLINE / NETWORK TESTING
+
+Test:
+
+* normal network
+* slow network
+* disconnected network
+* reconnect
+* airplane mode
+* network transition
+* backend unavailable
+* DNS failure
+* timeout
+
+Verify:
+
+* user feedback
+* retry
+* cached data
+* queue behavior
+* duplicate submissions
+* recovery
+
+---
+
+# PHASE 19 — FILE / IMAGE / MEDIA TESTING
+
+If applicable test:
+
+* image loading
+* image upload
+* image replacement
+* image deletion
+* invalid file
+* oversized file
+* unsupported format
+* missing file
+* slow upload
+* interrupted upload
+* permissions
+* camera
+* gallery
+* document picker
+
+Check that uploaded content is validated and handled securely.
+
+---
+
+# PHASE 20 — DEVICE PERMISSION TESTING
+
+For every permission test:
+
+* first request
+* allow
+* deny
+* deny permanently
+* revoke from settings
+* request again
+* permission unavailable
+* permission failure
+
+Test:
+
+* camera
+* microphone
+* location
+* notifications
+* storage/photos
+* contacts
+* other permissions actually used by the application
+
+The app must gracefully handle denial.
+
+---
+
+# PHASE 21 — PUSH NOTIFICATION TESTING
+
+If notifications exist, test:
+
+* permission
+* token registration
+* notification received
+* foreground behavior
+* background behavior
+* terminated-app behavior
+* notification tap
+* deep linking
+* invalid token
+* logout
+* multiple devices
+* duplicate notifications
+
+Verify that sensitive information is not unnecessarily exposed in notification content.
+
+---
+
+# PHASE 22 — DEEP LINKING TESTING
+
+Test:
+
+* valid deep link
+* invalid deep link
+* expired deep link
+* authenticated deep link
+* unauthenticated deep link
+* malformed parameters
+* unknown route
+* app closed
+* app backgrounded
+* app already running
+
+Verify correct security and navigation behavior.
+
+---
+
+# PHASE 23 — LOCAL STORAGE TESTING
+
+Identify:
+
+* AsyncStorage
+* SecureStore
+* SQLite
+* MMKV
+* local files
+* cached data
+
+Check what data is stored.
+
+Verify that sensitive information is not stored insecurely.
+
+Test:
+
+* persistence
+* logout clearing
+* reinstall behavior
+* corrupted storage
+* expired values
+* migration
+
+---
+
+# PHASE 24 — SECURITY SECRET AUDIT
+
+Search the complete repository for:
+
+* API keys
+* passwords
+* access tokens
+* refresh tokens
+* private keys
+* database credentials
+* service credentials
+* OAuth secrets
+* signing credentials
+* certificates
+* secret URLs
+
+Never display the actual secret.
+
+Report only:
+
+```text
+SECRET TYPE
+FILE
+LOCATION
+SEVERITY
+RECOMMENDATION
+```
+
+Determine whether secrets are:
+
+* hardcoded
+* committed
+* bundled into application
+* exposed through frontend code
+* stored in environment variables
+* appropriately protected
+
+---
+
+# PHASE 25 — MOBILE SECURITY AUDIT
+
+Evaluate:
+
+* insecure storage
+* insecure network communication
+* certificate handling
+* token exposure
+* debug logs
+* sensitive screenshots
+* clipboard exposure
+* WebView security
+* deep-link security
+* authentication bypass
+* local data leakage
+* excessive permissions
+* insecure URL schemes
+* debug builds
+* production configuration
+
+Check Android-specific security configuration.
+
+Check iOS-specific security configuration when available.
+
+---
+
+# PHASE 26 — DEPENDENCY SECURITY
+
+Audit dependencies for:
+
+* known vulnerabilities
+* outdated versions
+* abandoned packages
+* deprecated libraries
+* Expo compatibility
+* React Native compatibility
+* peer dependency conflicts
+* duplicate packages
+* unnecessary packages
+
+Separate:
+
+```text
+Security vulnerability
+Compatibility problem
+Maintenance concern
+Upgrade opportunity
+```
+
+Do not upgrade packages automatically unless explicitly authorized.
+
+---
+
+# PHASE 27 — PERFORMANCE TESTING
+
+Measure or assess:
+
+* application startup
+* screen transition
+* list rendering
+* image loading
+* API response time
+* repeated requests
+* memory behavior
+* unnecessary renders
+* expensive computation
+* large bundle/assets
+* animations
+* scrolling
+
+Identify performance bottlenecks.
+
+Test large datasets where possible.
+
+---
+
+# PHASE 28 — MEMORY / RESOURCE TESTING
+
+Look for:
+
+* memory leaks
+* timers not cleaned up
+* event listeners not removed
+* subscriptions not removed
+* WebSocket leaks
+* image memory problems
+* repeated API calls
+* components remaining mounted unexpectedly
+
+Test:
+
+* repeated navigation
+* repeated login/logout
+* repeated opening/closing modals
+* long-running sessions
+
+---
+
+# PHASE 29 — UI/UX TESTING
+
+Evaluate:
+
+* visual consistency
+* spacing
+* typography
+* colors
+* icons
+* alignment
+* touch targets
+* loading indicators
+* error messages
+* empty states
+* confirmation dialogs
+* destructive actions
+* feedback after actions
+
+Test whether users understand what happened after each action.
+
+---
+
+# PHASE 30 — ACCESSIBILITY TESTING
+
+Check:
+
+* screen reader labels
+* accessible names
+* button labels
+* focus behavior
+* contrast
+* font scaling
+* touch target size
+* keyboard navigation where applicable
+* error announcements
+* semantic structure
+
+Identify accessibility blockers.
+
+---
+
+# PHASE 31 — RESPONSIVE / DEVICE TESTING
+
+Test applicable:
+
+* small Android phone
+* large Android phone
+* different resolutions
+* portrait
+* landscape
+* different font scales
+
+Check:
+
+* clipping
+* overflow
+* keyboard overlap
+* inaccessible buttons
+* modal positioning
+* list behavior
+* image scaling
+
+---
+
+# PHASE 32 — CRASH TESTING
+
+Attempt to identify crash conditions through legitimate testing.
+
+Test:
+
+* invalid data
+* missing API response
+* malformed state
+* network interruption
+* permission denial
+* expired authentication
+* rapid actions
+* app background/foreground
+* restart
+* unexpected navigation
+
+Record:
+
+* crash condition
+* stack trace where available
+* reproducibility
+* severity
+* suspected root cause
+
+---
+
+# PHASE 33 — LOGGING AUDIT
+
+Inspect runtime logs.
+
+Identify:
+
+* errors
+* warnings
+* deprecated APIs
+* failed network requests
+* authentication errors
+* unexpected state
+* sensitive information
+
+Check whether production logs could expose:
+
+* tokens
+* passwords
+* personal information
+* API responses
+* internal URLs
+* database information
+
+---
+
+# PHASE 34 — ERROR MESSAGE QUALITY
+
+For every error verify:
+
+* understandable to user
+* technically accurate
+* actionable
+* no sensitive information
+* consistent
+* localized if required
+
+Separate:
+
+```text
+User-facing error
+Developer diagnostic
+Security-sensitive error
+```
+
+---
+
+# PHASE 35 — BUSINESS LOGIC TESTING
+
+Do not test only technical behavior.
+
+Determine the application's business rules and test:
+
+* calculations
+* pricing
+* status transitions
+* limits
+* eligibility
+* permissions
+* workflows
+* validation
+* ordering
+* quantities
+* dates
+* totals
+* discounts
+* state changes
+
+Test invalid business states.
+
+Verify that business rules are enforced server-side where necessary.
+
+---
+
+# PHASE 36 — CONCURRENCY / RACE CONDITION TESTING
+
+Test rapid and simultaneous actions such as:
+
+* double tap
+* multiple submit
+* refresh during submit
+* navigate during API call
+* logout during API call
+* token expiry during request
+* multiple updates
+* repeated delete
+* multiple uploads
+
+Identify inconsistent state or duplicate operations.
+
+---
+
+# PHASE 37 — SESSION / LIFECYCLE TESTING
+
+Test:
+
+```text
+Login
+↓
+Background
+↓
+Resume
+↓
+Token valid
+```
+
+and:
+
+```text
+Login
+↓
+Background
+↓
+Token expires
+↓
+Resume
+```
+
+Also:
+
+* force close
+* restart
+* logout
+* reinstall
+* update application
+* clear storage where testable
+
+---
+
+# PHASE 38 — RELEASE CONFIGURATION SECURITY
+
+Verify production does NOT contain:
+
+* debug mode
+* development endpoints
+* localhost
+* test credentials
+* verbose logs
+* insecure transport
+* development menus
+* test accounts
+* temporary bypasses
+
+Check:
+
+* app identifiers
+* version
+* build number
+* environment
+* API endpoint
+* signing configuration
+
+---
+
+# PHASE 39 — REGRESSION TESTING
+
+After identifying defects, create regression cases.
+
+Every fixed issue must have:
+
+```text
+Original failure
+↓
+Fix
+↓
+Retest
+↓
+Regression
+↓
+PASS/FAIL
+```
+
+Do not assume a fix is safe without regression testing.
+
+---
+
+# PHASE 40 — TEST CASE DATABASE
+
+Create a complete test inventory.
+
+Each test case must contain:
+
+| ID | Module | Test | Preconditions | Steps | Expected | Actual | Status | Severity |
+| -- | ------ | ---- | ------------- | ----- | -------- | ------ | ------ | -------- |
+
+Use unique IDs such as:
+
+```text
+AUTH-001
+AUTH-002
+NAV-001
+HOME-001
+API-001
+SEC-001
+PAY-001
+PERF-001
+```
+
+Create as many test cases as required.
+
+Do not artificially limit the number.
+
+---
+
+# PHASE 41 — BUG REPORTING
+
+For every defect create:
+
+### Bug ID
+
+### Title
+
+### Module
+
+### Environment
+
+### Preconditions
+
+### Reproduction steps
+
+### Expected result
+
+### Actual result
+
+### Evidence
+
+### Reproducibility
+
+### Severity
+
+### Priority
+
+### Impact
+
+### Suspected root cause
+
+### Recommended fix
+
+Use severity:
+
+🔴 Critical
+🟠 High
+🟡 Medium
+🟢 Low
+🔵 Informational
+
+---
+
+# PHASE 42 — SECURITY FINDINGS
+
+Create a dedicated security report.
+
+For every security issue include:
+
+* finding
+* evidence
+* affected component
+* attack scenario
+* impact
+* severity
+* likelihood
+* recommendation
+* remediation priority
+
+Use:
+
+```text
+Critical
+High
+Medium
+Low
+Informational
+```
+
+Do not include exploit instructions that could be used against unauthorized systems.
+
+---
+
+# PHASE 43 — TEST COVERAGE
+
+Calculate coverage at the functional level.
+
+Report:
+
+```text
+Screens discovered
+Screens tested
+Features discovered
+Features tested
+API endpoints discovered
+API endpoints tested
+Authentication flows tested
+Security checks performed
+Critical workflows tested
+```
+
+Provide percentages where meaningful.
+
+Do not claim automated code coverage unless actual test tooling produced it.
+
+---
+
+# PHASE 44 — TEST EXECUTION SUMMARY
+
+Create:
+
+```text
+Total Tests
+Passed
+Failed
+Blocked
+Not Tested
+Not Applicable
+```
+
+Calculate:
+
+* pass percentage
+* failure percentage
+* blocked percentage
+
+Also calculate:
+
+### Critical failure count
+
+### High severity failure count
+
+### Security finding count
+
+### Release blockers
+
+---
+
+# PHASE 45 — RELEASE READINESS
+
+Determine one of:
+
+🟢 READY FOR RELEASE
+
+🟡 CONDITIONALLY READY
+
+🟠 NOT READY
+
+🔴 RELEASE BLOCKED
+
+Base this decision on evidence.
+
+A single Critical security issue or critical functional failure should normally block production release unless formally accepted by the appropriate owner.
+
+Explain the decision.
+
+---
+
+# PHASE 46 — QA QUALITY SCORE
+
+Score:
+
+```text
+Functional Correctness       /10
+Authentication              /10
+Authorization               /10
+Security                    /10
+API Reliability             /10
+Data Integrity              /10
+UI/UX                       /10
+Accessibility               /10
+Performance                 /10
+Stability                   /10
+Error Handling              /10
+Testing                     /10
+Build/Release               /10
+Maintainability             /10
+```
+
+Provide evidence for every score.
+
+---
+
+# PHASE 47 — TESTING LIMITATIONS
+
+Clearly identify anything that could not be tested because of:
+
+* unavailable backend
+* unavailable credentials
+* unavailable physical device
+* unavailable iOS environment
+* unavailable production environment
+* unavailable database
+* unavailable third-party service
+* missing test data
+* build failure
+
+Never convert an untested feature into PASS.
+
+Use:
+
+> NOT TESTED
+
+or:
+
+> BLOCKED
+
+---
+
+# PHASE 48 — FINAL QA REPORT
+
+Create a professional report containing:
+
+1. Executive Summary
+2. Test Scope
+3. Test Environment
+4. Application Overview
+5. Build Validation
+6. Smoke Test
+7. Screen Testing
+8. Navigation Testing
+9. Functional Testing
+10. Authentication
+11. Authorization
+12. API Testing
+13. Database/Data Integrity
+14. Security Audit
+15. Dependency Security
+16. Performance
+17. Memory/Resource Testing
+18. UI/UX
+19. Accessibility
+20. Device Compatibility
+21. Error Handling
+22. Crash Testing
+23. Regression Testing
+24. Test Case Matrix
+25. Defect Report
+26. Security Findings
+27. Coverage
+28. Release Readiness
+29. QA Score
+30. Recommendations
+31. Limitations
+32. Appendix
+
+---
+
+# PHASE 49 — HTML QA REPORT
+
+Generate:
+
+`QA-COMPLETE-TEST-REPORT.html`
+
+The report must be standalone and professionally designed.
+
+Include:
+
+* dashboard
+* summary cards
+* PASS/FAIL/BLOCKED statistics
+* severity charts
+* module health
+* test coverage
+* security findings
+* defect table
+* test case table
+* release decision
+* recommendations
+
+Use responsive HTML/CSS.
+
+Make it readable by:
+
+* junior developers
+* senior developers
+* QA engineers
+* project managers
+* management
+
+Do not expose secrets.
+
+---
+
+# PHASE 50 — SENIOR DEVELOPER QA PRESENTATION
+
+Create a 15–25 slide presentation for senior developers.
+
+Include:
+
+1. QA Objective
+2. Project Under Test
+3. Test Environment
+4. Build Result
+5. Smoke Test
+6. Feature Coverage
+7. Navigation Results
+8. Authentication Results
+9. Authorization Results
+10. API Results
+11. Data Integrity
+12. Security Findings
+13. Performance
+14. Stability
+15. UI/UX
+16. Accessibility
+17. Major Bugs
+18. Critical Risks
+19. Test Coverage
+20. Release Readiness
+21. Recommended Fixes
+22. Regression Strategy
+23. Next QA Steps
+24. Final QA Conclusion
+
+For every major finding provide evidence.
+
+---
+
+# PHASE 51 — QA HANDOVER
+
+Create:
+
+`QA-HANDOVER.md`
+
+Include:
+
+* what was tested
+* what passed
+* what failed
+* what is blocked
+* critical bugs
+* security concerns
+* release blockers
+* unresolved questions
+* recommended next steps
+* regression requirements
+
+---
+
+# PHASE 52 — AUTOMATION RECOMMENDATIONS
+
+Identify tests that should become automated.
+
+Prioritize:
+
+### P0
+
+Critical authentication and core business workflows.
+
+### P1
+
+Major regression workflows.
+
+### P2
+
+Secondary functionality.
+
+Recommend appropriate tools where applicable:
+
+* Jest
+* React Native Testing Library
+* Maestro
+* Detox
+* Playwright
+* API testing tools
+* Postman/Newman
+* CI testing
+
+Do not add tools unnecessarily.
+
+---
+
+# PHASE 53 — FINAL SECOND-PASS QA
+
+After completing the first audit, perform a second independent review.
+
+Pretend another QA engineer is reviewing your work.
+
+Ask:
+
+> "What did the first pass miss?"
+
+Re-check:
+
+* authentication
+* authorization
+* secrets
+* APIs
+* navigation
+* every major feature
+* forms
+* CRUD
+* network failures
+* permissions
+* local storage
+* notifications
+* deep links
+* business rules
+* crashes
+* performance
+* release configuration
+
+Add newly discovered issues.
+
+---
+
+# ABSOLUTE QA RULES
+
+1. Do not assume.
+2. Do not mark untested functionality as PASS.
+3. Do not confuse source-code existence with functionality.
+4. Do not hide failures.
+5. Do not minimize security issues.
+6. Do not expose secrets.
+7. Do not modify production data.
+8. Do not perform destructive security attacks.
+9. Do not test unauthorized systems.
+10. Use authorized test environments/data.
+11. Record reproducible evidence.
+12. Distinguish defect from enhancement.
+13. Distinguish blocked from failed.
+14. Distinguish unknown from passed.
+15. Verify important findings twice.
+16. Test both happy paths and failure paths.
+17. Test the actual application whenever possible.
+18. Test the backend/API where authorized.
+19. Test the interaction between frontend and backend.
+20. Test security boundaries, not just UI behavior.
+21. Prioritize business-critical workflows.
+22. Do not modify code simply to eliminate a test failure.
+23. Do not delete files or dependencies during QA.
+24. Clearly document every limitation.
+25. Be objective and evidence-based.
+
+---
+
+# FINAL OUTPUT
+
+Produce all applicable deliverables:
+
+### 1. COMPLETE QA ANALYSIS
+
+Full evidence-based technical QA assessment.
+
+### 2. TEST CASE MATRIX
+
+Complete test inventory with results.
+
+### 3. BUG REPORT
+
+Complete defect inventory.
+
+### 4. SECURITY REPORT
+
+Complete security findings without exposing secrets.
+
+### 5. PERFORMANCE REPORT
+
+Performance and stability findings.
+
+### 6. HTML REPORT
+
+`QA-COMPLETE-TEST-REPORT.html`
+
+### 7. SENIOR PRESENTATION
+
+Complete 15–25 slide presentation.
+
+If the environment supports PPTX generation, also create:
+
+`QA-SENIOR-PRESENTATION.pptx`
+
+### 8. QA HANDOVER
+
+`QA-HANDOVER.md`
+
+### 9. AUTOMATION PLAN
+
+Recommended automation roadmap.
+
+### 10. RELEASE DECISION
+
+Explicitly state:
+
+```text
+RELEASE STATUS:
+READY
+CONDITIONALLY READY
+NOT READY
+RELEASE BLOCKED
+```
+
+with evidence.
+
+---
+
+# FINAL QA STATEMENT
+
+End the report with:
+
+> "This QA assessment reflects only the functionality, security posture, performance, and behavior that could be verified within the available test environment, test data, application build, backend services, and authorized access. Items marked NOT TESTED, BLOCKED, UNKNOWN, or REQUIRES CONFIRMATION must not be interpreted as PASS. Production release should be based on the documented evidence, unresolved severity, business risk, and formal acceptance of any remaining issues."

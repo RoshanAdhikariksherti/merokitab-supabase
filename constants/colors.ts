@@ -4,6 +4,8 @@
 // ════════════════════════════════════
 
 export type ThemeName =
+  | "default"
+  | "system"
   | "light"
   | "dark"
   | "light-green"
@@ -11,7 +13,6 @@ export type ThemeName =
   | "light-purple"
   | "light-pink"
   | "light-red"
-  | "lime"
   | "premium-gold"
   | "premium-blue"
   | "premium-purple"
@@ -55,7 +56,6 @@ export interface ThemeColors {
   gridColor?: string;
 }
 
-// DEFAULT: Light + Light Grey — clean, modern, high contrast readable
 const light: ThemeColors = {
   primary: "#1c4e4f",         // Deep Ocean Teal
   primaryDark: "#0a2d2e",     // Abyssal Teal
@@ -286,40 +286,6 @@ const lightRed: ThemeColors = {
   chatBubbleMale: "#fe423f",
   chatBubbleFemale: "#ffc2d1",
 };
-
-const lime: ThemeColors = {
-  primary: "#10B981",         // Emerald Green
-  primaryDark: "#059669",
-  primaryLight: "#34D399",
-  accent: "#BFF29E",          // Lime/Mint Glow
-  accent2: "#E2F3ED",         // Light Mint Overlay
-  accent3: "#1F4D40",         // Deep Forest Text
-  background: "#EBF7F2",      // Lime-tinted white
-  surface: "#FFFFFF",
-  card: "#FFFFFF",
-  textPrimary: "#1F4D40",
-  textSecondary: "#10B981",
-  textTertiary: "#6A998E",
-  border: "#D1FAE5",
-  success: "#10B981",
-  error: "#EF4444",
-  warning: "#F59E0B",
-  tag: "#BFF29E",
-  gradient1: "#10B981",
-  gradient2: "#BFF29E",      // Lime Gradient
-  gradientLight: "#EBF7F2",
-  cardShadow: "rgba(16, 185, 129, 0.08)",
-  tabBar: "#FFFFFF",
-  tabBarActive: "#10B981",
-  tabBarInactive: "#6A998E",
-  overlay: "rgba(0,0,0,0.45)",
-  inputBg: "#F5FAF8",
-  chatBubble: "#BFF29E",
-  chatBubbleOther: "#FFFFFF",
-  chatBubbleMale: "#BFF29E",
-  chatBubbleFemale: "#FFD1DC",
-};
-
 
 const premiumGold: ThemeColors = {
   primary: "#D4AF37",         // Metallic Gold
@@ -568,7 +534,110 @@ const premiumAetherGreen: ThemeColors = {
   gridColor: "rgba(134, 239, 172, 0.08)",
 };
 
+
+
+
+
+
+
+
+
+
+
+
+const systemTheme: ThemeColors = {
+  // ─────────────────────────────────────
+  // PRIMARY — MeroKitab Blue
+  // ─────────────────────────────────────
+  primary: "#0077B8",
+  primaryDark: "#005A9E",
+  primaryLight: "#D9EFFA",
+
+  // ─────────────────────────────────────
+  // ACCENTS — Logo Orange / Sky Blue
+  // ─────────────────────────────────────
+  accent: "#FF9700",
+  accent2: "#F58212",
+  accent3: "#2A9FD6",
+
+  // ─────────────────────────────────────
+  // BACKGROUNDS
+  // ─────────────────────────────────────
+  background: "#F4F9FC",
+  surface: "rgba(255, 255, 255, 0.90)",
+  card: "#FFFFFF",
+
+  // ─────────────────────────────────────
+  // TEXT
+  // ─────────────────────────────────────
+  textPrimary: "#123B5D",
+  textSecondary: "#527086",
+  textTertiary: "#8CA4B3",
+
+  // ─────────────────────────────────────
+  // BORDERS
+  // ─────────────────────────────────────
+  border: "rgba(18, 59, 93, 0.10)",
+
+  // ─────────────────────────────────────
+  // STATUS
+  // ─────────────────────────────────────
+  success: "#24966A",
+  error: "#D9534F",
+  warning: "#F0A000",
+
+  // ─────────────────────────────────────
+  // TAGS
+  // ─────────────────────────────────────
+  tag: "#E5F2F8",
+
+  // ─────────────────────────────────────
+  // GRADIENTS
+  // ─────────────────────────────────────
+  gradient1: "#0077B8",
+  gradient2: "#2A9FD6",
+  gradientLight: "#FFF1D9",
+
+  // ─────────────────────────────────────
+  // SHADOW
+  // ─────────────────────────────────────
+  cardShadow: "rgba(0, 83, 140, 0.12)",
+
+  // ─────────────────────────────────────
+  // TAB BAR
+  // ─────────────────────────────────────
+  tabBar: "#FFFFFF",
+  tabBarActive: "#0077B8",
+  tabBarInactive: "#91A5B1",
+
+  // ─────────────────────────────────────
+  // OVERLAY
+  // ─────────────────────────────────────
+  overlay: "rgba(18, 59, 93, 0.28)",
+
+  // ─────────────────────────────────────
+  // INPUT
+  // ─────────────────────────────────────
+  inputBg: "#EEF6FA",
+
+  // ─────────────────────────────────────
+  // CHAT
+  // ─────────────────────────────────────
+  chatBubble: "#DCEFF8",
+  chatBubbleOther: "#F4F7F9",
+  chatBubbleMale: "#D9EDF7",
+  chatBubbleFemale: "#FFF0DB",
+
+  // ─────────────────────────────────────
+  // GRID
+  // ─────────────────────────────────────
+  gridColor: "rgba(0, 119, 184, 0.045)",
+};
+
+
 export const themes: Record<ThemeName, ThemeColors> = {
+  "default": systemTheme,
+  "system": systemTheme,
   "light": light,
   "dark": dark,
   "light-green": lightGreen,
@@ -576,7 +645,6 @@ export const themes: Record<ThemeName, ThemeColors> = {
   "light-purple": lightPurple,
   "light-pink": lightPink,
   "light-red": lightRed,
-  "lime": lime,
   "premium-gold": premiumGold,
   "premium-blue": premiumBlue,
   "premium-purple": premiumPurple,
@@ -586,14 +654,15 @@ export const themes: Record<ThemeName, ThemeColors> = {
   "premium-aether-green": premiumAetherGreen,
 };
 
-export const Colors = light;
+export const Colors = systemTheme;
 
 export default {
   light: {
-    text: light.textPrimary,
-    background: light.background,
-    tint: light.primary,
-    tabIconDefault: light.tabBarInactive,
-    tabIconSelected: light.tabBarActive,
+    text: systemTheme.textPrimary,
+    background: systemTheme.background,
+    tint: systemTheme.primary,
+    tabIconDefault: systemTheme.tabBarInactive,
+    tabIconSelected: systemTheme.tabBarActive,
   },
 };
+

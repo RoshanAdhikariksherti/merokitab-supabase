@@ -1,20 +1,21 @@
 {
   "expo": {
     "name": "Mero Kitab",
-    "slug": "merokitab",
+    "slug": "YOUR STUDY PARTNER...",
     "platforms": [
       "android",
       "ios",
       "web"
     ],
     "version": "1.0.0",
+    "scheme": "merokitab",
     "orientation": "portrait",
     "jsEngine": "hermes",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/images/icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#031A14"
+      "backgroundColor": "#ffffff"
     },
     "ios": {
       "supportsTablet": false,
@@ -40,9 +41,26 @@
       "intentFilters": [
         {
           "action": "VIEW",
+          "autoVerify": false,
+          "data": [
+            {
+              "scheme": "merokitab"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        },
+        {
+          "action": "VIEW",
           "autoVerify": true,
           "data": [
-            {}
+            {
+              "scheme": "https",
+              "host": "merokitab.com",
+              "pathPrefix": "/"
+            }
           ],
           "category": [
             "BROWSABLE",
@@ -55,7 +73,11 @@
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.READ_PHONE_STATE",
-        "android.permission.CALL_PHONE"
+        "android.permission.CALL_PHONE",
+        "android.permission.CAMERA",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO"
       ]
     },
     "plugins": [
@@ -78,6 +100,13 @@
       "expo-image-picker",
       "expo-secure-store",
       [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511"
+        }
+      ],
+      [
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "Allow MeroKitab to use your location."
@@ -92,6 +121,14 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "origin": "https://merokitab.com"
+      },
+      "eas": {
+        "projectId": "5efedfe1-8805-4782-9899-aff0a4e2e4b8"
+      }
     }
   }
 }
