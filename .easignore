@@ -9,3 +9,8 @@ android/app/build/
 android/app/.cxx/
 
 *.log
+
+# Local env files carry server secrets; public EXPO_PUBLIC_* values are
+# provided through EAS environment variables instead.
+.env
+.env.*
