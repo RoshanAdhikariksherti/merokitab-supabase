@@ -19,7 +19,6 @@ import { registerOrderRoutes } from "./orders";
 import { registerPaymentRoutes } from "./payments";
 import { registerChatRoutes } from "./chats";
 import { registerReviewRoutes } from "./reviews";
-import { registerNotificationRoutes } from "./notifications";
 import { registerWalletRoutes } from "./wallet";
 import { registerSellerRoutes } from "./sellers";
 import { registerMiscRoutes } from "./misc";
@@ -119,7 +118,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerPaymentRoutes(app);
   registerChatRoutes(app, broadcastToUser, isUserOnline);
   registerReviewRoutes(app);
-  registerNotificationRoutes(app);
   registerWalletRoutes(app);
   registerSellerRoutes(app);
   registerMiscRoutes(app);

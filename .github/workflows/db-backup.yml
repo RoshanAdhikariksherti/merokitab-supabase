@@ -1,0 +1,157 @@
+name: Database backup
+
+# Supabase free-tier projects get no automatic dump schedule, and pg_dump cannot
+# run inside a Deno Edge Function (no child processes), so the dump is driven from
+# CI against the direct database URL and stored in a private Supabase bucket.
+#
+# Required repository secrets:
+#   SUPABASE_URL               project URL, e.g. https://<ref>.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY  server-only key; never bundled into the app
+#   SUPABASE_DB_URL            direct connection string, NOT the pooled :6543 one
+#
+# Optional repository variables:
+#   BACKUP_BUCKET              private bucket name (default db-backups)
+#   BACKUP_RETENTION_DAYS      how many dumps to keep (default 30)
+#   PG_MAJOR                   pg_dump major version (default 17)
+#
+# The bucket must stay private, with RLS denying every client role, so a leaked anon
+# key still cannot list, read or delete a dump.
+
+on:
+  schedule:
+    - cron: "30 21 * * *" # 03:00 Nepal time, daily
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: database-backup
+  cancel-in-progress: false
+
+env:
+  BACKUP_BUCKET: ${{ vars.BACKUP_BUCKET || 'db-backups' }}
+  BACKUP_RETENTION_DAYS: ${{ vars.BACKUP_RETENTION_DAYS || '30' }}
+  PG_MAJOR: ${{ vars.PG_MAJOR || '17' }}
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Require configuration
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          missing=0
+          for name in SUPABASE_DB_URL SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY; do
+            if [ -z "$(printenv "$name")" ]; then
+              echo "::error::$name is not configured, so no backup was taken."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Check the dump client is not older than the server
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          raw=$(docker run --rm -e SUPABASE_DB_URL "postgres:${PG_MAJOR}" \
+            psql "$SUPABASE_DB_URL" -At -c 'show server_version')
+          server_major=$(printf '%s' "$raw" | awk '{print $1}' | cut -d. -f1)
+          dump_major=$(docker run --rm "postgres:${PG_MAJOR}" pg_dump --version | awk '{print $3}' | cut -d. -f1)
+          echo "server major=${server_major:-none}  pg_dump major=${dump_major}"
+          # pg_dump refuses to dump a newer server; say so plainly instead of writing a
+          # file that looks like a successful backup.
+          if [ -z "${server_major:-}" ]; then
+            echo "::error::Could not read server_version. Check SUPABASE_DB_URL (direct, not pooled) and IP/network policy."
+            exit 1
+          fi
+          if [ "$dump_major" -lt "$server_major" ]; then
+            echo "::error::pg_dump ${dump_major} cannot dump Postgres ${server_major}. Set PG_MAJOR to ${server_major}."
+            exit 1
+          fi
+
+      - name: Dump and verify
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          file="merokitab-$(date -u +%Y-%m-%dT%H-%M-%SZ).sql.gz"
+          # Deliberately NOT using --no-owner/--no-privileges. A restore drill proved
+          # that stripping the grants yields a database whose object counts match the
+          # source exactly while every client role is locked out - it looks healthy and
+          # works not at all.
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/backup" -w /backup \
+            -e SUPABASE_DB_URL \
+            "postgres:${PG_MAJOR}" \
+            sh -c 'pg_dump --format=plain "$SUPABASE_DB_URL" | gzip -9 > /backup/pending.sql.gz'
+          mv pending.sql.gz "$file"
+          gzip --test "$file"
+          # pg_dump writes this footer only after it finishes every table, so it proves
+          # the file is a complete dump rather than a truncated stream. A byte-size floor
+          # would false-alarm on a freshly migrated database.
+          if ! gzip -dc "$file" | tail -5 | grep -q "PostgreSQL database dump complete"; then
+            echo "::error::dump has no completion footer - it is truncated or empty"
+            exit 1
+          fi
+          bytes=$(wc -c < "$file" | tr -d ' ')
+          sha256sum "$file" | awk '{print $1}' > "$file.sha256"
+          echo "dump=$file" >> "$GITHUB_ENV"
+          echo "dump_bytes=$bytes" >> "$GITHUB_ENV"
+          ls -lh "$file" "$file.sha256"
+
+      - name: Upload dump
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          for f in "$dump" "$dump.sha256"; do
+            code=$(curl -sS -o /tmp/upload.json -w '%{http_code}' \
+              -X POST "$SUPABASE_URL/storage/v1/object/$BACKUP_BUCKET/db/$f" \
+              -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$f")
+            if [ "$code" -ge 300 ]; then
+              echo "::error::upload of $f failed with HTTP $code"
+              cat /tmp/upload.json # a storage error message, not a credential
+              exit 1
+            fi
+            echo "uploaded $f ($code)"
+          done
+
+      - name: Prune expired dumps
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          cutoff=$(date -u -d "$BACKUP_RETENTION_DAYS days ago" +%Y-%m-%dT%H-%M-%SZ)
+          echo "pruning dumps older than $cutoff"
+          offset=0
+          while :; do
+            body=$(curl -sS -X POST "$SUPABASE_URL/storage/v1/object/list/$BACKUP_BUCKET" \
+              -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+              -H "Content-Type: application/json" \
+              -d "{\"prefix\":\"db/\",\"limit\":1000,\"offset\":$offset}")
+            names=$(printf '%s' "$body" | jq -r '.[].name // empty')
+            count=$(printf '%s' "$names" | grep -c . || true)
+            if [ "$count" = "0" ]; then break; fi
+            for name in $names; do
+              stamp=$(printf '%s' "$name" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z' || true)
+              if [ -n "$stamp" ] && [[ "$stamp" < "$cutoff" ]]; then
+                curl -sS -o /dev/null -X DELETE \
+                  "$SUPABASE_URL/storage/v1/object/$BACKUP_BUCKET/db/$name" \
+                  -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"
+                echo "deleted $name"
+              fi
+            done
+            if [ "$count" -lt 1000 ]; then break; fi
+            offset=$((offset + 1000))
+          done
+          echo "retention applied: dumps named with a stamp older than $BACKUP_RETENTION_DAYS days are gone"

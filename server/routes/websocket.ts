@@ -9,11 +9,10 @@
 import { createServer } from "http";
 import { Server as SocketIOServer } from "socket.io";
 import { createAdapter } from "@socket.io/redis-adapter";
-import jwt from "jsonwebtoken";
 import { v4 as uuidv4 } from "uuid";
 import type { Express } from "express";
 import { db } from "../database";
-import { JWT_SECRET, IS_PRODUCTION } from "./middleware";
+import { verifySupabaseAccessToken, IS_PRODUCTION } from "./middleware";
 import { toNumber, mapChatMessageForResponse, sendFirebasePush } from "./helpers";
 import t from "../i18n";
 import logger from "../utils/logger";
@@ -123,32 +122,31 @@ if (IS_PRODUCTION) {
     }
   }, CONNECTION_CLEANUP_INTERVAL);
 
-  // Socket.IO JWT auth middleware
+  // Socket.IO auth: the client connects with its Supabase access token.
   io.use(async (socket, next) => {
-    // Check connection limit
     if (!checkConnectionLimit()) {
       next(new Error("Server at capacity, please try again later"));
       return;
     }
-    
+
     const token = String(socket.handshake.auth?.token || socket.handshake.query?.token || "").trim();
     if (!token) {
       next(new Error("Authentication required"));
       return;
     }
     try {
-      const decoded = jwt.verify(token, JWT_SECRET) as any;
-      if (decoded.tokenVersion !== undefined) {
-        const user = await db.prepare("SELECT token_version FROM users WHERE id = ?").get(decoded.userId as string);
-        if (!user || user.token_version !== decoded.tokenVersion) {
-            next(new Error("Session expired, please login again"));
-            return;
-        }
+      const userId = await verifySupabaseAccessToken(token);
+      if (!userId) {
+        next(new Error("Invalid token"));
+        return;
       }
-      socket.data.userId = decoded.userId;
+      socket.data.userId = userId;
       next();
-    } catch {
-      next(new Error("Invalid token"));
+    } catch (error) {
+      logger.error("Socket auth verification unavailable", {
+        error: error instanceof Error ? error.message : error,
+      });
+      next(new Error("Authentication service unavailable"));
     }
   });
 

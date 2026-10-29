@@ -535,7 +535,7 @@ export default function BookDetailScreen() {
           )}
           {currentBook.isSoftcopy ? (
             <View style={[styles.condBadge, { backgroundColor: "#7C3AED" }]}>
-              <Text style={styles.condBadgeText}>ðŸ“„ Softcopy</Text>
+              <Text style={styles.condBadgeText}>📄 Softcopy</Text>
             </View>
           ) : (
             <View style={[styles.condBadge, { backgroundColor: CONDITION_COLOR[currentBook.condition] }]}>
@@ -824,7 +824,7 @@ function PdfPreviewModal({ visible, book, onClose, colors }: any) {
           <View style={[pdfStyles.header, { backgroundColor: "#7C3AED", borderBottomColor: colors.border }]}>
             <View style={{ flex: 1 }}>
               <Text style={pdfStyles.title} numberOfLines={1}>{book?.title}</Text>
-              <Text style={pdfStyles.subtitle}>ðŸ“„ Preview â€” 30% of content only</Text>
+              <Text style={pdfStyles.subtitle}>📄 Preview — 30% of content only</Text>
             </View>
             <Pressable onPress={onClose} style={pdfStyles.closeBtn}>
               <Ionicons name="close" size={20} color="#fff" />

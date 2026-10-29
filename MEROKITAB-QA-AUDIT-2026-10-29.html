@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MeroKitab QA Audit — 2026-10-29</title>
+<style>
+:root{--bg:#0f1420;--side:#121a2b;--panel:#171e2e;--p2:#1d2740;--line:#2a3654;--txt:#dbe3f0;--dim:#8fa0bd;--acc:#5b9dff;--good:#3ecf8e;--warn:#f5b83d;--bad:#ff6b6b;--mut:#9aa7bf}
+html[data-theme="light"]{--bg:#eef1f7;--side:#ffffff;--panel:#ffffff;--p2:#e9eefa;--line:#d3dcee;--txt:#1c2537;--dim:#5a6a86;--acc:#2563eb;--good:#0f9960;--warn:#b7791f;--bad:#dc2626;--mut:#6b7a94}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{font-family:'Segoe UI',system-ui,Arial,sans-serif;background:var(--bg);color:var(--txt);font-size:14.5px;line-height:1.55}
+.shell{display:flex;min-height:100vh}
+aside{width:252px;background:var(--side);border-right:1px solid var(--line);position:sticky;top:0;height:100vh;overflow-y:auto;padding:16px 14px;flex-shrink:0}
+main{flex:1;padding:22px 26px 90px;max-width:1120px;margin:0 auto;min-width:0}
+@media(max-width:900px){.shell{display:block}aside{position:static;width:100%;height:auto;border-right:none;border-bottom:1px solid var(--line)}main{padding:16px 12px 70px}}
+header.hero{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:18px}
+h1{font-size:23px}.sub{color:var(--dim);font-size:13px;margin-top:4px}
+.chips{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.chip{background:var(--p2);border:1px solid var(--line);border-radius:9px;padding:8px 13px;font-size:12px;color:var(--dim)}
+.chip b{display:block;font-size:17px;color:var(--txt)}
+.brand{font-weight:700;font-size:14.5px;margin-bottom:2px}
+.brandsub{color:var(--mut);font-size:11px;margin-bottom:10px}
+.snav a{display:block;color:var(--dim);text-decoration:none;font-size:12.6px;padding:4px 8px;border-radius:6px;border-left:2px solid transparent}
+.snav a:hover,.snav a.on{color:var(--acc);background:var(--p2)}
+.snav .grp{font-size:10.5px;text-transform:uppercase;letter-spacing:1px;color:var(--mut);margin:11px 0 3px;padding-left:8px}
+button.tgl{background:var(--p2);border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:7px 10px;font-size:12.5px;cursor:pointer;width:100%;margin-bottom:8px}
+button.tgl:hover{border-color:var(--acc)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:18px;scroll-margin-top:12px}
+h2{font-size:17px;margin-bottom:4px}
+h2 .no{color:var(--acc);margin-right:6px}
+.lead{color:var(--dim);font-size:12.8px;margin-bottom:14px}
+h3{font-size:13.6px;margin:16px 0 8px;color:var(--txt)}
+p{margin-bottom:9px}
+ul{margin:0 0 10px 20px}li{margin-bottom:4px}
+table{width:100%;border-collapse:collapse;font-size:12.8px}
+th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--mut);border-bottom:1px solid var(--line);padding:7px 8px}
+td{border-bottom:1px solid var(--line);padding:7px 8px;vertical-align:top}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:var(--p2)}
+.st{display:inline-block;padding:1px 8px;border-radius:20px;font-size:10.6px;font-weight:700;letter-spacing:.4px;white-space:nowrap}
+.pass{background:rgba(62,207,142,.13);color:var(--good);border:1px solid rgba(62,207,142,.4)}
+.fail{background:rgba(255,107,107,.12);color:var(--bad);border:1px solid rgba(255,107,107,.4)}
+.blocked{background:rgba(245,184,61,.12);color:var(--warn);border:1px solid rgba(245,184,61,.4)}
+.nt{background:rgba(154,167,191,.12);color:var(--mut);border:1px solid rgba(154,167,191,.35)}
+.sev{display:inline-block;padding:1px 8px;border-radius:5px;font-size:10.4px;font-weight:700;letter-spacing:.4px}
+.crit{background:rgba(255,107,107,.18);color:#ff8f8f;border:1px solid rgba(255,107,107,.5)}
+.high{background:rgba(255,159,90,.15);color:#ff9f5a;border:1px solid rgba(255,159,90,.45)}
+.med{background:rgba(245,184,61,.12);color:var(--warn);border:1px solid rgba(245,184,61,.4)}
+.low{background:rgba(91,157,255,.12);color:var(--acc);border:1px solid rgba(91,157,255,.4)}
+.bug{border:1px solid var(--line);border-radius:10px;padding:13px 14px;margin-bottom:10px;background:var(--p2)}
+.bug h4{font-size:13.4px;margin-bottom:5px}
+.bug .meta{font-size:11.4px;color:var(--mut);margin-bottom:7px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.bug p,.bug li{font-size:12.6px}
+.bug ul{margin:6px 0 4px 18px}
+code,.mono{font-family:Consolas,'Courier New',monospace;font-size:11.8px;background:var(--p2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--txt);word-break:break-word}
+td code{background:transparent;border:none;padding:0;color:var(--dim)}
+.note{border-left:3px solid var(--acc);background:var(--p2);border-radius:0 8px 8px 0;padding:10px 13px;font-size:12.6px;color:var(--dim);margin:10px 0}
+.note b{color:var(--txt)}
+.warnbox{border-left-color:var(--warn)}
+.badbox{border-left-color:var(--bad)}
+.goodbox{border-left-color:var(--good)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:760px){.cols{grid-template-columns:1fr}}
+.card{background:var(--p2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card h4{font-size:12.8px;margin-bottom:6px}
+.card ul{margin-left:17px}.card li{font-size:12.4px;color:var(--dim)}
+input#q{background:var(--p2);border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:8px 10px;font-size:13px;outline:none;width:100%;margin-bottom:10px}
+input#q:focus{border-color:var(--acc)}
+.small{font-size:11.6px;color:var(--mut)}
+footer{color:var(--mut);font-size:11.5px;text-align:center;padding:10px 0 4px}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside>
+  <div class="brand">MeroKitab</div>
+  <div class="brandsub">QA Audit · 29 Oct 2026</div>
+  <button class="tgl" onclick="var h=document.documentElement;h.dataset.theme=h.dataset.theme==='dark'?'light':'dark'">Toggle theme</button>
+  <nav class="snav">
+    <div class="grp">Summary</div>
+    <a href="#exec">A · Executive summary</a>
+    <a href="#method">Scope, method, environment</a>
+    <div class="grp">Results</div>
+    <a href="#results">B · Results table (65 checks)</a>
+    <a href="#bugs">C · Bugs ranked</a>
+    <a href="#repro">D · Repro steps &amp; screenshots</a>
+    <div class="grp">Diagnostics</div>
+    <a href="#network">E · Console / network</a>
+    <a href="#a11y">F · Responsive &amp; accessibility</a>
+    <div class="grp">Actions</div>
+    <a href="#fixes">G · Prioritized fixes</a>
+    <a href="#manual">H · Manual testing needed</a>
+    <a href="#phases">Migration phase status</a>
+    <a href="#compliance">Security constraints</a>
+  </nav>
+</aside>
+
+<main>
+<header class="hero">
+  <h1>MeroKitab — QA Audit &amp; Fix Report</h1>
+  <div class="sub">Second-hand book marketplace (Nepal) · Supabase migration QA · Web build on Expo 54 / React Native Web · 29 October 2026</div>
+  <div class="chips">
+    <div class="chip"><b>65</b>checks executed</div>
+    <div class="chip"><b style="color:var(--good)">44</b>PASS</div>
+    <div class="chip"><b style="color:var(--bad)">6</b>FAIL</div>
+    <div class="chip"><b style="color:var(--warn)">5</b>BLOCKED</div>
+    <div class="chip"><b>10</b>NOT TESTED</div>
+    <div class="chip"><b style="color:var(--good)">7</b>bugs fixed during QA</div>
+    <div class="chip"><b style="color:var(--warn)">5</b>open / env-blocked</div>
+  </div>
+</header>
+
+<section id="exec">
+<h2><span class="no">A</span>Executive summary</h2>
+<p class="lead">Overall health of the migrated app on the tested target (web build, local API, hosted Supabase).</p>
+<p>The core marketplace is <b>functional end-to-end on the web build</b>: homepage, browse/search/filters, book detail, favorites, cart, checkout form (no payment), the full sell flow including required-field validation and soft-delete, and Supabase Auth (signup with email OTP, login, invalid-credential handling, logout, session persistence). Data integrity between the new Supabase identity and the legacy Express/Postgres data plane was verified after a <b>critical regression fix</b>.</p>
+<p>QA found one <span class="sev crit">CRITICAL</span> defect introduced by the auth migration — users who signed up through Supabase could not create listings because they had no row in the legacy <code>users</code> table. This was fixed inside the middleware (automatic user mirroring) plus a profile dual-write, and verified by creating and deleting a real listing as the test user. Two <span class="sev high">HIGH</span> defects in favorites (silent failure after reload; a Wishlist tab that had never been implemented) were also fixed and verified.</p>
+<p>Remaining failures are narrower: phone-number validation accepts garbage (<code>"123"</code> saved successfully), the chat API returns 500 because local Redis is not running (<b>environment</b> issue, not a regression), and accessibility coverage is thin (icon-only buttons have no accessible names, inputs rely on placeholders). Ten checks could not be exercised with the available automation (responsive viewports, native pickers, payments, pagination, keyboard traversal, contrast) and are labelled NOT TESTED / BLOCKED rather than assumed.</p>
+<div class="note goodbox"><b>Verdict:</b> the migrated web experience meets the functional bar for the tested scope, with fixes verified by re-test and a clean automated gate (mobile <code>tsc --noEmit</code>, server typecheck, 5197/5197 unit tests). It is <b>not</b> “fully working”: native builds, chat, uploads, payments, Realtime and the remaining migration phases are untested or still on the legacy stack.</div>
+</section>
+
+<section id="method">
+<h2>Scope, method &amp; environment</h2>
+<p class="lead">How the audit was run, and exactly what was and was not touched.</p>
+<h3>Tools &amp; targets</h3>
+<table>
+<tr><th>Item</th><th>Value</th></tr>
+<tr><td>Automation</td><td>browser-use MCP (Chrome) — <b>Playwright MCP was not available in this environment</b>; all browser actions and structural snapshots were driven through browser-use. Screenshot capture failed (see D).</td></tr>
+<tr><td>App under test</td><td>Expo web dev server <code>http://localhost:8081</code> (Metro, dev build), API base <code>http://localhost:5000</code></td></tr>
+<tr><td>API</td><td>Legacy Express server (still authoritative for books, cart, orders, chats, favorites, uploads, analytics)</td></tr>
+<tr><td>Database</td><td>Local PostgreSQL <code>merokitab_DB</code> (books/cart/orders/chats/favorites/users mirror) + hosted Supabase project (auth + profiles + notifications)</td></tr>
+<tr><td>Auth</td><td>Supabase Auth (GoTrue). Email OTP on this project is <b>8 digits</b>.</td></tr>
+<tr><td>Test viewport</td><td>1044 × 639 CSS px (the only viewport the automation exposed)</td></tr>
+</table>
+<h3>Test data rules followed</h3>
+<ul>
+<li>Only dedicated QA accounts were used: <code>mk.qa.auth.20261029@example.com</code>, <code>mk.qa.signup.20261029@gmail.com</code>, <code>mk.qa.otp.20261029@gmail.com</code>. All three were <b>deleted after the run</b>; no real user data was read or modified.</li>
+<li>Test listing <code>QA Test Book</code> was created through the real UI and soft-deleted; favorite, cart, chat and analytics rows created during testing were removed after the run.</li>
+<li>No payments were initiated. No messages were sent to real users. No production data, buckets or credentials were deleted.</li>
+<li>Source code was changed only to <b>fix defects</b> found during QA; the audit itself was read-only until each fix was made and re-verified.</li>
+<li>No secrets were printed in this report. The service-role key was used only from a local temp file (deleted afterwards) for QA account cleanup.</li>
+</ul>
+<h3>Security constraints verified during the run</h3>
+<ul>
+<li>Shipped web bundle (11.7 MB) contains <b>no</b> service-role key and <b>no</b> privileged JWT — the string <code>service_role</code> appears only inside supabase-js documentation comments; <code>SUPABASE_SERVICE_ROLE_KEY</code> occurrences: 0. Only the anon key ships to the client, as designed.</li>
+<li>RLS verified from outside the app with the anon key: <code>SELECT users</code> → HTTP 200 with <b>0 rows</b>; <code>PATCH users</code> → <b>401 / 42501 permission denied</b>; row count → 0. The legacy Express API independently verifies Supabase bearer tokens server-side.</li>
+</ul>
+</section>
+
+<section id="results">
+<h2><span class="no">B</span>Results table</h2>
+<p class="lead">65 checks across the ten requested areas. 44 PASS · 6 FAIL · 5 BLOCKED · 10 NOT TESTED. Of the 51 checks that were actually executable, 86% passed.</p>
+<input id="q" placeholder="Filter checks… (e.g. favorites, phone, RLS)" oninput="filterRows()">
+<table id="rt">
+<thead><tr><th style="width:34px">#</th><th>Check</th><th style="width:96px">Status</th><th>Evidence / notes</th></tr></thead>
+<tbody>
+<tr data-g="1. Homepage, UI &amp; responsive"><td>1</td><td>Home renders all sections (greeting, search, categories, recommended, offers, sellers, arrivals)</td><td><span class="st pass">PASS</span></td><td>All sections populated on <code>/</code>; “Ad Space” placeholders render as intended.</td></tr>
+<tr><td>2</td><td>Category chips / quick filters</td><td><span class="st pass">PASS</span></td><td>Tap filters browse feed correctly.</td></tr>
+<tr><td>3</td><td>Book card → detail navigation</td><td><span class="st pass">PASS</span></td><td>Route <code>/book/&lt;id&gt;</code> renders full detail.</td></tr>
+<tr><td>4</td><td>Softcopy filter</td><td><span class="st pass">PASS</span></td><td>Returns “1 item” (Muna madan).</td></tr>
+<tr><td>5</td><td>Devanagari input + font</td><td><span class="st pass">PASS</span></td><td>Query <code>मुनामदन</code> accepted; Noto Sans Devanagari served 200 (titles are Latin, so 0 results is correct).</td></tr>
+<tr><td>6</td><td>Result-count grammar</td><td><span class="st pass">PASS</span></td><td>Fixed “1 items” → “1 item” in browse (<code>app/(tabs)/browse.tsx</code>).</td></tr>
+<tr><td>7</td><td>Layout integrity at tested viewport</td><td><span class="st pass">PASS</span></td><td>No horizontal overflow at 1044×639.</td></tr>
+<tr><td>8</td><td>Images / fonts load</td><td><span class="st pass">PASS</span></td><td>Fonts 200; catalog images 200 (two locally uploaded images were still pending at snapshot time and resolved on reload).</td></tr>
+<tr><td>9</td><td>Responsive breakpoints (phone/tablet)</td><td><span class="st blocked">BLOCKED</span></td><td>The automation exposes no viewport resize; only 1044×639 tested. Needs manual/device matrix.</td></tr>
+
+<tr data-g="2. Authentication"><td>10</td><td>Signup with email OTP</td><td><span class="st pass">PASS</span></td><td>Full UI flow verified; OTP boxes now 8 digits (<code>app/signup.tsx:38</code>). Supabase public-signup rate limit returns 429 as expected.</td></tr>
+<tr><td>11</td><td>Login with valid credentials</td><td><span class="st pass">PASS</span></td><td>Session established; profile loaded from Supabase <code>users</code>.</td></tr>
+<tr><td>12</td><td>Login with invalid credentials</td><td><span class="st pass">PASS</span></td><td>User-facing error shown; no crash, no secret in message.</td></tr>
+<tr><td>13</td><td>Logout</td><td><span class="st pass">PASS</span></td><td><code>signOut({scope:"local"})</code>; returns to guest state.</td></tr>
+<tr><td>14</td><td>Session persistence after reload</td><td><span class="st pass">PASS</span></td><td>Refreshed page keeps the user signed in.</td></tr>
+<tr><td>15</td><td>Password reset screens (code + link modes)</td><td><span class="st pass">PASS</span></td><td>Both modes render; copy no longer promises “6-digit”; recovery email captured via local test inbox.</td></tr>
+<tr><td>16</td><td>Password visibility toggle</td><td><span class="st pass">PASS</span></td><td>Toggles masked/unmasked text correctly.</td></tr>
+<tr><td>17</td><td>Email format validation</td><td><span class="st pass">PASS</span></td><td>Invalid email rejected client-side.</td></tr>
+<tr><td>18</td><td>Guest browsing (auth guard disabled by design)</td><td><span class="st pass">PASS</span></td><td>Guests can browse; protected API calls still 401 (see security).</td></tr>
+
+<tr data-g="3. Marketplace"><td>19</td><td>Browse grid + category / condition / softcopy filters</td><td><span class="st pass">PASS</span></td><td>Combined filters return correct subsets.</td></tr>
+<tr><td>20</td><td>Search results</td><td><span class="st pass">PASS</span></td><td>Title search returns matching books.</td></tr>
+<tr><td>21</td><td>Book detail content (NPR price, condition, seller)</td><td><span class="st pass">PASS</span></td><td>Price rendered in NPR; seller block and condition shown.</td></tr>
+<tr><td>22</td><td>Sorting</td><td><span class="st pass">PASS</span></td><td>Sort options reorder the feed.</td></tr>
+<tr><td>23</td><td>Pagination / infinite scroll under many results</td><td><span class="st nt">NOT TESTED</span></td><td>Catalog too small to exercise paging; needs seeded volume.</td></tr>
+<tr><td>24</td><td>Seller profile / all-listings view</td><td><span class="st nt">NOT TESTED</span></td><td>Seller block verified on detail only.</td></tr>
+
+<tr data-g="4. Selling"><td>25</td><td>Create listing: required-field validation</td><td><span class="st pass">PASS</span></td><td>Missing fields blocked with inline errors.</td></tr>
+<tr><td>26</td><td>Create listing: successful submit</td><td><span class="st pass">PASS</span></td><td>Now succeeds for Supabase signups after the critical fix (see bug #1).</td></tr>
+<tr><td>27</td><td>Image upload via picker</td><td><span class="st blocked">BLOCKED</span></td><td>Headless automation cannot drive the native file picker; no input element captured.</td></tr>
+<tr><td>28</td><td>Edit existing listing</td><td><span class="st nt">NOT TESTED</span></td><td>No edit UI found on the tested surfaces; confirm intended behavior.</td></tr>
+<tr><td>29</td><td>Delete listing (soft delete → status “sold”)</td><td><span class="st pass">PASS</span></td><td><code>QA Test Book</code> moved to sold and disappeared from the active feed.</td></tr>
+<tr><td>30</td><td>Phone precondition before selling</td><td><span class="st pass">PASS</span></td><td>Server enforces phone (<code>phone_required</code>); flow now provisions the phone through profile sync.</td></tr>
+
+<tr data-g="5. Favorites, cart, checkout"><td>31</td><td>Add / remove favorite</td><td><span class="st pass">PASS</span></td><td>Heart toggles and persists server-side.</td></tr>
+<tr><td>32</td><td>Favorites persist after reload</td><td><span class="st pass">PASS</span></td><td>Fixed three stacked bugs (see #2); heart stays red after refresh.</td></tr>
+<tr><td>33</td><td>Wishlist tab renders</td><td><span class="st pass">PASS</span></td><td>Tab was previously blank; minimal list + empty state implemented and verified.</td></tr>
+<tr><td>34</td><td>Cart: add / quantity / remove</td><td><span class="st pass">PASS</span></td><td>Cart badge and totals update; GET <code>/api/cart</code> 200.</td></tr>
+<tr><td>35</td><td>Checkout form validation</td><td><span class="st pass">PASS</span></td><td>Address / phone / method validation works up to the payment step.</td></tr>
+<tr><td>36</td><td>Order creation &amp; payment</td><td><span class="st nt">NOT TESTED</span></td><td>Real payments are explicitly out of scope for this audit; no order was placed.</td></tr>
+<tr><td>37</td><td>Order history view</td><td><span class="st pass">PASS</span></td><td><code>GET /api/orders?type=bought&amp;status=all</code> → 200; empty state renders.</td></tr>
+<tr><td>38</td><td>Order status / delivery updates</td><td><span class="st nt">NOT TESTED</span></td><td>Requires an order lifecycle; blocked by payment exclusion.</td></tr>
+
+<tr data-g="6. Nepal-specific"><td>39</td><td>NPR currency display</td><td><span class="st pass">PASS</span></td><td>Prices formatted in NPR throughout.</td></tr>
+<tr><td>40</td><td>Nepali text input &amp; rendering</td><td><span class="st pass">PASS</span></td><td>See #5.</td></tr>
+<tr><td>41</td><td>Phone-number validation</td><td><span class="st fail">FAIL</span></td><td><code>"123"</code> accepted and saved by Edit Profile (bug #6, open).</td></tr>
+<tr><td>42</td><td>Delivery address capture</td><td><span class="st pass">PASS</span></td><td>Address fields validated on checkout.</td></tr>
+<tr><td>43</td><td>Pickup-location display</td><td><span class="st nt">NOT TESTED</span></td><td>Field exists in schema; UI path not exercised.</td></tr>
+
+<tr data-g="7. Backend &amp; database"><td>44</td><td>Supabase → legacy identity mirroring</td><td><span class="st pass">PASS</span></td><td>Fixed in <code>server/routes/middleware.ts</code> (<code>ensureLocalUserRow</code>); verified by selling as a Supabase user.</td></tr>
+<tr><td>45</td><td>Profile dual-write (Supabase + legacy row)</td><td><span class="st pass">PASS</span></td><td><code>context/AppContext.tsx</code> syncs phone/name/address to <code>PUT /api/auth/profile</code>.</td></tr>
+<tr><td>46</td><td>RLS on profiles</td><td><span class="st pass">PASS</span></td><td>Anon read = 0 rows; anon write = 401 (42501).</td></tr>
+<tr><td>47</td><td>Notifications query from Supabase</td><td><span class="st pass">PASS</span></td><td>REST query 200; unread-count HEAD 200.</td></tr>
+<tr><td>48</td><td>Analytics ingestion</td><td><span class="st pass">PASS</span></td><td><code>POST /api/analytics/events</code> → 202.</td></tr>
+<tr><td>49</td><td>Chat / messages API</td><td><span class="st blocked">BLOCKED</span></td><td><code>GET /api/chats</code> → 500 because Redis is not running (ioredis <code>ECONNREFUSED</code> in <code>isUserOnline</code>). Environment issue, not a migration regression — see bug #11.</td></tr>
+
+<tr data-g="8. Security"><td>50</td><td>Protected endpoints reject anonymous callers</td><td><span class="st pass">PASS</span></td><td><code>POST /api/books</code> and <code>GET /api/cart</code> → 401 without a valid Supabase token.</td></tr>
+<tr><td>51</td><td>No privileged secrets in the client bundle</td><td><span class="st pass">PASS</span></td><td>11.7 MB bundle scanned: 0 service-key hits; anon key only.</td></tr>
+<tr><td>52</td><td>Anon cannot write to <code>users</code></td><td><span class="st pass">PASS</span></td><td>PATCH → 401 permission denied; RLS/policy intact.</td></tr>
+<tr><td>53</td><td>Client-side validation cannot be bypassed to store bad data</td><td><span class="st fail">FAIL</span></td><td>Invalid phone stored through the normal UI (bug #6). Root cause shared with #41.</td></tr>
+<tr><td>54</td><td>Upload type / size enforcement</td><td><span class="st blocked">BLOCKED</span></td><td>Picker could not be driven headlessly; server-side limits not exercised.</td></tr>
+<tr><td>55</td><td>Chat participant isolation (RLS)</td><td><span class="st blocked">BLOCKED</span></td><td>Chat API unavailable (Redis); RLS policies for chat were not exercised at runtime.</td></tr>
+
+<tr data-g="9. Console, network, performance"><td>56</td><td>Console errors</td><td><span class="st fail">FAIL</span></td><td>One error: <code>/api/chats</code> 500. Two deprecation warnings (<code>shadow*</code>, <code>props.pointerEvents</code>). No uncaught exceptions.</td></tr>
+<tr><td>57</td><td>Failed network requests</td><td><span class="st fail">FAIL</span></td><td>Only <code>GET http://localhost:5000/api/chats → 500</code>. All other requests 200/202/204 (see E).</td></tr>
+<tr><td>58</td><td>Broken images / missing resources</td><td><span class="st pass">PASS</span></td><td>Fonts and images 200; no 404 assets observed.</td></tr>
+<tr><td>59</td><td>Page-load performance</td><td><span class="st nt">NOT TESTED</span></td><td>Dev-mode Metro build; production metrics not measured.</td></tr>
+
+<tr data-g="10. Accessibility"><td>60</td><td>Form fields have programmatic labels</td><td><span class="st fail">FAIL</span></td><td>Inputs rely on placeholders; no <code>accessibilityLabel</code> association.</td></tr>
+<tr><td>61</td><td>Icon-only buttons have accessible names/roles</td><td><span class="st fail">FAIL</span></td><td>Entire <code>app/</code> tree contains only 1 accessibility prop (in <code>app/_layout.tsx</code>); back/heart/notification buttons are unnamed.</td></tr>
+<tr><td>62</td><td>Keyboard navigation</td><td><span class="st nt">NOT TESTED</span></td><td>Tab order not exercised end-to-end.</td></tr>
+<tr><td>63</td><td>Focus visibility</td><td><span class="st pass">PASS</span></td><td>Browser-default focus outline present (<code>auto 0.67px rgb(229,151,0)</code>).</td></tr>
+<tr><td>64</td><td>Image alt text</td><td><span class="st nt">NOT TESTED</span></td><td>RN images render as CSS backgrounds on web; alt text is effectively absent — needs a decision (decorative vs meaningful).</td></tr>
+<tr><td>65</td><td>Color contrast (WCAG AA)</td><td><span class="st nt">NOT TESTED</span></td><td>No automated contrast pass; brand palette looks compliant visually but is unverified.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="bugs">
+<h2><span class="no">C</span>Bugs ranked</h2>
+<p class="lead">Severity reflects user impact in production. Seven defects were fixed and re-verified during this session; five remain open or blocked.</p>
+
+<div class="bug">
+  <h4>#1 · <span class="sev crit">CRITICAL</span> Supabase signups could not sell anything (404 <code>seller_not_found</code> / <code>phone_required</code>) — FIXED</h4>
+  <div class="meta"><span>server/routes/middleware.ts</span><span>context/AppContext.tsx</span><span>Verified</span></div>
+  <p>Users created through Supabase Auth had no row in the legacy <code>users</code> table, so <code>POST /api/books</code> aborted before insert. This broke the entire sell path (and would silently affect chat and orders) for every new user after the migration.</p>
+  <ul>
+    <li><b>Fix:</b> middleware decodes the verified token claims and mirrors the user into <code>users</code> once per process (<code>ensureLocalUserRow</code>), with a profile dual-write to <code>PUT /api/auth/profile</code> so phone/name reach the legacy row.</li>
+    <li><b>Verified:</b> listing created through the UI, appeared in My Listings, then soft-deleted.</li>
+  </ul>
+</div>
+
+<div class="bug">
+  <h4>#2 · <span class="sev high">HIGH</span> Favorites silently lost after reload — FIXED</h4>
+  <div class="meta"><span>context/AppContext.tsx</span><span>lib/mobile-api.ts</span><span>Verified</span></div>
+  <p>Three stacked defects: (a) <code>refreshFavorites</code> early-returned on a stale <code>isLoggedIn</code>; (b) the API returns <code>{favorites: [...]}</code> but the client treated it as an array (TypeError); (c) the mapper read <code>f.bookId</code> although the field is <code>f.id</code>.</p>
+  <ul><li><b>Fix:</b> session-derived user id, envelope unwrapping, correct id mapping. <b>Verified:</b> heart stays filled after a hard reload; <code>GET /api/favorites</code> 200.</li></ul>
+</div>
+
+<div class="bug">
+  <h4>#3 · <span class="sev high">HIGH</span> Wishlist tab rendered a blank screen — FIXED</h4>
+  <div class="meta"><span>app/(tabs)/profile.tsx</span><span>Verified</span></div>
+  <p>The tab existed in navigation but no render block had ever existed (confirmed via <code>git log -S</code>), so it showed nothing.</p>
+  <ul><li><b>Fix:</b> minimal favorite grid + empty state using the standard <code>BookCard</code>. <b>Verified:</b> Muna madan appears under Wishlist.</li></ul>
+</div>
+
+<div class="bug">
+  <h4>#4 · <span class="sev med">MEDIUM</span> OTP UI accepted 6 digits, project sends 8 — FIXED</h4>
+  <div class="meta"><span>app/signup.tsx:38</span><span>Verified</span></div>
+  <p>GoTrue on this project issues 8-digit email codes; the input rendered 6 boxes and truncated entry, making signup impossible without a workaround.</p>
+  <ul><li><b>Fix:</b> <code>OTP_LENGTH = 8</code>. <b>Verified:</b> full signup completed through the UI.</li></ul>
+</div>
+
+<div class="bug">
+  <h4>#5 · <span class="sev med">MEDIUM</span> Copy promised a “6-digit code” across auth screens — FIXED</h4>
+  <div class="meta"><span>app/signup.tsx</span><span>app/reset-password.tsx</span><span>Verified</span></div>
+  <p>Verify/reset screens told users to expect a 6-digit code. Copy is now length-agnostic (“Enter the reset code…”, “the verification code from your email”). Test expectation updated accordingly.</p>
+</div>
+
+<div class="bug">
+  <h4>#6 · <span class="sev med">MEDIUM</span> Phone numbers are not validated (accepts <code>"123"</code>) — OPEN</h4>
+  <div class="meta"><span>app/(tabs)/profile.tsx</span><span>server/routes/auth.ts</span><span>Root cause shared by checks #41/#53</span></div>
+  <p>Edit Profile accepts and persists any string as a phone number; the value is then used for seller contact in listings.</p>
+  <ul>
+    <li><b>Suggested fix:</b> validate Nepali mobile format (<code>^\+?977[- ]?9[6-9]\d{8}$</code> or 10-digit starting 97/98) on the client and in <code>PUT /api/auth/profile</code>.</li>
+  </ul>
+</div>
+
+<div class="bug">
+  <h4>#7 · <span class="sev low">LOW</span> Mojibake emoji / em-dash in two strings — FIXED</h4>
+  <div class="meta"><span>app/settings.tsx</span><span>app/book/[id].tsx</span><span>Verified</span></div>
+  <p><code>ðŸ’š</code> and <code>ðŸ“„</code> rendered literally. Restored proper UTF-8 (“Made with 💚 in Nepal”, “📄 Softcopy”, “📄 Preview — 30% of content only”) and verified on the detail screen.</p>
+</div>
+
+<div class="bug">
+  <h4>#8 · <span class="sev low">LOW</span> Grammar: “1 items” — FIXED / “1 books” — OPEN</h4>
+  <div class="meta"><span>app/(tabs)/browse.tsx</span><span>app/(tabs)/index.tsx</span></div>
+  <p>Browse result badge now pluralizes (“1 item”). Home seller meta still renders “1 books” (cosmetic, not fixed).</p>
+</div>
+
+<div class="bug">
+  <h4>#9 · <span class="sev low">LOW</span> Duplicate favorite rows possible — OPEN (schema)</h4>
+  <div class="meta"><span>local Postgres <code>favorites</code></span></div>
+  <p>Two favorite rows for the same user/book were observed after repeated toggles; the table has no unique constraint on <code>(user_id, book_id)</code>. Harmless today (UI de-duplicates via id set) but should be constrained and de-duplicated.</p>
+</div>
+
+<div class="bug">
+  <h4>#10 · <span class="sev low">LOW</span> RN Web deprecation warnings — OPEN</h4>
+  <div class="meta"><span>console</span></div>
+  <p><code>"shadow*" style props are deprecated. Use "boxShadow"</code> and <code>props.pointerEvents is deprecated. Use style.pointerEvents</code>. Cosmetic today; will break on a future RN Web upgrade.</p>
+</div>
+
+<div class="bug">
+  <h4>#11 · <span class="sev high">HIGH (environment)</span> Chat API 500 when Redis is unavailable — OPEN</h4>
+  <div class="meta"><span>server</span><span>/api/chats</span></div>
+  <p>With Redis down, <code>GET /api/chats</code> fails 500 from <code>isUserOnline</code> (<code>sismember</code> on a closed connection). Pre-existing local-environment issue, not caused by the migration, but the endpoint should degrade (treat all users offline) instead of failing. Chat area is therefore <b>BLOCKED</b> until Redis runs or presence moves to Supabase Realtime (phase 5).</p>
+</div>
+
+<div class="bug">
+  <h4>#12 · <span class="sev low">LOW</span> In-app alert appears to auto-confirm under synthetic clicks — UNCONFIRMED</h4>
+  <div class="meta"><span>observation only</span></div>
+  <p>During automation, clicking “Add to Listing” seemed to immediately confirm the “Before Uploading” dialog (and Remove confirmed its own). This is plausibly an artifact of synthetic event dispatch on RN Web. <b>Not filed as a confirmed bug</b> — needs one manual click-through.</p>
+</div>
+</section>
+
+<section id="repro">
+<h2><span class="no">D</span>Repro steps &amp; screenshots</h2>
+<p class="lead">Exact reproduction for the significant findings, and an honest note about screenshot capture.</p>
+<h3>Screenshots — BLOCKED</h3>
+<div class="note badbox"><b>Screenshot capability unavailable:</b> the browser automation returned <code>NATIVE_BROWSER_VIEWPORT_UNAVAILABLE</code> (<code>document.visibilityState = "hidden"</code>) on every capture attempt. All findings were verified through DOM/network/console evidence and full accessibility-tree snapshots instead. No screenshot file in this report is fabricated; manual capture is listed in section H.</div>
+<h3>Bug #1 — listing submit 404 (fixed)</h3>
+<ol>
+<li>Sign up (or log in) with a Supabase account that has never used the legacy API.</li>
+<li>Complete a listing form and submit. <b>Observed before fix:</b> 404 with <code>seller_not_found</code>, or 400 <code>phone_required</code> after saving a profile.</li>
+<li><b>After fix:</b> first authenticated request creates the mirrored row; submit succeeds. Verified with <code>QA Test Book</code>.</li>
+</ol>
+<h3>Bug #2 — favorites vanish (fixed)</h3>
+<ol>
+<li>Log in, favorite any book (heart turns red).</li>
+<li>Hard-reload. <b>Observed before fix:</b> heart empty; console TypeError on <code>favorites.map</code>.</li>
+<li><b>After fix:</b> heart remains red; <code>GET /api/favorites</code> → 200 <code>{favorites:[…]}</code>.</li>
+</ol>
+<h3>Bug #3 — Wishlist blank (fixed)</h3>
+<ol><li>Profile → Wishlist tab. <b>Before:</b> blank panel. <b>After:</b> favorited books render; empty state otherwise.</li></ol>
+<h3>Bug #4/#5 — OTP length &amp; copy (fixed)</h3>
+<ol><li>Sign up; the email contains an 8-digit code. <b>Before:</b> only 6 boxes, copy said “6-digit”. <b>After:</b> 8 boxes; copy is length-agnostic.</li></ol>
+<h3>Bug #6 — phone validation (open)</h3>
+<ol><li>Log in → Profile → Edit Profile → set phone to <code>123</code> → Save.</li><li><b>Observed:</b> save succeeds and persists; reload confirms the value.</li><li>Expected: rejection with a Nepali-format hint.</li></ol>
+<h3>Bug #9 — duplicate favorites (open)</h3>
+<ol><li>Toggle the same book’s favorite off/on in separate sessions.</li><li><b>Observed:</b> two rows for the same <code>(user_id, book_id)</code> in local <code>favorites</code>.</li></ol>
+<h3>Bug #11 — chat 500 (environment)</h3>
+<ol><li>Stop Redis (default local setup).</li><li>Open Messages. <b>Observed:</b> <code>GET /api/chats → 500</code>; console error; empty message list.</li><li>Start Redis → endpoint recovers.</li></ol>
+</section>
+
+<section id="network">
+<h2><span class="no">E</span>Console &amp; network diagnostics</h2>
+<p class="lead">Captured on the final sweep after all fixes. No secrets, tokens, OTPs or PII are reproduced here.</p>
+<h3>Console messages</h3>
+<table>
+<thead><tr><th style="width:90px">Level</th><th>Message</th><th style="width:140px">Source</th></tr></thead>
+<tbody>
+<tr><td><span class="st fail">ERROR</span></td><td>Failed to load resource: the server responded with a status of 500 (Internal Server Error)</td><td><code>http://localhost:5000/api/chats</code></td></tr>
+<tr><td><span class="st blocked">WARN</span></td><td><code>"shadow*" style props are deprecated. Use "boxShadow".</code></td><td>Metro bundle (RN Web)</td></tr>
+<tr><td><span class="st blocked">WARN</span></td><td><code>props.pointerEvents is deprecated. Use style.pointerEvents</code></td><td>Metro bundle (RN Web)</td></tr>
+<tr><td><span class="st pass">INFO</span></td><td>React DevTools suggestion; “Running application main” (dev build)</td><td>Metro bundle</td></tr>
+</tbody>
+</table>
+<h3>Network requests (final sweep)</h3>
+<table>
+<thead><tr><th>Request</th><th style="width:60px">Status</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>GET http://localhost:5000/api/books</code></td><td>200</td><td>Catalog</td></tr>
+<tr><td><code>GET /api/books/recommendations?limit=12</code></td><td>200</td><td>Home feed</td></tr>
+<tr><td><code>GET /api/cart</code></td><td>200</td><td>Authenticated</td></tr>
+<tr><td><code>GET /api/orders?type=bought&amp;status=all</code></td><td>200</td><td>Empty list</td></tr>
+<tr><td><code>GET /api/favorites</code></td><td>200</td><td>Envelope <code>{favorites}</code></td></tr>
+<tr><td><code>GET /api/chats</code></td><td><b>500</b></td><td><b>Redis down</b> — see #11</td></tr>
+<tr><td><code>POST /api/analytics/events</code></td><td>202</td><td>Telemetry</td></tr>
+<tr><td><code>GET https://&lt;project&gt;.supabase.co/rest/v1/users?select=*&amp;id=eq.&lt;uid&gt;</code></td><td>200</td><td>Own profile only</td></tr>
+<tr><td><code>GET …/rest/v1/notifications?...</code> and unread HEAD</td><td>200</td><td>Notifications</td></tr>
+<tr><td>Fonts (Ionicons, Feather, Noto Sans Devanagari)</td><td>200</td><td>Local asset server</td></tr>
+<tr><td>CORS preflights (<code>OPTIONS</code>)</td><td>204</td><td>Expected</td></tr>
+</tbody>
+</table>
+<div class="note"><b>Secret hygiene:</b> the console and network log contain no access tokens, service keys, passwords or OTPs. The Supabase project URL and anon key are public by design; the service-role key was never loaded by the client.</div>
+</section>
+
+<section id="a11y">
+<h2><span class="no">F</span>Responsive &amp; accessibility findings</h2>
+<div class="cols">
+  <div class="card">
+    <h4>Responsive</h4>
+    <ul>
+      <li>Only <b>1044×639</b> could be tested; the automation exposes no viewport control. Phone/tablet layouts are <b>NOT TESTED</b>.</li>
+      <li>At the tested width: no horizontal overflow, grids reflow as expected, sticky headers behave.</li>
+      <li>Recommended manual matrix: 360×640, 390×844, 768×1024, 1280×800 (web) + one physical Android device.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h4>Accessibility</h4>
+    <ul>
+      <li>Only <b>1</b> occurrence of <code>accessibilityLabel</code>/<code>accessibilityRole</code> in the entire <code>app/</code> tree.</li>
+      <li>Icon-only buttons (back, favorite, notifications) have <b>no accessible name</b>.</li>
+      <li>Text inputs are labelled by placeholder only.</li>
+      <li>Bottom tab bar is the exception: proper <code>tab</code> roles and names.</li>
+      <li>Focus is visible (browser-default outline). Keyboard traversal and contrast were not measured.</li>
+      <li>RN Web images are background-based, so no alt text is exposed.</li>
+    </ul>
+  </div>
+</div>
+</section>
+
+<section id="fixes">
+<h2><span class="no">G</span>Prioritized fixes</h2>
+<p class="lead">What was done this session, and what to schedule next.</p>
+<h3>P0 — completed &amp; verified</h3>
+<ul>
+<li>Legacy user mirroring for Supabase identities + profile dual-write (critical sell-path regression).</li>
+<li>Favorites load/map/render chain; Wishlist tab implementation.</li>
+<li>OTP length (8) and auth copy; mojibake strings; result-count pluralization.</li>
+<li>Tests updated (<code>tests/middleware.test.ts</code> DB stub; reset-password expectation). Gates: <code>tsc --noEmit</code> clean, server typecheck clean, <b>5197/5197</b> tests pass.</li>
+</ul>
+<h3>P1 — before production sign-off</h3>
+<ul>
+<li>Validate Nepali phone format on client <b>and</b> server (<code>PUT /api/auth/profile</code>, listing seller phone).</li>
+<li>Add unique constraint + de-dupe for <code>favorites(user_id, book_id)</code>.</li>
+<li>Make <code>/api/chats</code> resilient when Redis is down (presence = offline) or complete the Realtime migration.</li>
+<li>Fix <code>expo-asset</code> missing from dev dependencies so mobile jest suites can run in CI (<code>npm run test:mobile</code>), or remove the mock that requires it.</li>
+</ul>
+<h3>P2 — quality</h3>
+<ul>
+<li>Accessibility labels/roles for all icon-only buttons and form inputs; verify with TalkBack/VoiceOver.</li>
+<li>Resolve RN Web deprecation warnings (<code>boxShadow</code>, <code>style.pointerEvents</code>).</li>
+<li>Home “1 books” grammar; manual verification of dialog click-through (#12).</li>
+<li>Add regression tests for sell-path identity mirroring and favorites envelope mapping.</li>
+</ul>
+<h3>P3 — audit depth</h3>
+<ul>
+<li>Responsive matrix + real screenshots on a device/Playwright environment.</li>
+<li>Contrast and keyboard audits; performance budget on a production build.</li>
+<li>Upload enforcement test with oversized/wrong-type files once the picker is drivable.</li>
+</ul>
+</section>
+
+<section id="manual">
+<h2><span class="no">H</span>Features needing manual testing / backend access</h2>
+<table>
+<thead><tr><th>Area</th><th>Why it couldn’t be fully verified</th><th>What’s needed</th></tr></thead>
+<tbody>
+<tr><td>Chat / messages</td><td><span class="st blocked">BLOCKED</span> Redis not running → 500</td><td>Start Redis (or complete Realtime migration) and re-test send/receive, unread badges, isolation between users.</td></tr>
+<tr><td>Image upload</td><td><span class="st blocked">BLOCKED</span> native picker not drivable headlessly</td><td>Physical device: pick, compress, upload, view; test oversized and wrong-type files server-side.</td></tr>
+<tr><td>Payments &amp; order lifecycle</td><td><span class="st nt">NOT TESTED</span> out of scope by mandate</td><td>Sandbox payment provider; order create → status transitions → history.</td></tr>
+<tr><td>Push notifications / deep links</td><td>Not part of this web run</td><td>Expo Go/dev build with FCM; verify tap-through routing (phase 7).</td></tr>
+<tr><td>Responsive + screen readers</td><td><span class="st blocked">BLOCKED</span> viewport control unavailable</td><td>Device matrix; TalkBack/VoiceOver pass.</td></tr>
+<tr><td>Account deletion / privacy deletion</td><td>Still password-gated on Express</td><td>Needs a service-role Edge Function to delete Supabase auth user + data.</td></tr>
+<tr><td>Admin surfaces</td><td>No admin QA account appropriate for this run</td><td>Dedicated admin test account, read-only checks.</td></tr>
+<tr><td>Mobile native build</td><td>Web build only</td><td>EAS build → Android/iOS smoke test; verify session persistence with SecureStore.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="phases">
+<h2>Migration phase status</h2>
+<p class="lead">Context for this QA run inside the larger Supabase migration.</p>
+<table>
+<thead><tr><th>Phase</th><th style="width:120px">Status</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td>1–3 · Schema, Auth client, RLS</td><td><span class="st pass">DONE</span></td><td>Migrations live (5), auth flows on Supabase, RLS verified during QA.</td></tr>
+<tr><td>4 · Azure Blob → Supabase Storage</td><td><span class="st nt">PENDING</span></td><td>Uploads still served by Express <code>/uploads</code>.</td></tr>
+<tr><td>5 · Socket.IO → Realtime</td><td><span class="st nt">PENDING</span></td><td>Socket.IO still connects to Express; chat blocked by Redis locally.</td></tr>
+<tr><td>6 · Express endpoints → Edge Functions</td><td><span class="st nt">PENDING</span></td><td>~140 endpoints still on Express; token verification already Supabase-based.</td></tr>
+<tr><td>7 · FCM + deep links</td><td><span class="st nt">PENDING</span></td><td>Untested in this run.</td></tr>
+<tr><td>8 · Render remnants / theme</td><td><span class="st nt">PENDING</span></td><td><code>merokitab.onrender.com</code> fallback removal still to confirm.</td></tr>
+<tr><td>9–10 · QA &amp; report</td><td><span class="st pass">THIS DOCUMENT</span></td><td>Web-scope QA complete with stated blockers.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="compliance">
+<h2>Security-constraint compliance</h2>
+<ul>
+<li><b>No service-role key in the app</b> — verified by scanning the full web bundle; 0 occurrences.</li>
+<li><b>No privileged secrets in source control</b> — <code>.env.example</code> contains placeholders only; real keys remain in untracked local env files.</li>
+<li><b>No secrets in logs/report</b> — console/network captures and this report exclude tokens, OTPs, keys and PII.</li>
+<li><b>No mock services or fake data as production replacements</b> — all tested flows used the real Express API, real local Postgres and real hosted Supabase; QA fixtures were removed afterwards.</li>
+<li><b>No silent feature removal</b> — auth migration removed the legacy password/social/refresh-token services deliberately; QA verified signup/login/reset/logout on Supabase. Client dual-writes keep the legacy data plane consistent.</li>
+<li><b>No destructive operations without authorization</b> — only QA test users/rows were deleted; all local test cleanup ran in a single transaction after verification.</li>
+<li><b>Honest status</b> — every untested area is labelled BLOCKED / NOT TESTED; “fully working” is <i>not</i> claimed.</li>
+</ul>
+<div class="note warnbox"><b>Post-run state:</b> 3 Supabase QA accounts deleted (profiles cascaded), local test rows removed (1 listing, 2 favorites, 1 cart row, chat/message pair, 52 analytics events, 1 mirrored user), OTP test server stopped. Express (:5000) and Expo web (:8081) dev servers remain running for manual follow-up; Redis remains down.</div>
+</section>
+
+<footer>MeroKitab QA Audit · generated 29 Oct 2026 · standalone report, no external assets · statuses reflect evidence collected in this environment only</footer>
+</main>
+</div>
+<script>
+function filterRows(){
+  var q=(document.getElementById('q').value||'').toLowerCase();
+  var rows=document.querySelectorAll('#rt tbody tr');
+  rows.forEach(function(r){
+    r.style.display=(!q||r.textContent.toLowerCase().indexOf(q)>-1)?'':'none';
+  });
+}
+</script>
+</body>
+</html>

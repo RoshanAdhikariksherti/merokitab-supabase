@@ -24,7 +24,12 @@ const IS_PRODUCTION = process.env.NODE_ENV === "production";
 function validateCriticalEnv() {
   const missing: string[] = [];
   if (!process.env.DATABASE_URL?.trim()) missing.push("DATABASE_URL");
-  if (!process.env.JWT_SECRET?.trim()) missing.push("JWT_SECRET");
+  if (!process.env.SUPABASE_URL?.trim() && !process.env.EXPO_PUBLIC_SUPABASE_URL?.trim()) {
+    missing.push("SUPABASE_URL");
+  }
+  if (!process.env.SUPABASE_ANON_KEY?.trim() && !process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim()) {
+    missing.push("SUPABASE_ANON_KEY");
+  }
   if (!process.env.ENCRYPTION_KEY?.trim()) missing.push("ENCRYPTION_KEY");
   if (IS_PRODUCTION && !process.env.REDIS_URL?.trim()) {
     missing.push("REDIS_URL");

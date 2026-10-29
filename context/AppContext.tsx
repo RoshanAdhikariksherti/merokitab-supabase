@@ -2,20 +2,15 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useRef,
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
 import * as ExpoLocation from "expo-location";
-import * as WebBrowser from "expo-web-browser";
 import { router } from "expo-router";
-import * as AuthSession from "expo-auth-session";
 
 export * from "./types";
 
-import * as Google from "expo-auth-session/providers/google";
 import Constants from "expo-constants";
 import { themes, type ThemeName, type ThemeColors } from "@/constants/colors";
 import { requestPreciseLocation } from "@/lib/location-permission";
 import {
   addToCartApi,
-  AUTH_TOKEN_KEY,
-  clearAuthToken,
   clearCartApi,
   createBookApi,
   createChatApi,
@@ -27,15 +22,8 @@ import {
   getChatMessagesApi,
   getChatsApi,
   getStoredAuthToken,
-  getStoredRefreshToken,
-  logoutApi,
-  getSecureItem,
-  setSecureItem,
-  removeSecureItem,
-  getMeApi,
   getNotificationsApi,
   getOrdersApi,
-  loginApi,
   markNotificationReadApi,
   markNotificationsReadAllApi,
   placeOrderApi,
@@ -44,19 +32,28 @@ import {
   removeFromCartApi,
   sendChatImageApi,
   sendChatMessageApi,
-  setAuthToken,
-  setRefreshToken,
-  clearStoredRefreshToken,
-  signupApi,
-  socialLoginApi,
   updateLocationApi,
-  updateBookApi,
   updateProfileApi,
+  updateBookApi,
   uploadAvatarApi,
   getFavoritesApi,
   addFavoriteApi,
   removeFavoriteApi,
 } from "@/lib/mobile-api";
+import { supabase } from "@/lib/supabase";
+import {
+  completeOAuth,
+  completeOAuthCode,
+  getCurrentUserId,
+  onAuthStateChange,
+  openOAuthUrl,
+  resendSignupOtp,
+  signInWithEmail,
+  signOut as supabaseSignOut,
+  signUpWithEmail,
+  startOAuth,
+  verifyEmailOtp,
+} from "@/lib/supabase-auth";
 import { getApiUrl } from "@/lib/query-client";
 import { createRealtimeSocket, type RealtimePayload } from "@/lib/realtime-socket";
 import { encryptData, decryptData, isEncrypted } from "@/lib/encryption";
@@ -69,8 +66,6 @@ import {
   trackMeasuredAsync,
 } from "@/lib/analytics";
 import type { Socket } from "socket.io-client";
-
-WebBrowser.maybeCompleteAuthSession();
 
 type ExpoNotificationsModule = typeof import("expo-notifications");
 
@@ -90,13 +85,6 @@ if (notificationsModule) {
   });
 }
 
-const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || "662441050610-cq3902of8hhs46jeump8arscgfa3a3l2.apps.googleusercontent.com";
-const GOOGLE_ANDROID_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() || "662441050610-hksufea7pr3q8k6h7l86hrjkk88hpnpl.apps.googleusercontent.com";
-const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || "662441050610-ndkq46jfh3t9evcreid88r6hf5qaps17.apps.googleusercontent.com";
-const GOOGLE_FALLBACK_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID?.trim() || GOOGLE_WEB_CLIENT_ID;
-// Do NOT use Google client secrets in EXPO_PUBLIC_* variables. Only use public client IDs below.
-const GOOGLE_PKCE_STORAGE_KEY = "mk_google_pkce_verifier";
-const GOOGLE_AUTH_PENDING_KEY = "mk_google_auth_pending";
 
 export type BookCondition = "Like New" | "Good" | "Fair" | "Used";
 export type BookCategory = "Fiction" | "Science" | "Education" | "Technology" | "Literature" | "Children" | "History" | "Self-Help" | "Softcopy";
@@ -224,8 +212,8 @@ interface SessionStateValue {
   updateProfile: (p: UserProfile) => Promise<{ avatarUploaded: boolean; avatarError?: string }>;
   verifyPhoneSendCode: (phone: string) => Promise<string>;
   verifyPhoneCheckCode: (code: string, expectedCode: string) => Promise<boolean>;
-  getStoredAuthToken: () => Promise<string | null>;
-  getMeApi: () => Promise<UserProfile>;
+  verifySignupOtp: (email: string, code: string) => Promise<{ ok: boolean; message?: string }>;
+  resendSignupCode: (email: string) => Promise<{ ok: boolean; message?: string }>;
 }
 
 interface BooksStateValue {
@@ -790,16 +778,6 @@ function mapServerNotification(raw: Record<string, unknown>): AppNotification {
   };
 }
 
-async function getStableSocialEmail(provider: "google") {
-  const storageKey = `mk_social_${provider}_email`;
-  const existing = await AsyncStorage.getItem(storageKey);
-  if (existing) return existing;
-
-  const generated = `${provider}_${Date.now()}@merokitab.local`;
-  await AsyncStorage.setItem(storageKey, generated);
-  return generated;
-}
-
 const SEED_BOOKS: Book[] = [
   { id: "seed-1", title: "Seto Dharti", author: "Amar Neupane", price: 150, originalPrice: 350, condition: "Good", category: "Fiction", description: "A powerful Nepali novel exploring rural life.", sellerName: "Hari Sharma", sellerPhone: "9841234567", sellerLocation: "Kathmandu, Baneshwor", createdAt: new Date(Date.now() - 86400000 * 2).toISOString(), isSold: false, negotiable: true, distance: 1.2, isSoftcopy: false },
   { id: "seed-2", title: "Muna Madan", author: "Laxmi Prasad Devkota", price: 80, originalPrice: 200, condition: "Like New", category: "Literature", description: "Epic Nepali poem. Perfect condition.", sellerName: "Ramesh Kumar", sellerPhone: "9842345678", sellerLocation: "Dillibazar, Kathmandu", createdAt: new Date(Date.now() - 86400000 * 5).toISOString(), isSold: false, distance: 2.5, isSoftcopy: true },
@@ -845,86 +823,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     orders: 0,
     notifications: 0,
   });
-  // Correct Expo Go detection: covers both 'expo' appOwnership (dev tunnel) and 'storeClient' (Expo Store build)
-  const isExpoGo =
-    (Constants as any).appOwnership === "expo" ||
-    Constants.executionEnvironment === "storeClient";
-  const isWeb = Platform.OS === "web";
-  const isNativeAndroid = Platform.OS === "android" && !isWeb;
-  const isDevelopment = __DEV__;
-
-  const developmentLog = (message: string, data?: any) => {
-    // Debug logs must never run in production — gate strictly on __DEV__
-    if (!isDevelopment) return;
-    console.log(`[GoogleAuth:${Platform.OS}] ${message}`, data || "");
-  };
-  // Force direct browser auth for all Android users. 
-  // This bypasses the blocked auth.expo.io proxy in restricted regions.
-  const useDirectBrowserAuth = isNativeAndroid;
-
-  const googleRedirectUri = useMemo(() => {
-    // For all mobile platforms (Expo Go, iOS, Android), use Expo Auth proxy
-    // This is the only reliable redirect URI that works with Google OAuth
-    if (!isWeb) {
-      // Use direct native scheme to bypass all proxies (Expo/Render).
-      // This is the fastest and most reliable way if proxies are blocked.
-      const uri = AuthSession.makeRedirectUri({
-        scheme: "merokitab",
-        path: "oauthredirect",
-      });
-      return uri;
-    }
-
-    // For web, use the web redirect
-    const uri = AuthSession.makeRedirectUri({ path: "oauthredirect" });
-    return uri;
-  }, [isWeb]);
-
-  const googleWebClientId = GOOGLE_WEB_CLIENT_ID || GOOGLE_FALLBACK_CLIENT_ID;
-  const googlePlatformClientId =
-    Platform.OS === "android"
-      ? GOOGLE_ANDROID_CLIENT_ID
-      : Platform.OS === "ios"
-        ? GOOGLE_IOS_CLIENT_ID
-        : undefined;
-  // Always use web client ID for implicit grant (id_token) on mobile.
-  // For Expo Go, always use web client ID to match the redirect URI
-  const googleEffectiveClientId = isWeb
-    ? googleWebClientId
-    : googlePlatformClientId || googleWebClientId;
-
-  // For web and iOS standalone, use the hook-based flow.
-  // For Android / Expo Go, we bypass the hook and use direct browser auth.
-  const [googleRequest, googleResponse, googlePromptAsync] = Google.useAuthRequest({
-    clientId: googleEffectiveClientId,
-    webClientId: googleWebClientId,
-    androidClientId: GOOGLE_ANDROID_CLIENT_ID,
-    iosClientId: GOOGLE_IOS_CLIENT_ID,
-    redirectUri: googleRedirectUri || undefined,
-    responseType: useDirectBrowserAuth ? AuthSession.ResponseType.IdToken : undefined,
-    shouldAutoExchangeCode: false,
-    scopes: ["openid", "profile", "email"],
-  });
-  // Keep refs that always point to the latest hook values so async code can read them.
-  const googleRequestRef = useRef(googleRequest);
-  useEffect(() => { googleRequestRef.current = googleRequest; }, [googleRequest]);
-  const googlePromptAsyncRef = useRef(googlePromptAsync);
-  useEffect(() => { googlePromptAsyncRef.current = googlePromptAsync; }, [googlePromptAsync]);
-  const getRuntimeGoogleRedirectUri = useCallback(() => {
-    const requestRedirectUri = asString(
-      (googleRequestRef.current as { redirectUri?: string } | null)?.redirectUri,
-    );
-    if (requestRedirectUri) return requestRedirectUri;
-    if (googleRedirectUri) return googleRedirectUri;
-    // Fallback for web only
-    if (isWeb) {
-      return AuthSession.makeRedirectUri({ path: "oauthredirect" });
-    }
-    // For mobile, always use Expo proxy
-    return `https://auth.expo.io/@merokitabs-organization/merokitab`;
-  }, [googleRedirectUri, isWeb]);
-  const shouldLogGoogleAuthDebug = isDevelopment && process.env.EXPO_PUBLIC_DEBUG_GOOGLE_AUTH === "true";
-
   const markRefresh = useCallback((bucket: RefreshBucket) => {
     lastRefreshAtRef.current[bucket] = Date.now();
   }, []);
@@ -934,80 +832,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return Date.now() - last >= DATA_REFRESH_INTERVALS_MS[bucket];
   }, []);
 
-
-  useEffect(() => {
-    if (!shouldLogGoogleAuthDebug) return;
-    const requestUrl = asString((googleRequest as { url?: string } | null)?.url);
-    if (!requestUrl) return;
-    const runtimeRedirectUri = getRuntimeGoogleRedirectUri();
-    const responseType = asString((googleRequest as { responseType?: string } | null)?.responseType, "unknown");
-    developmentLog("OAuth Request Prepared", {
-      isExpoGo,
-      useDirectBrowserAuth,
-      isWeb,
-      responseType,
-      effectiveClientId: googleEffectiveClientId,
-      redirectUri: runtimeRedirectUri,
-      requestUrl,
-    });
-  }, [
-    shouldLogGoogleAuthDebug,
-    googleRequest,
-    isExpoGo,
-    useDirectBrowserAuth,
-    isWeb,
-    googleEffectiveClientId,
-    googleWebClientId,
-    getRuntimeGoogleRedirectUri,
-  ]);
+  const isWeb = Platform.OS === "web";
 
   // Shared lock for Google OAuth processing to prevent duplicate sign-in handling.
-  // Used by both auto-complete effect and manual googleLogin() flow.
+  // Used by both the deep-link callback screen and the manual googleLogin() flow.
   const googleLoginProcessingRef = useRef(false);
-  // When the user explicitly logs out, we must prevent the cached Google OAuth
-  // response (still held in memory by expo-auth-session) from silently re-logging
-  // the user back in.  This flag stays true until a NEW explicit login attempt.
+  // When the user explicitly logs out, a stale OAuth result must not silently sign
+  // them back in. The flag is cleared on the next explicit login attempt.
   const hasUserLoggedOutRef = useRef(false);
 
-  async function finalizeGoogleLoginTokens(params: {
-    idToken?: string;
-    accessToken?: string;
-    source: "auto-response" | "oauthredirect" | "manual-flow";
-  }): Promise<boolean> {
-    const idToken = asString(params.idToken);
-    const accessToken = asString(params.accessToken);
-    if (!idToken && !accessToken) {
-      throw new Error("Google callback did not include valid tokens.");
-    }
-
-    const response = await socialLoginApi(
-      "google",
-      { idToken, accessToken, name: "Google User" },
-    );
-    await setAuthToken(response.token);
-    if (response.refreshToken) {
-      await setRefreshToken(response.refreshToken);
-    }
+  // Shared post-auth state transition: profile first (decides the initial route),
+  // then the rest of the user's data in the background.
+  async function applyAuthSession() {
+    await refreshProfile();
+    setIsLoggedIn(true);
     setHasSeenOnboardingState(true);
     await AsyncStorage.setItem("mk_onboarding", "true");
-    await removeSecureItem(GOOGLE_PKCE_STORAGE_KEY);
-    await removeSecureItem(GOOGLE_AUTH_PENDING_KEY);
-    setIsLoggedIn(true);
-    await refreshProfile();
-    router.replace("/(tabs)");
     void Promise.allSettled([
-      refreshBooks(), refreshCart(), refreshOrders(),
-      refreshChats(), refreshNotifications(), refreshFavorites(),
-    ]).then(() => void syncPreciseLocation());
-    if (shouldLogGoogleAuthDebug) {
-      console.log("[GoogleAuthDebug] login-complete", {
-        source: params.source,
-        hasIdToken: Boolean(idToken),
-        hasAccessToken: Boolean(accessToken),
-      });
-    }
-    void trackFunnelStep("login", "success", { method: "google", source: params.source });
-    return true;
+      refreshBooks(),
+      refreshCart(),
+      refreshOrders(),
+      refreshChats(),
+      refreshNotifications(),
+      refreshFavorites(),
+    ]).then(() => {
+      void syncPreciseLocation();
+    });
   }
 
   async function completeGoogleOAuthCallback(payload: {
@@ -1019,86 +869,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }): Promise<boolean> {
     if (googleLoginProcessingRef.current) return true;
     if (isLoggedIn) return true;
-    // If the user explicitly logged out, do NOT auto-login with stale tokens.
     if (hasUserLoggedOutRef.current) return false;
 
     googleLoginProcessingRef.current = true;
     setIsGoogleAuthInProgress(true);
     try {
-      const oauthError =
-        asString(payload.errorDescription) ||
-        asString(payload.error);
-      if (oauthError) {
-        throw new Error(oauthError);
+      const oauthError = asString(payload.errorDescription) || asString(payload.error);
+      if (oauthError) throw new Error(oauthError);
+
+      const code = asString(payload.code);
+      if (!code) {
+        throw new Error("Google sign-in callback did not include an authorization code.");
       }
 
-      let idToken = asString(payload.idToken);
-      let accessToken = asString(payload.accessToken);
-      const authCode = asString(payload.code);
-      const runtimeRedirectUri = getRuntimeGoogleRedirectUri();
+      const auth = await completeOAuthCode(code);
+      if (!auth.ok) throw new Error(auth.message || "Google sign-in failed");
 
-      if (!idToken && !accessToken && authCode) {
-        const inMemoryVerifier = asString(
-          (googleRequestRef.current as { codeVerifier?: string } | null)?.codeVerifier,
-        );
-        const storedVerifier = asString(await getSecureItem(GOOGLE_PKCE_STORAGE_KEY));
-        const codeVerifier = inMemoryVerifier || storedVerifier;
-
-        if (!codeVerifier) {
-          throw new Error("Google callback is missing PKCE verifier. Please retry sign in.");
-        }
-
-        const tokenResponse = await AuthSession.exchangeCodeAsync(
-          {
-            clientId: googleEffectiveClientId || "",
-            code: authCode,
-            redirectUri: runtimeRedirectUri,
-            extraParams: { code_verifier: codeVerifier },
-          },
-          Google.discovery,
-        );
-        idToken = asString(tokenResponse.idToken);
-        accessToken = asString(tokenResponse.accessToken);
-      }
-
-      return await finalizeGoogleLoginTokens({
-        idToken,
-        accessToken,
-        source: "oauthredirect",
-      });
+      await applyAuthSession();
+      router.replace("/(tabs)");
+      void trackFunnelStep("login", "success", { method: "google", source: "oauthredirect" });
+      return true;
     } catch (error) {
-      console.warn("[GoogleAuth] Callback login failed", error);
-      await removeSecureItem(GOOGLE_AUTH_PENDING_KEY);
+      console.warn("Google login failed", error);
+      void trackFunnelStep("login", "failed", { method: "google", reason: "oauth_error" });
+      void trackApiFailure("/auth/google", error, { stage: "google_login" });
       return false;
     } finally {
       googleLoginProcessingRef.current = false;
-      setTimeout(() => setIsGoogleAuthInProgress(false), 500);
+      setTimeout(() => setIsGoogleAuthInProgress(false), 800);
     }
   }
-
-  // Auto-complete Google login when the app resumes with a valid OAuth response.
-  // This handles the case where the browser redirect re-mounts the component.
-  useEffect(() => {
-    if (!googleResponse || googleResponse.type !== "success") return;
-    if (isLoggedIn) return; // Already logged in
-    // If user explicitly logged out, ignore the stale Google response.
-    if (hasUserLoggedOutRef.current) return;
-
-    const resultAny = googleResponse as any;
-    void completeGoogleOAuthCallback({
-      idToken: asString(
-        resultAny?.authentication?.idToken ||
-        resultAny?.params?.id_token,
-      ),
-      accessToken: asString(
-        resultAny?.authentication?.accessToken ||
-        resultAny?.params?.access_token,
-      ),
-      code: asString(resultAny?.params?.code),
-      error: asString(resultAny?.params?.error),
-      errorDescription: asString(resultAny?.params?.error_description),
-    });
-  }, [googleResponse, isLoggedIn]);
 
   const colors = themes[theme];
 
@@ -1301,6 +1101,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     loadData();
   }, []);
 
+  // Supabase owns the session lifecycle. Mirror explicit sign-outs performed
+  // outside this provider (revoked refresh token, another tab) and keep the
+  // Socket.IO handshake token fresh after a background refresh.
+  useEffect(() => {
+    const unsubscribe = onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT" && !hasUserLoggedOutRef.current) {
+        setIsLoggedIn(false);
+      }
+    });
+    return unsubscribe;
+  }, []);
+
   useEffect(() => {
     if (!isLoggedIn) return;
     void syncPushToken();
@@ -1422,8 +1234,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function refreshProfile() {
-    const me = await getMeApi();
-    const mapped = mapServerProfile(me);
+    const userId = await getCurrentUserId();
+    if (!userId) throw new Error("Not authenticated");
+    const { data, error } = await supabase
+      .from("users")
+      .select("*")
+      .eq("id", userId)
+      .single();
+    if (error) throw new Error(`Failed to load profile: ${error.message}`);
+    const mapped = mapServerProfile(data);
     setProfile(mapped);
     return mapped;
   }
@@ -1622,11 +1441,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function refreshFavorites() {
-    if (!isLoggedIn) return [];
+    const userId = await getCurrentUserId();
+    if (!userId) return [];
     try {
       const response = await getFavoritesApi();
-      setFavorites(response.map((f: any) => f.bookId));
-      return response.map((f: any) => f.bookId);
+      const ids = response.map((f: any) => String(f.id || f.bookId || "")).filter(Boolean);
+      setFavorites(ids);
+      return ids;
     } catch (error) {
       console.error("Failed to fetch favorites:", error);
       return [];
@@ -1707,10 +1528,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   async function loadData() {
     try {
-      const [savedTheme, savedOnboarding, token] = await Promise.all([
+      const [savedTheme, savedOnboarding, sessionResult] = await Promise.all([
         AsyncStorage.getItem("mk_theme"),
         AsyncStorage.getItem("mk_onboarding"),
-        getStoredAuthToken(),
+        supabase.auth.getSession(),
       ]);
 
       if (savedTheme && savedTheme in themes) {
@@ -1720,51 +1541,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       if (savedOnboarding === "true") setHasSeenOnboardingState(true);
 
-      if (token) {
-        const isLikelyJwt = token.split(".").length === 3;
-        if (!isLikelyJwt) {
-          await clearAuthToken();
-          setIsLoggedIn(false);
-          void refreshBooks().catch(() => setBooks(SEED_BOOKS));
-        } else {
-          try {
-            // Only wait for mandatory profile info to determine initial route
-            await refreshProfile();
-            setIsLoggedIn(true);
+      const session = sessionResult.data.session;
+      if (session) {
+        try {
+          // Only wait for mandatory profile info to determine initial route
+          await refreshProfile();
+          setIsLoggedIn(true);
 
-            // Fetch everything else in background to hide splash faster
-            void Promise.allSettled([
-              refreshBooks(),
-              refreshCart(),
-              refreshOrders(),
-              refreshChats(),
-              refreshNotifications(), refreshFavorites(),
-            ]).then(() => {
-              void syncPreciseLocation();
-            });
-          } catch (error) {
-            if (isAuthError(error)) {
-              // Token expired or invalid â€” silently clean up (not a real error)
-              await clearAuthToken();
-              setIsLoggedIn(false);
-              void refreshBooks().catch(() => setBooks(SEED_BOOKS));
-            } else if (isTransientNetworkError(error)) {
-              // Server is slow / cold-starting â€” keep the user logged in
-              // optimistically and retry profile fetch in the background.
-              console.warn("Server unreachable during startup, keeping session optimistic:", error instanceof Error ? error.message : error);
-              setIsLoggedIn(true);
-              void refreshBooks().catch(() => setBooks(SEED_BOOKS));
-              // Retry profile fetch after a delay
-              setTimeout(() => {
-                void refreshProfile().catch(() => { });
-              }, 5000);
-            } else {
-              // Unknown error â€” clear auth as a safety measure.
-              console.warn("Profile validation failed. Forcing login:", error instanceof Error ? error.message : error);
-              await clearAuthToken();
-              setIsLoggedIn(false);
-              void refreshBooks().catch(() => setBooks(SEED_BOOKS));
-            }
+          // Fetch everything else in background to hide splash faster
+          void Promise.allSettled([
+            refreshBooks(),
+            refreshCart(),
+            refreshOrders(),
+            refreshChats(),
+            refreshNotifications(), refreshFavorites(),
+          ]).then(() => {
+            void syncPreciseLocation();
+          });
+        } catch (error) {
+          if (isAuthError(error)) {
+            // Session/row rejected by the backend; clear it so the UI is truthful.
+            await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+            setIsLoggedIn(false);
+            void refreshBooks().catch(() => setBooks(SEED_BOOKS));
+          } else if (isTransientNetworkError(error)) {
+            // Supabase is slow / offline â€” keep the user logged in optimistically
+            // and retry the profile fetch in the background.
+            console.warn("Profile service unreachable during startup, keeping session optimistic:", error instanceof Error ? error.message : error);
+            setIsLoggedIn(true);
+            void refreshBooks().catch(() => setBooks(SEED_BOOKS));
+            setTimeout(() => {
+              void refreshProfile().catch(() => { });
+            }, 5000);
+          } else {
+            console.warn("Profile validation failed, keeping Supabase session:", error instanceof Error ? error.message : error);
+            setIsLoggedIn(true);
+            void refreshBooks().catch(() => setBooks(SEED_BOOKS));
           }
         }
       } else {
@@ -1821,32 +1633,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void trackFunnelStep("login", "started", { method: "password" });
     hasUserLoggedOutRef.current = false;
     try {
-      const response = await loginApi(email, password);
-      if (!response.token) {
-        void trackFunnelStep("login", "failed", { reason: "missing_token" });
+      const auth = await signInWithEmail(email, password);
+      if (!auth.ok) {
+        void trackFunnelStep("login", "failed", { reason: auth.reason || "auth_error", durationMs: Date.now() - startedAt });
+        if (auth.message) console.warn(`[Auth] Sign-in rejected: ${auth.message}`);
         return false;
       }
-      await setAuthToken(response.token);
-      if (response.refreshToken) {
-        await setRefreshToken(response.refreshToken);
-      }
-      await refreshProfile();
-      setIsLoggedIn(true);
+      await applyAuthSession();
       void trackFunnelStep("login", "success", { durationMs: Date.now() - startedAt });
-      // Load other data in background â€” don't block login UX
-      void Promise.allSettled([
-        refreshBooks(),
-        refreshCart(),
-        refreshOrders(),
-        refreshChats(),
-        refreshNotifications(), refreshFavorites(),
-      ]).then(() => {
-        void syncPreciseLocation();
-      });
       return true;
     } catch (error) {
       void trackFunnelStep("login", "failed", { reason: "api_error", durationMs: Date.now() - startedAt });
-      void trackApiFailure("/api/auth/login", error, { stage: "login" });
+      void trackApiFailure("/auth/login", error, { stage: "login" });
       return false;
     }
   }
@@ -1860,16 +1658,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void trackButtonClick("signup_submit", { screenName: "/signup" });
     void trackFunnelStep("signup", "started");
     try {
-      const response = await signupApi(name, email, password);
-      const success = Boolean(response.verificationRequired);
-      void trackFunnelStep("signup", success ? "success" : "failed", { durationMs: Date.now() - startedAt });
-      return success;
+      const auth = await signUpWithEmail(name, email, password);
+      if (!auth.ok) {
+        void trackFunnelStep("signup", "failed", { reason: auth.reason || "auth_error", durationMs: Date.now() - startedAt });
+        if (auth.message) console.warn(`[Auth] Sign-up rejected: ${auth.message}`);
+        return false;
+      }
+      // When email confirmation is disabled in Supabase the sign-up already returns a
+      // session; treat that as a completed login instead of asking for an OTP.
+      const { data } = await supabase.auth.getSession();
+      if (data.session) await applyAuthSession();
+      void trackFunnelStep("signup", "success", { durationMs: Date.now() - startedAt });
+      return true;
     } catch (error) {
       console.error("Signup failed", error);
       void trackFunnelStep("signup", "failed", { reason: "api_error", durationMs: Date.now() - startedAt });
-      void trackApiFailure("/api/auth/signup", error, { stage: "signup" });
+      void trackApiFailure("/auth/signup", error, { stage: "signup" });
       return false;
     }
+  }
+
+  async function verifySignupOtp(email: string, code: string): Promise<{ ok: boolean; message?: string }> {
+    const auth = await verifyEmailOtp(email, code, "signup");
+    if (!auth.ok) return { ok: false, message: auth.message };
+    await applyAuthSession();
+    void trackFunnelStep("signup_verification", "success");
+    return { ok: true };
+  }
+
+  async function resendSignupCode(email: string): Promise<{ ok: boolean; message?: string }> {
+    const auth = await resendSignupOtp(email);
+    return auth.ok ? { ok: true } : { ok: false, message: auth.message };
   }
 
   async function googleLogin(): Promise<boolean> {
@@ -1877,320 +1696,56 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void trackButtonClick("google_login_submit", { screenName: "/login" });
     void trackFunnelStep("login", "started", { method: "google" });
     googleLoginProcessingRef.current = true;
-    // User is explicitly starting a new login â€” clear the logout guard.
     hasUserLoggedOutRef.current = false;
     setIsGoogleAuthInProgress(true);
     try {
-      const hasGoogleClientId = Boolean(googleEffectiveClientId);
-
-      if (!hasGoogleClientId) {
-        if (process.env.NODE_ENV !== "production") {
-          console.warn("Using dev mockup login because client IDs are missing");
-          const email = await getStableSocialEmail("google");
-          const devResponse = await socialLoginApi("google", { email, name: "Google User" });
-          await setAuthToken(devResponse.token);
-          if (devResponse.refreshToken) {
-            await setRefreshToken(devResponse.refreshToken);
-          }
-          setHasSeenOnboardingState(true);
-          await AsyncStorage.setItem("mk_onboarding", "true");
-          await refreshProfile();
-          setIsLoggedIn(true);
-          router.replace("/(tabs)");
-          await Promise.allSettled([
-            refreshBooks(),
-            refreshCart(),
-            refreshOrders(),
-            refreshChats(),
-            refreshNotifications(), refreshFavorites(),
-          ]);
-          await syncPreciseLocation();
-          return true;
-        }
-        throw new Error("Google OAuth client IDs are missing in environment variables");
+      const url = await startOAuth("google");
+      if (!url) {
+        throw new Error("Google sign-in is not configured. Enable the Google provider in Supabase Auth.");
       }
 
-      await setSecureItem(GOOGLE_AUTH_PENDING_KEY, String(Date.now()));
-
-      // â”€â”€â”€ Direct browser-based OAuth for Android / Expo Go â”€â”€â”€
-      // Google's implicit grant (response_type=id_token) requires a Web-type
-      // OAuth client ID and an HTTPS redirect URI. The Android client ID and
-      // exp:// scheme are NOT supported for this flow.
-      if (useDirectBrowserAuth) {
-        const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
-        // Must use the WEB client ID for implicit grant (id_token)
-        const directClientId = googleWebClientId || googleEffectiveClientId || "";
-        // We use the Render backend as the OAuth redirect proxy.
-        // This is necessary because auth.expo.io is blocked by some ISPs.
-        // The backend server will receive the Google redirect and then bounce
-        // back to our app's deep link (or Expo Go).
-        const directRedirectUri = "https://merokitab.onrender.com/oauthredirect";
-        const googleAuthUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-        googleAuthUrl.searchParams.set("client_id", directClientId);
-        googleAuthUrl.searchParams.set("redirect_uri", directRedirectUri);
-        // We use code flow rather than implicit (id_token) because fragments (#)
-        // are often lost during server redirects, while query params (?) are preserved.
-        // In this implementation, the backend gets the token or code and passes it back.
-        // However, to keep this client minimally changed, we still request id_token
-        // and let the server append it. But remember implicit grant fragments drop.
-        // For maximum compatibility with a custom server proxy:
-        googleAuthUrl.searchParams.set("response_type", "id_token");
-        googleAuthUrl.searchParams.set("scope", "openid profile email");
-        googleAuthUrl.searchParams.set("nonce", nonce);
-        
-        // Pass the return deep link in the state parameter.
-        // The backend /oauthredirect endpoint reads this and redirects back.
-        const returnUrl = AuthSession.makeRedirectUri({ path: "oauthredirect" });
-        const stateStr = `${returnUrl}?nonce=${nonce}`;
-        googleAuthUrl.searchParams.set("state", stateStr);
-
-        developmentLog("Starting direct browser auth via web client", {
-          directRedirectUri,
-          clientId: directClientId,
-          authUrl: googleAuthUrl.toString(),
-        });
-
-        const browserResult = await WebBrowser.openAuthSessionAsync(
-          googleAuthUrl.toString(),
-          directRedirectUri,
-        );
-
-        if (browserResult.type !== "success") {
-          const detail = browserResult.type;
-          if (detail === "cancel" || detail === "dismiss") {
-            await removeSecureItem(GOOGLE_AUTH_PENDING_KEY);
-            return false;
-          }
-          return false;
-        }
-
-        // Parse id_token from the redirect URL fragment (hash)
-        const resultUrl = (browserResult as { url?: string }).url || "";
-        const hashFragment = resultUrl.includes("#") ? resultUrl.split("#")[1] : "";
-        const queryFragment = resultUrl.includes("?") ? resultUrl.split("?")[1]?.split("#")[0] : "";
-        const fragmentParams = new URLSearchParams(hashFragment || queryFragment || "");
-
-        const idToken = fragmentParams.get("id_token") || "";
-        const accessToken = fragmentParams.get("access_token") || "";
-        const resultError = fragmentParams.get("error") || "";
-
-        if (resultError) {
-          throw new Error(fragmentParams.get("error_description") || resultError);
-        }
-
-        if (!idToken && !accessToken) {
-          throw new Error("Google sign-in did not return tokens. Please check your Google OAuth configuration.");
-        }
-
-        if (shouldLogGoogleAuthDebug) {
-          console.log("[GoogleAuthDebug] direct-browser-result", {
-            hasIdToken: Boolean(idToken),
-            hasAccessToken: Boolean(accessToken),
-          });
-        }
-
-        return await finalizeGoogleLoginTokens({
-          idToken,
-          accessToken,
-          source: "manual-flow",
-        });
+      // On web the OAuth round-trip leaves the SPA and comes back through /oauthredirect;
+      // on native the in-app browser returns the deep link here directly.
+      if (isWeb) {
+        const browser = globalThis as unknown as { location?: { assign: (url: string) => void } };
+        browser.location?.assign(url);
+        return true;
       }
 
-      // â”€â”€â”€ Hook-based flow for Web & iOS â”€â”€â”€
-      // Wait for the Google OAuth request to become FULLY ready (up to 8 seconds).
-      const MAX_WAIT_RETRIES = 40;
-      const WAIT_DELAY_MS = 200;
-      let readyRequest = googleRequestRef.current;
-      const hasUrl = (r: typeof readyRequest) =>
-        Boolean(r && (r as { url?: string }).url);
-
-      if (!hasUrl(readyRequest)) {
-        for (let attempt = 0; attempt < MAX_WAIT_RETRIES; attempt++) {
-          await new Promise((r) => setTimeout(r, WAIT_DELAY_MS));
-          readyRequest = googleRequestRef.current;
-          if (hasUrl(readyRequest)) break;
-        }
-      }
-      if (!readyRequest) {
-        throw new Error(
-          "Google OAuth is still initialising. Please check your internet connection and try again in a few seconds.",
-        );
-      }
-      const initialCodeVerifier = asString((readyRequest as { codeVerifier?: string } | null)?.codeVerifier);
-      if (initialCodeVerifier) {
-        await setSecureItem(GOOGLE_PKCE_STORAGE_KEY, initialCodeVerifier);
-      } else {
-        await removeSecureItem(GOOGLE_PKCE_STORAGE_KEY);
-      }
-      const runtimeRedirectUri = asString(
-        (readyRequest as { redirectUri?: string } | null)?.redirectUri,
-        getRuntimeGoogleRedirectUri(),
-      );
-
-      if (shouldLogGoogleAuthDebug) {
-        console.log("[GoogleAuthDebug] before-prompt", {
-          isExpoGo,
-          useDirectBrowserAuth,
-          isWeb,
-          effectiveClientId: googleEffectiveClientId,
-          redirectUri: runtimeRedirectUri,
-          requestUrl: asString((readyRequest as { url?: string } | null)?.url),
-        });
+      const result = await openOAuthUrl(url);
+      if (result.type !== "success" || !("url" in result) || !result.url) {
+        if (result.type === "cancel" || result.type === "dismiss") return false;
+        throw new Error("Google sign-in did not return an authorization code.");
       }
 
-      // Retry promptAsync up to 4 times in case the request is still loading internally.
-      let authResult: AuthSession.AuthSessionResult;
-      const PROMPT_MAX_RETRIES = 4;
-      const PROMPT_RETRY_DELAY = 2000;
-      for (let attempt = 0; ; attempt++) {
-        try {
-          authResult = await googlePromptAsyncRef.current();
-          break;
-        } catch (promptError) {
-          const msg = promptError instanceof Error ? promptError.message : "";
-          const isNotReady = msg.includes("finished loading") || msg.includes("not ready");
-          if (isNotReady && attempt < PROMPT_MAX_RETRIES) {
-            await new Promise((r) => setTimeout(r, PROMPT_RETRY_DELAY));
-            readyRequest = googleRequestRef.current || readyRequest;
-            continue;
-          }
-          throw promptError;
-        }
-      }
-      if (shouldLogGoogleAuthDebug) {
-        console.log("[GoogleAuthDebug] prompt-result", {
-          type: authResult?.type,
-          params: (authResult as { params?: Record<string, unknown> } | null)?.params || null,
-          hasAuthentication: Boolean((authResult as { authentication?: unknown } | null)?.authentication),
-        });
-      }
-      if (authResult.type !== "success") {
-        const detail = asString((authResult as Record<string, unknown>)?.type, "cancelled");
-        if (detail === "cancel" || detail === "dismiss") {
-          await removeSecureItem(GOOGLE_AUTH_PENDING_KEY);
-          return false;
-        }
-        const googleResponseAny = googleResponse as unknown as {
-          error?: { message?: string };
-        } | null;
-        const authParamsAny = (authResult as unknown as {
-          params?: Record<string, unknown>;
-        } | null)?.params;
-        const responseError =
-          asString(googleResponseAny?.error?.message) ||
-          asString(authParamsAny?.error_description) ||
-          asString(authParamsAny?.error);
-        if (responseError) throw new Error(responseError);
-        return false;
-      }
+      const auth = await completeOAuth(result.url);
+      if (!auth.ok) throw new Error(auth.message || "Google sign-in failed");
 
-      const authResultAny = authResult as any;
-      let idToken = asString(
-        authResultAny?.authentication?.idToken ||
-        authResultAny?.params?.id_token,
-      );
-      let accessToken = asString(
-        authResultAny?.authentication?.accessToken ||
-        authResultAny?.params?.access_token,
-      );
-      const authCode = asString(authResultAny?.params?.code);
-
-      // Web/iOS flow may return an auth code that needs explicit exchange.
-      if (!idToken && !accessToken && authCode) {
-        const codeVerifier = asString((readyRequest as { codeVerifier?: string } | null)?.codeVerifier);
-        if (!codeVerifier) {
-          throw new Error("Missing PKCE code verifier for Google OAuth exchange.");
-        }
-
-        if (shouldLogGoogleAuthDebug) {
-          console.log("[GoogleAuthDebug] exchange-code", {
-            hasCode: Boolean(authCode),
-            hasCodeVerifier: Boolean(codeVerifier),
-            clientId: googleEffectiveClientId,
-            redirectUri: runtimeRedirectUri,
-          });
-        }
-
-        let tokenResponse: AuthSession.TokenResponse;
-        try {
-          tokenResponse = await AuthSession.exchangeCodeAsync(
-            {
-              clientId: googleEffectiveClientId || "",
-              code: authCode,
-              redirectUri: runtimeRedirectUri,
-              extraParams: { code_verifier: codeVerifier },
-            },
-            Google.discovery,
-          );
-        } catch (exchangeError) {
-          const err = exchangeError as {
-            code?: string;
-            message?: string;
-            params?: Record<string, unknown>;
-            response?: { status?: number };
-          };
-          if (shouldLogGoogleAuthDebug) {
-            console.error("[GoogleAuthDebug] exchange-failed", {
-              code: err?.code,
-              message: err?.message,
-              params: err?.params || null,
-              status: err?.response?.status || null,
-              clientId: googleEffectiveClientId,
-              redirectUri: runtimeRedirectUri,
-            });
-          }
-          const details =
-            asString(err?.params?.error_description) ||
-            asString(err?.params?.error) ||
-            asString(err?.message) ||
-            "Token exchange failed";
-          throw new Error(`Google token exchange failed: ${details}`);
-        }
-
-        idToken = asString(tokenResponse.idToken);
-        accessToken = asString(tokenResponse.accessToken);
-        if (shouldLogGoogleAuthDebug) {
-          console.log("[GoogleAuthDebug] exchange-result", {
-            hasIdToken: Boolean(idToken),
-            hasAccessToken: Boolean(accessToken),
-          });
-        }
-      }
-
-      if (!idToken && !accessToken) {
-        throw new Error("Google sign-in did not return tokens. Check client IDs and redirect URIs.");
-      }
-
-      return await finalizeGoogleLoginTokens({
-        idToken,
-        accessToken,
-        source: "manual-flow",
-      });
+      await applyAuthSession();
+      router.replace("/(tabs)");
+      void trackFunnelStep("login", "success", { method: "google" });
+      return true;
     } catch (error) {
       console.warn("Google login failed", error);
       void trackFunnelStep("login", "failed", { method: "google", reason: "oauth_error" });
-      void trackApiFailure("/api/auth/social", error, { stage: "google_login" });
-      await removeSecureItem(GOOGLE_AUTH_PENDING_KEY);
+      void trackApiFailure("/auth/google", error, { stage: "google_login" });
       return false;
     } finally {
       googleLoginProcessingRef.current = false;
-      // Small delay ensures navigation and context state stabilize before lifting the guard
       setTimeout(() => setIsGoogleAuthInProgress(false), 800);
     }
   }
 
   async function logout() {
-    // Mark that the user explicitly logged out so the Google OAuth
-    // auto-complete effect does not re-login with stale tokens.
+    // Mark the explicit logout so a stale OAuth callback cannot sign the user back in.
     hasUserLoggedOutRef.current = true;
     disconnectRealtime();
-    // Best-effort server-side revocation of the refresh token before clearing.
-    const storedRefreshToken = await getStoredRefreshToken();
-    if (storedRefreshToken) {
-      void logoutApi(storedRefreshToken).catch(() => {});
+    try {
+      const auth = await supabaseSignOut();
+      if (!auth.ok) console.warn(`[Auth] Sign-out failed: ${auth.message}`);
+    } catch (error) {
+      console.warn("[Auth] Sign-out failed", error);
     }
-    await clearAuthToken();
-    await clearStoredRefreshToken();
     await AsyncStorage.removeItem(PUSH_TOKEN_CACHE_KEY);
     setIsLoggedIn(false);
     setCart([]);
@@ -2485,10 +2040,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
       imageUri: !hasNewLocalAvatar ? (nextImage || profile.imageUri) : profile.imageUri,
     };
 
+    const userId = await getCurrentUserId();
     try {
-      const updated = await updateProfileApi(payload);
-      const mapped = mapServerProfile(updated);
+      if (!userId) throw new Error("Not authenticated");
+      const { data, error } = await supabase
+        .from("users")
+        .update({
+          name: payload.name,
+          phone: payload.phone,
+          address: payload.address,
+          location_name: payload.address,
+          bio: payload.bio,
+        })
+        .eq("id", userId)
+        .select("*")
+        .single();
+      if (error) throw new Error(error.message);
+      const mapped = mapServerProfile(data);
       mappedProfile = { ...mappedProfile, ...mapped };
+      try {
+        await updateProfileApi(payload);
+      } catch (error) {
+        console.warn(
+          "[Profile] Local mirror sync failed:",
+          error instanceof Error ? error.message : error,
+        );
+      }
     } catch (error) {
       console.error("Profile update failed", error);
     }
@@ -2500,6 +2077,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (avatarUrl) {
           mappedProfile.imageUri = avatarUrl;
           avatarUploaded = true;
+          if (userId) {
+            const { error } = await supabase
+              .from("users")
+              .update({ avatar_url: avatar.avatar_url })
+              .eq("id", userId);
+            if (error) console.warn(`[Profile] Avatar URL not saved to Supabase: ${error.message}`);
+          }
         }
       } catch (error) {
         avatarError = error instanceof Error ? error.message : "Avatar upload failed";
@@ -2838,14 +2422,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     updateProfile,
     verifyPhoneSendCode,
     verifyPhoneCheckCode,
-    getStoredAuthToken: async () => {
-      const token = await getStoredAuthToken();
-      return token;
-    },
-    getMeApi: async () => {
-      const me = await getMeApi();
-      return mapServerProfile(me);
-    },
+    verifySignupOtp,
+    resendSignupCode,
   }), [
     profile,
     theme,
@@ -2864,6 +2442,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     updateProfile,
     verifyPhoneSendCode,
     verifyPhoneCheckCode,
+    verifySignupOtp,
+    resendSignupCode,
   ]);
 
   const booksValue = useMemo<BooksStateValue>(() => ({

@@ -1,9 +1,13 @@
 /**
  * @module middleware
  * Shared Express middleware for authentication and authorization.
+ *
+ * Authentication is Supabase Auth. The mobile app sends the Supabase access token as the bearer
+ * token; this server validates it against the project's /auth/v1/user endpoint and uses the
+ * returned user id. The server never holds the JWT signing secret, and identities are cached for
+ * a minute so a burst of API calls does not produce a burst of Auth round-trips.
  */
 import type { Request, Response, NextFunction } from "express";
-import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { db } from "../database";
 import { asBooleanDbFlag } from "./helpers";
@@ -15,99 +19,158 @@ declare module "express-serve-static-core" {
   }
 }
 
+export const IS_PRODUCTION = process.env.NODE_ENV === "production";
 
-const IS_PRODUCTION = process.env.NODE_ENV === "production";
-const MIN_JWT_SECRET_LENGTH = 32;
+const TOKEN_CACHE_TTL_MS = 60_000;
+const TOKEN_CACHE_MAX_ENTRIES = 5_000;
+const identityCache = new Map<string, { userId: string; expiresAt: number }>();
+const mirroredUserIds = new Set<string>();
 
-let JWT_SECRET = process.env.JWT_SECRET?.trim() || "";
-if (!JWT_SECRET) {
-  if (IS_PRODUCTION) {
-    throw new Error(`FATAL: JWT_SECRET environment variable is required in production. Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`);
-  }
-  // Non-production: if JWT_SECRET not set, generate an ephemeral random value.
-  // No hardcoded string literal is used — avoids secret-in-source.
-  // Warn so developer knows to set a stable value for persistent sessions.
-  if (process.env.NODE_ENV === "test") {
-    // Test must set JWT_SECRET explicitly via .env.test; warn if missing but allow ephemeral fallback for unit logic
-    JWT_SECRET = crypto.randomBytes(32).toString("hex");
-    console.warn("WARNING: JWT_SECRET not set in test — using ephemeral random secret. Set JWT_SECRET in .env.test for deterministic tests.");
-  } else {
-    JWT_SECRET = crypto.randomBytes(32).toString("hex");
-    console.warn("WARNING: JWT_SECRET not set — using ephemeral random secret for this run. Set JWT_SECRET in .env for stable sessions.");
-  }
-}
-if (IS_PRODUCTION && JWT_SECRET.length < MIN_JWT_SECRET_LENGTH) {
-  throw new Error(`FATAL: JWT_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters in production`);
+function supabaseConfig() {
+  return {
+    url: (process.env.SUPABASE_URL || process.env.EXPO_PUBLIC_SUPABASE_URL || "").replace(/\/+$/, ""),
+    anonKey: process.env.SUPABASE_ANON_KEY || process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || "",
+  };
 }
 
-export { JWT_SECRET, IS_PRODUCTION };
+function tokenCacheKey(token: string) {
+  return crypto.createHash("sha256").update(token).digest("base64url");
+}
+
+/** Returns the Supabase user id, null for a rejected token, and throws when validation is impossible. */
+export async function verifySupabaseAccessToken(token: string): Promise<string | null> {
+  const { url, anonKey } = supabaseConfig();
+  if (!url || !anonKey) {
+    throw new Error(
+      "Supabase auth is not configured on the server (set SUPABASE_URL and SUPABASE_ANON_KEY)",
+    );
+  }
+
+  const cacheKey = tokenCacheKey(token);
+  const cached = identityCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.userId;
+
+  const response = await fetch(`${url}/auth/v1/user`, {
+    headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+
+  if (response.status === 401 || response.status === 403) return null;
+  if (!response.ok) {
+    throw new Error(`Supabase token validation failed (${response.status})`);
+  }
+
+  const data = (await response.json()) as { id?: unknown };
+  const userId = typeof data?.id === "string" ? data.id : null;
+  if (!userId) return null;
+
+  if (identityCache.size >= TOKEN_CACHE_MAX_ENTRIES) identityCache.clear();
+  identityCache.set(cacheKey, { userId, expiresAt: Date.now() + TOKEN_CACHE_TTL_MS });
+  return userId;
+}
+
+function bearerToken(req: Request) {
+  return req.headers.authorization?.replace(/^Bearer\s+/i, "").trim() || "";
+}
+
+function tokenClaims(token: string) {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split(".")[1] || "", "base64url").toString("utf8"));
+    const meta = payload?.user_metadata || {};
+    return {
+      email: typeof payload?.email === "string" ? payload.email : "",
+      name: typeof meta.name === "string" ? meta.name : typeof meta.full_name === "string" ? meta.full_name : "",
+    };
+  } catch {
+    return { email: "", name: "" };
+  }
+}
 
 /**
- * Requires a valid JWT token. Sets `req.userId` on success.
+ * Legacy Express tables (books, chats, orders…) key rows by the local users.id, so a Supabase
+ * signup must be mirrored there on first authenticated use. The Supabase users table stays the
+ * source of truth for the profile; this row only keeps foreign-key-style references resolvable.
+ */
+async function ensureLocalUserRow(userId: string, token: string) {
+  if (mirroredUserIds.has(userId)) return;
+  const existing = await db.prepare("SELECT 1 FROM users WHERE id = ?").get(userId);
+  if (!existing) {
+    const { email, name } = tokenClaims(token);
+    try {
+      await db.prepare(`
+        INSERT INTO users (id, user_id, email, password, name, email_verified, auth_provider)
+        VALUES (?, ?, ?, '', ?, 1, 'supabase')
+      `).run(userId, userId, email || `${userId}@supabase.local`, name || (email ? email.split("@")[0] : "User"));
+    } catch (error) {
+      console.error(
+        "Failed to mirror Supabase user into local users table:",
+        error instanceof Error ? error.message : error,
+      );
+      return;
+    }
+  }
+  mirroredUserIds.add(userId);
+}
+
+/**
+ * Requires a valid Supabase session. Sets `req.userId` on success.
  */
 export async function authMiddleware(req: Request, res: Response, next: NextFunction) {
-  // Auth is Bearer-header only. Do NOT fall back to cookies — cookies would require httpOnly/secure/sameSite and are not issued by this server.
-  const token = req.headers.authorization?.replace("Bearer ", "");
+  const token = bearerToken(req);
   if (!token) return res.status(401).json({ error: "Not authenticated" });
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
-    if (decoded.tokenVersion !== undefined) {
-      const user = await db.prepare("SELECT token_version FROM users WHERE id = ?").get(decoded.userId as string);
-      if (!user || user.token_version !== decoded.tokenVersion) {
-        return res.status(401).json({ error: "Session expired, please login again" });
-      }
-    }
-    req.userId = decoded.userId as string;
+    const userId = await verifySupabaseAccessToken(token);
+    if (!userId) return res.status(401).json({ error: "Invalid token" });
+    await ensureLocalUserRow(userId, token);
+    req.userId = userId;
     next();
-  } catch {
-    return res.status(401).json({ error: "Invalid token" });
+  } catch (error) {
+    console.error(
+      "Auth verification unavailable:",
+      error instanceof Error ? error.message : error,
+    );
+    return res.status(503).json({ error: "Authentication service unavailable" });
   }
 }
 
 /**
- * Requires a valid JWT token AND admin privileges.
+ * Requires a valid Supabase session AND admin privileges.
  */
 export async function adminMiddleware(req: Request, res: Response, next: NextFunction) {
-  const token = req.headers.authorization?.replace("Bearer ", "");
+  const token = bearerToken(req);
   if (!token) return res.status(401).json({ error: "Not authenticated" });
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
-    const userId = decoded.userId as string;
+    const userId = await verifySupabaseAccessToken(token);
+    if (!userId) return res.status(401).json({ error: "Invalid token" });
 
-    const user = await db.prepare("SELECT is_admin, token_version FROM users WHERE id = ?").get(userId);
+    const user = await db.prepare("SELECT is_admin FROM users WHERE id = ?").get(userId);
     if (!user) return res.status(401).json({ error: "Invalid token" });
-    if (decoded.tokenVersion !== undefined && user.token_version !== decoded.tokenVersion) {
-      return res.status(401).json({ error: "Session expired, please login again" });
-    }
     if (!asBooleanDbFlag(user.is_admin)) {
       return res.status(403).json({ error: "Admin access required" });
     }
 
     req.userId = userId;
     next();
-  } catch {
-    return res.status(401).json({ error: "Invalid token" });
+  } catch (error) {
+    console.error(
+      "Auth verification unavailable:",
+      error instanceof Error ? error.message : error,
+    );
+    return res.status(503).json({ error: "Authentication service unavailable" });
   }
 }
 
 /**
- * Optionally extracts userId from JWT if present (does not require auth).
+ * Optionally extracts userId from a Supabase session if present (does not require auth).
  */
 export async function optionalAuth(req: Request, _res: Response, next: NextFunction) {
-  const token = req.headers.authorization?.replace("Bearer ", "");
+  const token = bearerToken(req);
   if (token) {
     try {
-      const decoded = jwt.verify(token, JWT_SECRET) as jwt.JwtPayload;
-      if (decoded.tokenVersion !== undefined) {
-        const user = await db.prepare("SELECT token_version FROM users WHERE id = ?").get(decoded.userId as string);
-        if (user && user.token_version === decoded.tokenVersion) {
-          req.userId = decoded.userId as string;
-        }
-      } else {
-        req.userId = decoded.userId as string;
-      }
+      const userId = await verifySupabaseAccessToken(token);
+      if (userId) req.userId = userId;
     } catch {
-      // Token invalid; continue as unauthenticated
+      // Validation unavailable or token invalid; continue as unauthenticated.
     }
   }
   next();
@@ -122,8 +185,7 @@ export function cacheMiddleware(ttlSeconds: number) {
     if (req.method !== "GET") {
       return next();
     }
-    
-    // Generate cache key
+
     const prefix = "cache:";
     const userSuffix = req.userId ? `:${req.userId}` : "";
     const key = `${prefix}${req.originalUrl}${userSuffix}`;
@@ -134,18 +196,16 @@ export function cacheMiddleware(ttlSeconds: number) {
         return res.json(cachedResponse);
       }
 
-      // Hijack res.json to cache the output before sending
       const originalJson = res.json.bind(res);
       res.json = (body: any) => {
-        // Prevent caching error responses implicitly (optional, but good practice). Or just let it do it if that's intended.
         if (res.statusCode >= 200 && res.statusCode < 300) {
-           void setCache(key, body, ttlSeconds);
+          void setCache(key, body, ttlSeconds);
         }
         return originalJson(body);
       };
 
       next();
-    } catch (err) {
+    } catch {
       next();
     }
   };

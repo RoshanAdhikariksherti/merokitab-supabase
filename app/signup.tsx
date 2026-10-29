@@ -9,7 +9,6 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
-import { resendVerificationApi, verifyEmailApi } from "@/lib/mobile-api";
 import { trackButtonClick, trackFunnelStep } from "@/lib/analytics";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
@@ -35,28 +34,29 @@ function Field({ icon, placeholder, value, onChangeText, secureTextEntry, keyboa
   );
 }
 
+// Supabase email OTPs are 6–10 digits depending on project config (this project issues 8).
+const OTP_LENGTH = 8;
+
 function OtpInput({ value, onChange, colors }: { value: string; onChange: (v: string) => void; colors: any }) {
-  const ref0 = useRef<TextInput>(null), ref1 = useRef<TextInput>(null), ref2 = useRef<TextInput>(null);
-  const ref3 = useRef<TextInput>(null), ref4 = useRef<TextInput>(null), ref5 = useRef<TextInput>(null);
-  const refs = [ref0, ref1, ref2, ref3, ref4, ref5];
-  const digits = value.padEnd(6, " ").split("").slice(0, 6);
+  const refs = useRef<Array<TextInput | null>>([]);
+  const digits = value.padEnd(OTP_LENGTH, " ").split("").slice(0, OTP_LENGTH);
   function handleKey(idx: number, char: string) {
     const clean = char.replace(/[^0-9]/g, "").slice(-1);
-    const arr = value.padEnd(6, "").split("");
+    const arr = value.padEnd(OTP_LENGTH, "").split("");
     if (clean) {
       arr[idx] = clean;
       onChange(arr.join("").replace(/ /g, ""));
-      if (idx < 5) refs[idx + 1].current?.focus();
+      if (idx < OTP_LENGTH - 1) refs.current[idx + 1]?.focus();
     } else {
       arr[idx] = "";
       onChange(arr.join("").replace(/ /g, ""));
-      if (idx > 0) refs[idx - 1].current?.focus();
+      if (idx > 0) refs.current[idx - 1]?.focus();
     }
   }
   return (
     <View style={otp.row}>
       {digits.map((d, i) => (
-        <TextInput key={i} ref={refs[i]}
+        <TextInput key={i} ref={el => { refs.current[i] = el; }}
           style={[otp.box, { borderColor: d.trim() ? colors.primary : colors.border, backgroundColor: colors.inputBg, color: colors.textPrimary }]}
           value={d.trim()} onChangeText={c => handleKey(i, c)}
           maxLength={1} keyboardType="numeric" textAlign="center" />
@@ -69,9 +69,9 @@ type Step = "form" | "verify";
 
 export default function SignupScreen() {
   const params = useLocalSearchParams<{ token?: string; email?: string }>();
-  const prefilledOtp = (typeof params.token === "string" ? params.token : "").replace(/\D/g, "").slice(0, 6);
+  const prefilledOtp = (typeof params.token === "string" ? params.token : "").replace(/\D/g, "").slice(0, 8);
   const prefilledEmail = typeof params.email === "string" ? params.email.trim() : "";
-  const { signup, googleLogin, colors } = useSessionState();
+  const { signup, googleLogin, verifySignupOtp, resendSignupCode, colors } = useSessionState();
   const { showToast, showSuccess } = useMUI();
   const [name, setName] = useState(""); const [email, setEmail] = useState(prefilledEmail); const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -151,16 +151,17 @@ export default function SignupScreen() {
     void trackButtonClick("signup_verify_submit", { screenName: "/signup" });
     if (otp.length < 6) {
       void trackFunnelStep("signup_verification", "validation_failed", { reason: "otp_too_short" });
-      showToast("Enter the 6-digit code.", "warning");
+      showToast("Enter the code from your email.", "warning");
       return;
     }
     setVerifying(true);
     try {
-      await verifyEmailApi(otp);
+      const result = await verifySignupOtp(email.trim(), otp);
+      if (!result.ok) throw new Error(result.message || "Verification failed");
       verificationCompletedRef.current = true;
       void trackFunnelStep("signup_verification", "success");
       showSuccess("Verified! 🎉", "Your email is confirmed. Welcome to Mero Kitab!");
-      setTimeout(() => router.replace("/login"), 2200);
+      setTimeout(() => router.replace("/(tabs)"), 2200);
     } catch {
       void trackFunnelStep("signup_verification", "failed", { reason: "invalid_or_expired_code" });
       showToast("Invalid or expired code. Try again.", "error");
@@ -177,7 +178,8 @@ export default function SignupScreen() {
     }
     setResending(true);
     try {
-      await resendVerificationApi(email.trim());
+      const result = await resendSignupCode(email.trim());
+      if (!result.ok) throw new Error(result.message || "Could not resend verification code.");
       showToast("Code resent to " + email, "info");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not resend verification code.";
@@ -220,10 +222,10 @@ export default function SignupScreen() {
               <Text style={[s.verifySub, { color: colors.textSecondary }]}>
                 {email ? (
                   <>
-                    We sent a 6-digit code to{"\n"}
+                    We sent a verification code to{"\n"}
                     <Text style={[s.verifyEmailText, { color: colors.primary }]}>{email}</Text>
                   </>
-                ) : "Enter the 6-digit code from your email."}
+                ) : "Enter the verification code from your email."}
               </Text>
               <OtpInput value={otp} onChange={setOtp} colors={colors} />
               <Pressable style={[s.btn, { backgroundColor: colors.primary, opacity: verifying ? 0.8 : 1 }]} onPress={handleVerify} disabled={verifying}>

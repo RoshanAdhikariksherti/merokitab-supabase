@@ -206,7 +206,7 @@ export default function BrowseScreen() {
         <View style={styles.headerTitleRow}>
           <Text style={[styles.title, { color: colors.textPrimary }]}>Browse</Text>
           <View style={[styles.badge, { backgroundColor: colors.tag }]}>
-            <Text style={[styles.badgeText, { color: colors.primary }]}>{filtered.length} items</Text>
+            <Text style={[styles.badgeText, { color: colors.primary }]}>{filtered.length} {filtered.length === 1 ? "item" : "items"}</Text>
           </View>
         </View>
 

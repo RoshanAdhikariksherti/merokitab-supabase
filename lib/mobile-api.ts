@@ -1,118 +1,20 @@
-import * as SecureStore from "expo-secure-store";
-import { Platform } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getApiUrlCandidates, markApiBaseUrlHealthy, getApiUrl } from "@/lib/query-client";
 import { optimizeImageForUpload, optimizePdfForUpload } from "@/lib/media-optimizer";
-
-export const AUTH_TOKEN_KEY = "mk_token";
-export const REFRESH_TOKEN_KEY = "mk_refresh_token";
-let secureStoreWarningShown = false;
-
-function logSecureStoreFallback(error: unknown) {
-  if (secureStoreWarningShown) return;
-  secureStoreWarningShown = true;
-  const message = error instanceof Error ? error.message : String(error);
-  const isExpectedInExpoGo =
-    message.includes("ExpoSecureStore") ||
-    message.includes("is not a function");
-  if (Platform.OS === "web" || isExpectedInExpoGo) {
-    console.info(
-      "[AuthToken] SecureStore not available in this environment; using AsyncStorage instead.",
-    );
-    return;
-  }
-  console.warn(`[AuthToken] SecureStore error, falling back to AsyncStorage: ${message}`);
-}
+import { supabase } from "@/lib/supabase";
 
 type RequestMethod = "GET" | "POST" | "PUT" | "DELETE";
 
+/**
+ * Bearer token for the Express data API. Sessions are owned by Supabase Auth; this only reads
+ * the current access token, which the refresh below rotates when it expires.
+ */
 async function getAuthToken() {
-  try {
-    return await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
-  } catch (error) {
-    logSecureStoreFallback(error);
-    try {
-      return await AsyncStorage.getItem(AUTH_TOKEN_KEY);
-    } catch (asyncError) {
-      console.error("[AuthToken] AsyncStorage fallback failed", asyncError);
-      return null;
-    }
-  }
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
 }
 
 export async function getStoredAuthToken() {
   return getAuthToken();
-}
-
-export async function setAuthToken(token: string) {
-  try {
-    await SecureStore.setItemAsync(AUTH_TOKEN_KEY, token);
-  } catch (error) {
-    logSecureStoreFallback(error);
-    // Only fall back to AsyncStorage on web or Expo Go where SecureStore is unavailable.
-    // On native devices, SecureStore should succeed; falling back would store tokens in plaintext
-    // AsyncStorage (accessible to JS/XSS, backups) — avoid silently downgrading security.
-    const message = error instanceof Error ? error.message : String(error);
-    const isExpectedFallback = Platform.OS === "web" || message.includes("ExpoSecureStore") || message.includes("is not a function");
-    if (isExpectedFallback) {
-      await AsyncStorage.setItem(AUTH_TOKEN_KEY, token);
-    } else {
-      console.error("[AuthToken] SecureStore set failed — not falling back to insecure storage", error);
-      throw error;
-    }
-  }
-}
-
-export async function clearAuthToken() {
-  try {
-    await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
-  } catch (error) {
-    logSecureStoreFallback(error);
-  }
-  await AsyncStorage.removeItem(AUTH_TOKEN_KEY);
-}
-
-async function getRefreshToken() {
-  try {
-    return await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
-  } catch (error) {
-    logSecureStoreFallback(error);
-    try {
-      return await AsyncStorage.getItem(REFRESH_TOKEN_KEY);
-    } catch (asyncError) {
-      console.error("[RefreshToken] AsyncStorage fallback failed", asyncError);
-      return null;
-    }
-  }
-}
-
-export async function setRefreshToken(token: string) {
-  try {
-    await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, token);
-  } catch (error) {
-    logSecureStoreFallback(error);
-    const message = error instanceof Error ? error.message : String(error);
-    const isExpectedFallback = Platform.OS === "web" || message.includes("ExpoSecureStore") || message.includes("is not a function");
-    if (isExpectedFallback) {
-      await AsyncStorage.setItem(REFRESH_TOKEN_KEY, token);
-    } else {
-      console.error("[RefreshToken] SecureStore set failed — not falling back to insecure storage", error);
-      throw error;
-    }
-  }
-}
-
-export async function getStoredRefreshToken() {
-  return getRefreshToken();
-}
-
-export async function clearStoredRefreshToken() {
-  try {
-    await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
-  } catch (error) {
-    logSecureStoreFallback(error);
-  }
-  await AsyncStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
 /** Request timeout per URL candidate — keep low for fast failure feedback. */
@@ -231,8 +133,8 @@ async function parseError(response: Response) {
 }
 
 /**
- * Exchange the stored refresh token for a new token pair.
- * Single-flight: concurrent 401s wait on one refresh instead of stampeding.
+ * Rotate the Supabase session. Single-flight: concurrent 401s wait on one refresh instead of
+ * stampeding the Auth endpoint.
  */
 let refreshInFlight: Promise<boolean> | null = null;
 
@@ -240,29 +142,9 @@ export function tryRefreshAccessToken(): Promise<boolean> {
   if (refreshInFlight) return refreshInFlight;
 
   refreshInFlight = (async () => {
-    const refreshToken = (await getRefreshToken())?.trim();
-    if (!refreshToken) return false;
-
     try {
-      const response = await fetch(buildUrl("/api/auth/refresh"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken }),
-        signal: AbortSignal.timeout(PER_CANDIDATE_TIMEOUT_MS),
-      });
-      if (!response.ok) return false;
-
-      const data = (await response.json()) as {
-        token?: string;
-        refreshToken?: string;
-      };
-      if (!data.token) return false;
-
-      await setAuthToken(data.token);
-      if (data.refreshToken) {
-        await setRefreshToken(data.refreshToken);
-      }
-      return true;
+      const { data, error } = await supabase.auth.refreshSession();
+      return !error && Boolean(data.session?.access_token);
     } catch {
       return false;
     }
@@ -393,9 +275,9 @@ export async function apiRequest<T>({
               allowAuthRefresh: false,
             });
           }
-          // Refresh failed (revoked/expired): force clean session as before.
-          await clearAuthToken();
-          await clearStoredRefreshToken();
+          // Refresh failed (revoked/expired): drop the dead local session so the UI
+          // returns to signed-out instead of retrying a token the server rejects.
+          await supabase.auth.signOut({ scope: "local" });
         }
         // Handle potential cold-start 5xx errors with retry
         if (isRenderHost(baseUrl) && response.status >= 500 && attempt < maxAttempts) {
@@ -424,100 +306,6 @@ export async function apiRequest<T>({
   throw new Error(
     `Cannot reach server (${defaultUrl}). ${hint} Tried: ${triedUrls.join(", ")}. Error: ${lastMsg}`,
   );
-}
-
-export async function loginApi(email: string, password: string) {
-  return apiRequest<{
-    token?: string;
-    refreshToken?: string;
-    requiresTwoFactor?: boolean;
-    message?: string;
-    devTwoFactorCode?: string;
-    user: Record<string, unknown>;
-  }>({
-    path: "/api/auth/login",
-    method: "POST",
-    body: { email, password },
-  });
-}
-
-export async function socialLoginApi(
-  provider: "google",
-  payload: { idToken?: string; accessToken?: string; email?: string; name?: string },
-) {
-  return apiRequest<{
-    token: string;
-    refreshToken?: string;
-    user: Record<string, unknown>;
-    isNewUser?: boolean;
-  }>({
-    path: "/api/auth/social",
-    method: "POST",
-    body: { provider, ...payload },
-  });
-}
-
-export async function logoutApi(refreshToken?: string) {
-  return apiRequest<{ message: string }>({
-    path: "/api/auth/logout",
-    method: "POST",
-    body: { refreshToken },
-  });
-}
-
-export async function signupApi(name: string, email: string, password: string) {
-  return apiRequest<{
-    verificationRequired: boolean;
-    user: Record<string, unknown>;
-    message?: string;
-    devEmailVerificationToken?: string;
-    devEmailVerificationCode?: string;
-  }>({
-    path: "/api/auth/signup",
-    method: "POST",
-    body: { name, email, password },
-  });
-}
-
-export async function forgotPasswordApi(email: string) {
-  return apiRequest<{
-    message: string;
-    devPasswordResetToken?: string;
-    devResetCode?: string;
-  }>({
-    path: "/api/auth/forgot-password",
-    method: "POST",
-    body: { email },
-  });
-}
-
-export async function resetPasswordApi(token: string, newPassword: string) {
-  return apiRequest<{
-    message: string;
-  }>({
-    path: "/api/auth/reset-password",
-    method: "POST",
-    body: { token, newPassword },
-  });
-}
-
-export async function verifyEmailApi(token: string) {
-  return apiRequest<{ message: string }>({
-    path: "/api/auth/verify-email",
-    method: "POST",
-    body: { token },
-  });
-}
-
-export async function resendVerificationApi(email: string) {
-  return apiRequest<{
-    message: string;
-    devEmailVerificationToken?: string;
-  }>({
-    path: "/api/auth/resend-verification",
-    method: "POST",
-    body: { email },
-  });
 }
 
 export async function getMeApi() {
@@ -1195,41 +983,69 @@ export async function forwardChatMessageApi(chatId: string, messageId: string, t
   });
 }
 
+async function requireSupabaseUserId() {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw new Error(`Supabase session unavailable: ${error.message}`);
+  const userId = data.session?.user.id;
+  if (!userId) throw new Error("Not signed in to Supabase");
+  return userId;
+}
+
 export async function getNotificationsApi() {
-  return apiRequest<{
-    notifications: Array<Record<string, unknown>>;
-    unreadCount: number;
-  }>({
-    path: "/api/notifications",
-    auth: true,
-  });
+  const { data, error } = await supabase
+    .from("notifications")
+    .select("id, title, message, type, icon, reference_id, is_read, created_at")
+    .order("created_at", { ascending: false })
+    .limit(30);
+
+  if (error) throw new Error(`Failed to load notifications: ${error.message}`);
+
+  const { count, error: countError } = await supabase
+    .from("notifications")
+    .select("id", { count: "exact", head: true })
+    .eq("is_read", 0);
+
+  if (countError) throw new Error(`Failed to count unread notifications: ${countError.message}`);
+
+  return { notifications: data ?? [], unreadCount: count ?? 0 };
 }
 
 export async function markNotificationReadApi(notificationId: string) {
-  return apiRequest<{ message: string }>({
-    path: `/api/notifications/${notificationId}/read`,
-    method: "PUT",
-    auth: true,
-    body: {},
-  });
+  const userId = await requireSupabaseUserId();
+  const { data, error } = await supabase
+    .from("notifications")
+    .update({ is_read: 1 })
+    .eq("id", notificationId)
+    .eq("user_id", userId)
+    .select("id");
+
+  if (error) throw new Error(`Failed to mark notification as read: ${error.message}`);
+  if (!data || data.length === 0) throw new Error("Notification not found");
+  return { message: "Notification marked as read" };
 }
 
 export async function markNotificationsReadAllApi() {
-  return apiRequest<{ message: string }>({
-    path: "/api/notifications/read-all",
-    method: "PUT",
-    auth: true,
-    body: {},
-  });
+  const userId = await requireSupabaseUserId();
+  const { error } = await supabase
+    .from("notifications")
+    .update({ is_read: 1 })
+    .eq("user_id", userId)
+    .eq("is_read", 0);
+
+  if (error) throw new Error(`Failed to mark all notifications as read: ${error.message}`);
+  return { message: "All notifications marked as read" };
 }
 
 export async function registerPushTokenApi(token: string, platform?: string) {
-  return apiRequest<{ message: string }>({
-    path: "/api/notifications/push-token",
-    method: "POST",
-    auth: true,
-    body: { token, platform },
-  });
+  void platform;
+  const userId = await requireSupabaseUserId();
+  const { error } = await supabase
+    .from("users")
+    .update({ push_token: token, push_token_updated_at: new Date().toISOString() })
+    .eq("id", userId);
+
+  if (error) throw new Error(`Failed to save push token: ${error.message}`);
+  return { message: "Push token saved" };
 }
 
 export async function sendSupportChatApi(message: string) {
@@ -1286,48 +1102,13 @@ export async function deletePrivacyDataApi(password: string) {
   });
 }
 
-export async function getSecureItem(key: string): Promise<string | null> {
-  try {
-    return await SecureStore.getItemAsync(key);
-  } catch {
-    try {
-      return await AsyncStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  }
-}
-
-export async function setSecureItem(key: string, value: string): Promise<void> {
-  try {
-    await SecureStore.setItemAsync(key, value);
-  } catch {
-    try {
-      await AsyncStorage.setItem(key, value);
-    } catch {
-      // Ignore
-    }
-  }
-}
-
-export async function removeSecureItem(key: string): Promise<void> {
-  try {
-    await SecureStore.deleteItemAsync(key);
-  } catch {
-    try {
-      await AsyncStorage.removeItem(key);
-    } catch {
-      // Ignore
-    }
-  }
-}
-
 export async function getFavoritesApi() {
-  return apiRequest<Array<Record<string, unknown>>>({
+  const response = await apiRequest<{ favorites?: Array<Record<string, unknown>> }>({
     path: '/api/favorites',
     method: 'GET',
     auth: true,
   });
+  return Array.isArray(response?.favorites) ? response.favorites : [];
 }
 
 export async function addFavoriteApi(bookId: string) {

@@ -7,7 +7,12 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
-import { forgotPasswordApi, resetPasswordApi } from "@/lib/mobile-api";
+import {
+  sendPasswordReset,
+  updatePassword,
+  verifyEmailOtp,
+  verifyRecoveryTokenHash,
+} from "@/lib/supabase-auth";
 
 export default function ResetPasswordScreen() {
   const { colors } = useSessionState();
@@ -34,9 +39,10 @@ export default function ResetPasswordScreen() {
       }
       setLoading(true);
       try {
-        await forgotPasswordApi(email.trim());
+        const result = await sendPasswordReset(email.trim());
+        if (!result.ok) throw new Error(result.message || "Request failed");
         setCodeSent(true);
-        showSuccess("Reset Code Sent!", "Check your inbox and enter the 6-digit code.");
+        showSuccess("Reset Code Sent!", "Check your inbox and enter the code from your email.");
       } catch (error) {
         const message = error instanceof Error ? error.message : "Request failed";
         showAlert({ title: "Reset Error", message, type: "error", confirmText: "OK" });
@@ -48,7 +54,7 @@ export default function ResetPasswordScreen() {
 
     const tokenToUse = tokenMode ? token : resetCode.trim();
     if (!tokenToUse || tokenToUse.length < 6) {
-      showAlert({ title: "Invalid Code", message: "Enter the 6-digit reset code from your email.", type: "warning", confirmText: "OK" });
+      showAlert({ title: "Invalid Code", message: "Enter the reset code from your email.", type: "warning", confirmText: "OK" });
       return;
     }
 
@@ -65,7 +71,12 @@ export default function ResetPasswordScreen() {
 
     setLoading(true);
     try {
-      await resetPasswordApi(tokenToUse, newPassword);
+      const verified = tokenMode
+        ? await verifyRecoveryTokenHash(tokenToUse)
+        : await verifyEmailOtp(email.trim(), tokenToUse, "recovery");
+      if (!verified.ok) throw new Error(verified.message || "Invalid or expired reset code.");
+      const updated = await updatePassword(newPassword);
+      if (!updated.ok) throw new Error(updated.message || "Could not update password.");
       showSuccess("Password Updated!", "Your password has been reset successfully.");
       router.replace("/login");
     } catch (error) {
@@ -126,13 +137,13 @@ export default function ResetPasswordScreen() {
                       <Ionicons name="key-outline" size={20} color={colors.primary} />
                       <TextInput
                         style={[styles.input, { color: colors.textPrimary }]}
-                        placeholder="Enter 6-digit code"
+                        placeholder="Enter reset code"
                         placeholderTextColor={colors.textTertiary}
                         value={resetCode}
                         onChangeText={setResetCode}
                         keyboardType="numeric"
                         autoCapitalize="none"
-                        maxLength={6}
+                        maxLength={8}
                       />
                     </View>
                   </View>

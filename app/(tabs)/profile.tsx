@@ -55,6 +55,10 @@ export default function ProfileScreen() {
     [books, profile.phone, profile.userId, profile.id],
   );
   const activeListings = useMemo(() => myListings.filter(b => !b.isSold), [myListings]);
+  const favoriteBooks = useMemo(
+    () => books.filter(b => favorites.includes(b.id)),
+    [books, favorites],
+  );
 
   async function handleSave() {
     const result = await updateProfile(draft);
@@ -297,6 +301,21 @@ export default function ProfileScreen() {
                       <Text style={{ color: colors.error, fontSize: 11, fontFamily: "Poppins_600SemiBold" }}>Remove</Text>
                     </Pressable>
                   </View>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {activeTab === "favorites" && (
+            <View style={styles.grid}>
+              {favoriteBooks.length === 0 && (
+                <View style={styles.empty}>
+                  <Text style={{ color: colors.textSecondary }}>No favorite books yet.</Text>
+                </View>
+              )}
+              {favoriteBooks.map(book => (
+                <View key={book.id} style={styles.gridItem}>
+                  <BookCard book={book} fullWidth colors={colors} />
                 </View>
               ))}
             </View>

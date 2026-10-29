@@ -4,7 +4,6 @@ import SignupScreen from '../signup';
 import { useSessionState } from '@/context/AppContext';
 import { useMUI } from '@/components/MaterialUI';
 import { router, useLocalSearchParams } from 'expo-router';
-import { verifyEmailApi } from '@/lib/mobile-api';
 
 jest.mock('@/context/AppContext', () => ({
   useSessionState: jest.fn(),
@@ -21,11 +20,6 @@ jest.mock('expo-router', () => ({
     back: jest.fn(),
   },
   useLocalSearchParams: jest.fn(),
-}));
-
-jest.mock('@/lib/mobile-api', () => ({
-  verifyEmailApi: jest.fn(),
-  resendVerificationApi: jest.fn(),
 }));
 
 const mockColors = {
@@ -49,6 +43,8 @@ describe('SignupScreen', () => {
   const mockShowSuccess = jest.fn();
   const mockSignup = jest.fn();
   const mockGoogleLogin = jest.fn();
+  const mockVerifySignupOtp = jest.fn();
+  const mockResendSignupCode = jest.fn();
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -57,6 +53,8 @@ describe('SignupScreen', () => {
     (useSessionState as jest.Mock).mockReturnValue({
       signup: mockSignup,
       googleLogin: mockGoogleLogin,
+      verifySignupOtp: mockVerifySignupOtp,
+      resendSignupCode: mockResendSignupCode,
       colors: mockColors,
     });
   });
@@ -120,7 +118,7 @@ describe('SignupScreen', () => {
   it('renders verify mode directly from params and verifies code', async () => {
     jest.useFakeTimers();
     (useLocalSearchParams as jest.Mock).mockReturnValue({ token: '123456', email: 'user@example.com' });
-    (verifyEmailApi as jest.Mock).mockResolvedValue({});
+    (mockVerifySignupOtp as jest.Mock).mockResolvedValue({ ok: true });
 
     const { getByTestId, getAllByText } = render(<SignupScreen />);
 
@@ -128,12 +126,12 @@ describe('SignupScreen', () => {
     fireEvent.press(getAllByText('Verify Email')[1]);
 
     await waitFor(() => {
-      expect(verifyEmailApi).toHaveBeenCalledWith('123456');
+      expect(mockVerifySignupOtp).toHaveBeenCalledWith('user@example.com', '123456');
       expect(mockShowSuccess).toHaveBeenCalled();
     });
 
     jest.runAllTimers();
-    expect(router.replace).toHaveBeenCalledWith('/login');
+    expect(router.replace).toHaveBeenCalledWith('/(tabs)');
     jest.useRealTimers();
   });
 });

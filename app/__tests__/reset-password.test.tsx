@@ -3,7 +3,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import ResetPasswordScreen from '../reset-password';
 import { useSessionState } from '@/context/AppContext';
 import { useMUI } from '@/components/MaterialUI';
-import { forgotPasswordApi, resetPasswordApi } from '@/lib/mobile-api';
+import { sendPasswordReset, updatePassword, verifyRecoveryTokenHash } from '@/lib/supabase-auth';
 import { router, useLocalSearchParams } from 'expo-router';
 
 jest.mock('@/context/AppContext', () => ({
@@ -14,9 +14,11 @@ jest.mock('@/components/MaterialUI', () => ({
   useMUI: jest.fn(),
 }));
 
-jest.mock('@/lib/mobile-api', () => ({
-  forgotPasswordApi: jest.fn(),
-  resetPasswordApi: jest.fn(),
+jest.mock('@/lib/supabase-auth', () => ({
+  sendPasswordReset: jest.fn(),
+  updatePassword: jest.fn(),
+  verifyEmailOtp: jest.fn(),
+  verifyRecoveryTokenHash: jest.fn(),
 }));
 
 jest.mock('expo-router', () => ({
@@ -72,21 +74,21 @@ describe('ResetPasswordScreen', () => {
         title: 'Invalid Email',
       }),
     );
-    expect(forgotPasswordApi).not.toHaveBeenCalled();
+    expect(sendPasswordReset).not.toHaveBeenCalled();
   });
 
   it('requests reset code and moves to update-password mode', async () => {
-    (forgotPasswordApi as jest.Mock).mockResolvedValue({});
+    (sendPasswordReset as jest.Mock).mockResolvedValue({ ok: true });
     const { getByText, getByPlaceholderText, queryByText } = render(<ResetPasswordScreen />);
 
     fireEvent.changeText(getByPlaceholderText('name@email.com'), 'user@example.com');
     fireEvent.press(getByText('Send Reset Code'));
 
     await waitFor(() => {
-      expect(forgotPasswordApi).toHaveBeenCalledWith('user@example.com');
+      expect(sendPasswordReset).toHaveBeenCalledWith('user@example.com');
       expect(mockShowSuccess).toHaveBeenCalledWith(
         'Reset Code Sent!',
-        'Check your inbox and enter the 6-digit code.',
+        'Check your inbox and enter the code from your email.',
       );
       expect(queryByText('Update Password')).toBeTruthy();
     });
@@ -94,7 +96,8 @@ describe('ResetPasswordScreen', () => {
 
   it('submits new password in token mode and redirects to login', async () => {
     (useLocalSearchParams as jest.Mock).mockReturnValue({ token: '123456' });
-    (resetPasswordApi as jest.Mock).mockResolvedValue({});
+    (verifyRecoveryTokenHash as jest.Mock).mockResolvedValue({ ok: true });
+    (updatePassword as jest.Mock).mockResolvedValue({ ok: true });
 
     const { getByText, getByPlaceholderText } = render(<ResetPasswordScreen />);
 
@@ -103,7 +106,8 @@ describe('ResetPasswordScreen', () => {
     fireEvent.press(getByText('Update Password'));
 
     await waitFor(() => {
-      expect(resetPasswordApi).toHaveBeenCalledWith('123456', 'password123');
+      expect(verifyRecoveryTokenHash).toHaveBeenCalledWith('123456');
+      expect(updatePassword).toHaveBeenCalledWith('password123');
       expect(mockShowSuccess).toHaveBeenCalledWith(
         'Password Updated!',
         'Your password has been reset successfully.',

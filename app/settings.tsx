@@ -386,7 +386,7 @@ export default function SettingsScreen() {
 
           <View style={styles.footer}>
             <Text style={[styles.versionText, { color: colors.textTertiary }]}>Mero Kitab v1.1.0</Text>
-            <Text style={[styles.madeText, { color: colors.textTertiary }]}>Made with ðŸ’š in Nepal</Text>
+            <Text style={[styles.madeText, { color: colors.textTertiary }]}>Made with 💚 in Nepal</Text>
           </View>
         </View>
       </ScrollView>

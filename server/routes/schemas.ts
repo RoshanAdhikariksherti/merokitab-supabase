@@ -124,11 +124,6 @@ export const updateLocationSchema = z.object({
   locationName: z.string().trim().max(120).optional(),
 });
 
-export const savePushTokenSchema = z.object({
-  token: z.string().trim().min(10).max(512),
-  platform: z.string().trim().max(32).optional(),
-});
-
 export const aiChatSchema = z.object({
   message: z.string().trim().min(1).max(500),
 });
