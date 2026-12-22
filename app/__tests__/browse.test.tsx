@@ -12,6 +12,7 @@ jest.mock('@/context/AppContext', () => ({
 jest.mock('@/components/BookCard', () => ({
   BookCard: () => null,
 }));
+jest.mock('@/components/QuickChat', () => ({ QuickChat: () => null }));
 
 jest.mock('@/components/AdBanner', () => ({
   AdBanner: () => null,
@@ -24,6 +25,10 @@ jest.mock('expo-router', () => ({
     back: jest.fn(),
   },
   useLocalSearchParams: jest.fn(),
+  useFocusEffect: (callback: () => void) => {
+    const React = require('react');
+    React.useEffect(() => callback(), [callback]);
+  },
 }));
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -80,9 +85,9 @@ describe('BrowseScreen', () => {
   it('opens filters panel and shows sort options', () => {
     const { getByPlaceholderText, getByText, queryByText } = render(<BrowseScreen />);
 
-    expect(getByText('1 items')).toBeTruthy();
+    expect(getByText('1 item')).toBeTruthy();
     const input = getByPlaceholderText('Search books, authors...');
     fireEvent.changeText(input, 'clean');
-    expect(queryByText('1 items')).toBeTruthy();
+    expect(queryByText('1 item')).toBeTruthy();
   });
 });

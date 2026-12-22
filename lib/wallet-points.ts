@@ -2,6 +2,21 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const WALLET_STORAGE_KEY = "mk_wallet_points_v1";
 
+/**
+ * Both mutators do read-modify-write on the same storage key. Two overlapping calls (a rewarded
+ * ad finishing while a donation is saving, or a double tap) used to read the same balance and let
+ * the last write win — the earlier points or donation silently disappeared. Every mutation is now
+ * serialised through one promise chain.
+ */
+let mutationQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueMutation<T>(operation: () => Promise<T>): Promise<T> {
+  const next = mutationQueue.then(operation, operation);
+  // Keep the chain alive after a rejection so one failed mutation cannot stall later ones.
+  mutationQueue = next.catch(() => undefined);
+  return next;
+}
+
 export type WalletEarningEntry = {
   id: string;
   createdAt: string;
@@ -76,24 +91,26 @@ export async function awardEarningPoints(input: {
   const points = Math.floor(Number(input.points || 0));
   if (points <= 0) return null;
 
-  const wallet = await getWalletData();
-  const entry: WalletEarningEntry = {
-    id: uid("earn"),
-    createdAt: nowIso(),
-    points,
-    source: input.source.trim() || "Rewarded Ad",
-    note: input.note?.trim() || undefined,
-  };
+  return enqueueMutation(async () => {
+    const wallet = await getWalletData();
+    const entry: WalletEarningEntry = {
+      id: uid("earn"),
+      createdAt: nowIso(),
+      points,
+      source: input.source.trim() || "Rewarded Ad",
+      note: input.note?.trim() || undefined,
+    };
 
-  const next: WalletData = {
-    ...wallet,
-    totalEarningPoints: wallet.totalEarningPoints + points,
-    availablePoints: wallet.availablePoints + points,
-    earningHistory: [entry, ...wallet.earningHistory].slice(0, 300),
-  };
+    const next: WalletData = {
+      ...wallet,
+      totalEarningPoints: wallet.totalEarningPoints + points,
+      availablePoints: wallet.availablePoints + points,
+      earningHistory: [entry, ...wallet.earningHistory].slice(0, 300),
+    };
 
-  await saveWalletData(next);
-  return entry;
+    await saveWalletData(next);
+    return entry;
+  });
 }
 
 export async function donatePoints(input: {
@@ -104,23 +121,25 @@ export async function donatePoints(input: {
   const points = Math.floor(Number(input.points || 0));
   if (points <= 0) throw new Error("Enter valid points to donate.");
 
-  const wallet = await getWalletData();
-  if (points > wallet.availablePoints) throw new Error("Not enough points.");
+  return enqueueMutation(async () => {
+    const wallet = await getWalletData();
+    if (points > wallet.availablePoints) throw new Error("Not enough points.");
 
-  const entry: WalletDonationEntry = {
-    id: uid("donate"),
-    createdAt: nowIso(),
-    pointsUsed: points,
-    recipient: (input.recipient || "Book Support Fund").trim(),
-    note: input.note?.trim() || undefined,
-  };
+    const entry: WalletDonationEntry = {
+      id: uid("donate"),
+      createdAt: nowIso(),
+      pointsUsed: points,
+      recipient: (input.recipient || "Book Support Fund").trim(),
+      note: input.note?.trim() || undefined,
+    };
 
-  const next: WalletData = {
-    ...wallet,
-    availablePoints: wallet.availablePoints - points,
-    totalDonatedPoints: wallet.totalDonatedPoints + points,
-    donationHistory: [entry, ...wallet.donationHistory].slice(0, 300),
-  };
-  await saveWalletData(next);
-  return entry;
+    const next: WalletData = {
+      ...wallet,
+      availablePoints: wallet.availablePoints - points,
+      totalDonatedPoints: wallet.totalDonatedPoints + points,
+      donationHistory: [entry, ...wallet.donationHistory].slice(0, 300),
+    };
+    await saveWalletData(next);
+    return entry;
+  });
 }

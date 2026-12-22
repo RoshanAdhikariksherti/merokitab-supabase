@@ -6,15 +6,16 @@ import {
   ScrollView,
   Pressable,
   TextInput,
-  ActivityIndicator,
   Platform,
   Modal,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
+import { Shimmer, ShimmerCard, ShimmerRows } from "@/components/Shimmer";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect } from "expo-router";
+import { safeBack } from "@/lib/navigation";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import {
@@ -51,6 +52,7 @@ function formatDateTime(value: string) {
 export default function WalletScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = useSessionState();
+  const r = useResponsive();
   const { showWarning, showSuccess } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
 
@@ -111,22 +113,31 @@ export default function WalletScreen() {
 
   if (loading || !wallet) {
     return (
-      <View style={[styles.loadingWrap, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Loading wallet...</Text>
+      <View style={[styles.container, { backgroundColor: colors.background, paddingTop: topInset + 14, paddingHorizontal: 16, gap: 14 }]}>
+        <Shimmer width={140} height={24} borderRadius={8} />
+        <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
+          <View style={{ flex: 1 }}><ShimmerCard height={78} /></View>
+          <View style={{ flex: 1 }}><ShimmerCard height={78} /></View>
+        </View>
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <View style={{ flex: 1 }}><ShimmerCard height={78} /></View>
+          <View style={{ flex: 1 }}><ShimmerCard height={78} /></View>
+        </View>
+        <ShimmerCard height={150} />
+        <ShimmerRows count={3} avatarSize={32} />
       </View>
     );
   }
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={{ paddingBottom: 120, ...centeredContent(r.width) }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <LinearGradient
           colors={[colors.gradient1, colors.gradient2]}
           style={[styles.header, { paddingTop: topInset + 14 }]}
         >
           <View style={styles.headerRow}>
-            <Pressable style={styles.backBtn} onPress={() => router.back()}>
+            <Pressable style={styles.backBtn} onPress={() => safeBack()}>
               <Ionicons name="arrow-back" size={22} color="#fff" />
             </Pressable>
             <Text style={styles.headerTitle}>Wallet</Text>

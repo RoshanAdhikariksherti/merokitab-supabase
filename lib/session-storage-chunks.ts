@@ -23,7 +23,7 @@ export function createChunkedStorage(store: KeyValueStore) {
     async getItem(key: string): Promise<string | null> {
       const rawCount = await store.get(countKey(key));
       // A value written before chunking existed still lives under the bare key.
-      if (!rawCount) return await store.get(key);
+      if (!rawCount) return store.get(key);
 
       const total = Number(rawCount);
       const parts: string[] = [];
@@ -58,9 +58,11 @@ export function createChunkedStorage(store: KeyValueStore) {
       const rawCount = await store.get(countKey(key));
       if (rawCount) {
         const total = Number(rawCount);
-        for (let index = 0; index < total; index += 1) {
-          await store.del(chunkKey(key, index));
-        }
+        await Promise.all(
+          Array.from({ length: total }, (_, index) => 
+            store.del(chunkKey(key, index))
+          )
+        );
         await store.del(countKey(key));
       }
       await store.del(key);

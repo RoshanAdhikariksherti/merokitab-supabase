@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Offline validation for the Supabase migrations, with no Supabase project and no
 # credentials. It builds a throwaway Postgres cluster, stands in the few objects
-# Supabase owns (auth.users, storage.objects, anon/authenticated/service_role),
+# Supabase owns (auth.users and anon/authenticated/service_role),
 # applies every migration in order, runs the behavioural suite, then proves the
 # dump/restore round-trip preserves the grants.
 #
@@ -12,6 +12,13 @@
 # 127.0.0.1 only, uses trust auth for that socket, and is deleted on exit.
 
 set -uo pipefail
+
+# Force UTF8 end-to-end. On a cluster whose initdb default encoding is a Windows code page
+# (e.g. WIN1252), migrations that contain non-ASCII literals such as the 🌱 seed emoji in
+# 20261029000008_catalog_rpc.sql abort with "character ... has no equivalent in encoding
+# WIN1252". initdb -E UTF8 --locale=C makes the database UTF8; PGCLIENTENCODING=UTF8 makes the
+# psql client match. Harmless on environments that already default to UTF8.
+export PGCLIENTENCODING=UTF8
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 PORT=${MK_PORT:-5433}
@@ -63,8 +70,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "--- initdb (trust auth, 127.0.0.1 only, wal_level=logical) ---"
-call initdb -D "$DATA" -U postgres --auth=trust > "$WORK/initdb.log" 2>&1 ||
+echo "--- initdb (UTF8, trust auth, 127.0.0.1 only, wal_level=logical) ---"
+call initdb -D "$DATA" -U postgres --auth=trust -E UTF8 --locale=C > "$WORK/initdb.log" 2>&1 ||
   { fail "initdb failed"; tail -12 "$WORK/initdb.log"; exit 1; }
 call pg_ctl -D "$DATA" -l "$LOG" -o "-p $PORT -c listen_addresses=127.0.0.1 -c wal_level=logical" start >/dev/null ||
   { fail "cluster did not start"; tail -12 "$LOG"; exit 1; }

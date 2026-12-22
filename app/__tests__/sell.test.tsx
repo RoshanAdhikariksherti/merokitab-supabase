@@ -43,9 +43,9 @@ jest.mock('@/lib/media-optimizer', () => ({
   optimizePdfForUpload: jest.fn(),
 }));
 
-jest.mock('@/lib/mobile-api', () => ({
-  detectBookImageApi: jest.fn(),
-  updateLocationApi: jest.fn(),
+jest.mock('@/lib/supabase-data', () => ({
+  detectBookImage: jest.fn(),
+  updateLocation: jest.fn(),
 }));
 
 jest.mock('@react-native-async-storage/async-storage', () => ({

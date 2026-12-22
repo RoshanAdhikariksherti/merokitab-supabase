@@ -1,21 +1,25 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Image, Platform, TextInput, KeyboardAvoidingView, Modal, Linking, ActivityIndicator,
+  View, Text, StyleSheet, ScrollView, Pressable, Image, Platform, TextInput, Modal, Linking, ActivityIndicator, useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, router } from "expo-router";
+import { safeBack } from "@/lib/navigation";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import { useBooksState, useCartState, useChatsState, useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { formatBookPriceLabel } from "@/lib/book-price";
+import { recordInterestSignal } from "@/lib/discovery";
+import { resolveSoftcopyPlan } from "@/lib/softcopy-access";
 import { optimizeImageForUpload, optimizePdfForUpload } from "@/lib/media-optimizer";
 import { runRewardedAd } from "@/lib/ads-util";
-import { getApiUrl } from "@/lib/query-client";
-import { getSimilarBooksApi } from "@/lib/mobile-api";
+import { getSimilarBooks, getSoftcopyDownloadUrl, getSoftcopyPreviewUrl } from "@/lib/supabase-data";
 import { BookCard } from "@/components/BookCard";
+import { ShimmerPage } from "@/components/Shimmer";
 import {
   isPremiumFeatureActive,
   PREMIUM_FEATURE_DURATIONS_MS,
@@ -31,14 +35,13 @@ const MAX_PDF_UPLOAD_BYTES = 5 * 1024 * 1024;
 export default function BookDetailScreen() {
   const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
   const insets = useSafeAreaInsets();
-  const { books, updateBook, toggleFavorite, isFavorite } = useBooksState();
+  const { books, booksLoading, updateBook, toggleFavorite, isFavorite } = useBooksState();
   const { cart, addToCart } = useCartState();
-  const { startChat, sendMessage, chats } = useChatsState();
-  const { colors, profile } = useSessionState();
+  const { startChat } = useChatsState();
+  const { colors, profile, isLoggedIn } = useSessionState();
+  const r = useResponsive();
   const { showWarning, showSuccess, showToast } = useMUI();
   const [adding, setAdding] = useState(false);
-  const [showChat, setShowChat] = useState(false);
-  const [showPdfPreview, setShowPdfPreview] = useState(false);
   const [showFullDescription, setShowFullDescription] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [freePdfUnlocked, setFreePdfUnlocked] = useState(false);
@@ -55,11 +58,15 @@ export default function BookDetailScreen() {
     imageUri: "",
     pdfUri: "",
   });
-  const [chatMsg, setChatMsg] = useState("");
   const [similarBooks, setSimilarBooks] = useState<any[]>([]);
-  const [loadingSimilar, setLoadingSimilar] = useState(false);
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const bottomInset = Platform.OS === "web" ? 34 : insets.bottom;
+
+  // Responsive footer: the action bar adapts to the actual viewport width so the
+  // Chat / Add to Cart / Buy Now labels never overflow or wrap on small phones.
+  const { width: winWidth } = useWindowDimensions();
+  const compact = winWidth < 380;
+  const veryCompact = winWidth < 340;
 
   const book = books.find(b => b.id === id);
   const preIsOwnListing = Boolean(
@@ -73,17 +80,28 @@ export default function BookDetailScreen() {
     setAutoEditHandled(false);
   }, [id]);
 
+  // Behaviour signal: opening a listing teaches the recommender which categories/topics to favour.
+  // Only the category and title words leave the screen — no personal data is stored.
+  const recordedViewRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!book || recordedViewRef.current === book.id) return;
+    recordedViewRef.current = book.id;
+    void recordInterestSignal({
+      categories: [book.category, ...(book.categories || [])],
+      keywords: [book.title],
+      weight: 1,
+    });
+  }, [book]);
+
   useEffect(() => {
     let active = true;
     if (id) {
-      setLoadingSimilar(true);
-      getSimilarBooksApi(id, 8)
+      getSimilarBooks(id, 8)
         .then(res => {
           if (active && res.books) setSimilarBooks(res.books);
         })
-        .catch(err => console.error("Similar API Error:", err))
-        .finally(() => {
-          if (active) setLoadingSimilar(false);
+        .catch(() => {
+          // Non-blocking similar books fetch - fallback silently
         });
     }
     return () => {
@@ -114,11 +132,18 @@ export default function BookDetailScreen() {
   }, [book, book?.id, book?.isSoftcopy, book?.price]);
 
   if (!book) {
+    if (booksLoading) {
+      return (
+        <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: topInset }}>
+          <ShimmerPage rows={4} />
+        </View>
+      );
+    }
     return (
       <View style={[styles.notFound, { paddingTop: topInset, backgroundColor: colors.background }]}>
         <Ionicons name="book-outline" size={56} color={colors.border} />
         <Text style={[styles.notFoundText, { color: colors.textSecondary }]}>Book not found</Text>
-        <Pressable style={[styles.backBtnAlt, { backgroundColor: colors.primary }]} onPress={() => router.back()}>
+        <Pressable style={[styles.backBtnAlt, { backgroundColor: colors.primary }]} onPress={() => safeBack()}>
           <Text style={styles.backBtnText}>Go Back</Text>
         </Pressable>
       </View>
@@ -205,16 +230,17 @@ export default function BookDetailScreen() {
   async function handleStartChat() {
     // Login check disabled — allow guest chat.
     if (isOwnListing) return;
-    // FIX: Navigate directly to dedicated chat screen
-    const chatThread = await startChat(currentBook.id, currentBook.sellerPhone, currentBook.sellerName);
-    router.push({ pathname: "/chat/[id]", params: { id: chatThread.id } });
-  }
-
-  async function handleSendMsg() {
-    if (!chatMsg.trim()) return;
-    const chat = chats.find(c => c.bookId === currentBook.id) || await startChat(currentBook.id, currentBook.sellerPhone, currentBook.sellerName);
-    await sendMessage(chat.id, chatMsg.trim());
-    setChatMsg("");
+    try {
+      // Navigate directly to the dedicated chat screen.
+      const chatThread = await startChat(currentBook.id, currentBook.sellerPhone, currentBook.sellerName);
+      router.push({ pathname: "/chat/[id]", params: { id: chatThread.id } });
+    } catch (error) {
+      // Previously an offline/failed request surfaced as an unhandled rejection and a dead button.
+      showToast(
+        error instanceof Error ? error.message : "Could not open the chat. Please try again.",
+        "error",
+      );
+    }
   }
 
   function openEditModal() {
@@ -391,136 +417,120 @@ export default function BookDetailScreen() {
   function resolvePdfUrl(rawUri: string) {
     const value = String(rawUri || "").trim();
     if (!value) return "";
-    if (/^(https?:)?\/\//i.test(value)) {
-      return value.startsWith("//") ? `https:${value}` : value;
-    }
-    if (/^(file|content|blob|data):/i.test(value)) {
+    // books.pdf_url is seller-controlled, and this is the fallback for a row that predates the
+    // signed-grant flow. Only a web URL is accepted: handing Linking.openURL a `file:` or
+    // `content:` value from the database would let a seller aim the app at a local resource.
+    if (/^https?:\/\//i.test(value)) {
       return value;
     }
 
-    const normalized = value
-      .replace(/^\/?api\/uploads\//i, "/uploads/")
-      .replace(/^uploads\//i, "/uploads/");
-    const path = normalized.startsWith("/") ? normalized : `/${normalized}`;
-    return `${getApiUrl().replace(/\/+$/, "")}${path}`;
+    return "";
   }
 
+  function requireSignIn(action: string): boolean {
+    if (isLoggedIn) return true;
+    showWarning("Sign in required", `Sign in to ${action}.`);
+    router.push("/login");
+    return false;
+  }
+
+  /** Opens an entitlement-checked signed URL. Never receives a public bucket URL. */
+  async function openSignedPdf(kind: "full" | "preview") {
+    const grant =
+      kind === "full"
+        ? await getSoftcopyDownloadUrl(currentBook.id)
+        : await getSoftcopyPreviewUrl(currentBook.id);
+    if (!grant?.url) {
+      throw new Error(kind === "full" ? "No downloadable copy is available for this listing." : "This listing has no preview yet.");
+    }
+    await Linking.openURL(grant.url);
+    return grant;
+  }
+
+  /**
+   * Access rules:
+   *   - any PDF action requires a signed-in user,
+   *   - free softcopies open the full file for any signed-in user,
+   *   - paid softcopies open the full file only for the seller or a buyer with a completed order;
+   *     everyone else gets the 20% preview that was generated at upload time.
+   */
   async function handleUnlockFreePdf() {
     if (!isFreeSoftcopy) return;
-    if (freePdfUnlocked) {
-      await openPdfFile();
-      return;
+    if (!requireSignIn("read this free softcopy")) return;
+
+    setFreePdfUnlocked(true);
+    try {
+      await openSignedPdf("full");
+    } catch (error) {
+      // Legacy rows may still point at a public URL; only used when the signed grant fails.
+      const legacyUrl = resolvePdfUrl(currentBook.pdfUri || "");
+      if (legacyUrl) {
+        await Linking.openURL(legacyUrl);
+        return;
+      }
+      showWarning(
+        "Download unavailable",
+        error instanceof Error ? error.message : "Could not open this PDF right now.",
+      );
     }
-    const result = await runRewardedAd();
-    if (result === true) {
-      await unlockPremiumFeature("free_pdf_unlock", PREMIUM_FEATURE_DURATIONS_MS.free_pdf_unlock);
-      setFreePdfUnlocked(true);
-      showToast("Free PDF unlocked for 24 hours.", "success");
-      await openPdfFile();
-      return;
-    }
-    if (result === "SDK_MISSING") {
-      showWarning("AdMob Unavailable", "Rewarded ads are unavailable in this build. Please use a development build.");
-      return;
-    }
-    if (result === "TIMEOUT") {
-      showWarning("Ad Timeout", "Ad loading took too long. Please try again.");
-      return;
-    }
-    showWarning("Ad Failed", "Could not load reward video right now. Please try again.");
   }
 
   async function openPdfFile() {
-    if (isFreeSoftcopy && !freePdfUnlocked) {
-      showWarning("Unlock Required", "Watch a short video ad to unlock this free PDF.");
+    const plan = resolveSoftcopyPlan({
+      isSoftcopy: Boolean(currentBook.isSoftcopy),
+      isLoggedIn: Boolean(isLoggedIn),
+      price: Number(currentBook.price),
+    });
+
+    if (plan === "unavailable") return;
+    if (plan === "signin") {
+      requireSignIn("open this PDF");
+      return;
+    }
+    if (plan === "full") {
+      await handleUnlockFreePdf();
       return;
     }
 
-    const pdfUrl = resolvePdfUrl(currentBook.pdfUri || "");
-    if (!pdfUrl) {
-      showWarning("PDF Unavailable", "No PDF file attached for this listing.");
+    // Paid listing: buyers and the seller get the whole file…
+    try {
+      await openSignedPdf("full");
       return;
+    } catch {
+      // …everyone else gets the 20% preview (table-of-contents style), never the full PDF.
     }
 
     try {
-      await Linking.openURL(pdfUrl);
+      const preview = (await openSignedPdf("preview")) as {
+        previewPages?: number;
+        totalPages?: number;
+      };
+      showToast(
+        "Preview opened — " +
+          (preview.previewPages && preview.totalPages
+            ? preview.previewPages + " of " + preview.totalPages + " pages."
+            : "first 20% of the book.") +
+          " Purchase to read everything.",
+        "info",
+        4200,
+        "Preview only",
+      );
       return;
-    } catch {
-      // Do not fallback to Google Drive viewer — it would exfiltrate the PDF URL/content to Google.
+    } catch (error) {
+      showWarning(
+        "Preview unavailable",
+        error instanceof Error
+          ? error.message
+          : "This listing has no preview yet. Purchase the book to read it.",
+      );
     }
-    showWarning("Preview Unavailable", "Could not open this PDF on your device. Try downloading or opening in a PDF viewer app.");
-  }
-
-  if (showChat) {
-    const chat = chats.find(c => c.bookId === currentBook.id);
-    return (
-      <KeyboardAvoidingView style={[styles.chatContainer, { backgroundColor: colors.background }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        {/* Chat Header */}
-        <View style={[styles.chatHeader, { backgroundColor: colors.surface, borderBottomColor: colors.border, paddingTop: topInset + 8 }]}>
-          <Pressable onPress={() => setShowChat(false)} style={styles.chatBackBtn}>
-            <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
-          </Pressable>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.chatHeaderName, { color: colors.textPrimary }]}>{currentBook.sellerName}</Text>
-            <Text style={[styles.chatHeaderBook, { color: colors.textSecondary }]}>{currentBook.title}</Text>
-          </View>
-        </View>
-
-        {/* Messages */}
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 8 }}>
-          {/* Quick info card */}
-          <View style={[styles.chatBookCard, { backgroundColor: colors.card }]}>
-            <View style={[styles.chatBookImg, { backgroundColor: colors.gradientLight }]}>
-              <Ionicons name="book" size={20} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.chatBookTitle, { color: colors.textPrimary }]}>{currentBook.title}</Text>
-              <Text style={[styles.chatBookPrice, { color: colors.primary }]}>{displayBookPrice}</Text>
-            </View>
-          </View>
-
-          {chat?.messages.map(msg => (
-            <View
-              key={msg.id}
-              style={[
-                styles.chatBubble,
-                msg.senderId === "me" ? { backgroundColor: colors.chatBubble, alignSelf: "flex-end" } : { backgroundColor: colors.chatBubbleOther, alignSelf: "flex-start", borderWidth: 1, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.chatBubbleText, { color: colors.textPrimary }]}>{msg.text}</Text>
-              <Text style={[styles.chatBubbleTime, { color: colors.textTertiary }]}>
-                {new Date(msg.timestamp).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit" })}
-              </Text>
-            </View>
-          ))}
-          {(!chat || chat.messages.length === 0) && (
-            <View style={styles.chatEmpty}>
-              <Ionicons name="chatbubbles-outline" size={40} color={colors.border} />
-              <Text style={[styles.chatEmptyText, { color: colors.textTertiary }]}>Start a conversation about this book</Text>
-            </View>
-          )}
-        </ScrollView>
-
-        {/* Chat Input */}
-        <View style={[styles.chatInputBar, { backgroundColor: colors.surface, borderTopColor: colors.border, paddingBottom: bottomInset + 8 }]}>
-          <TextInput
-            style={[styles.chatInput, { backgroundColor: colors.inputBg, color: colors.textPrimary, borderColor: colors.border }]}
-            placeholder="Type a message..." placeholderTextColor={colors.textTertiary}
-            value={chatMsg} onChangeText={setChatMsg} onSubmitEditing={handleSendMsg}
-          />
-          <Pressable style={[styles.chatSendBtn, { backgroundColor: colors.primary }]} onPress={handleSendMsg}>
-            <Ionicons name="send" size={18} color="#fff" />
-          </Pressable>
-        </View>
-      </KeyboardAvoidingView>
-    );
   }
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 120 + bottomInset }} showsVerticalScrollIndicator={false}>
+          <ScrollView contentContainerStyle={{ paddingBottom: 120 + bottomInset, ...centeredContent(r.width) }} showsVerticalScrollIndicator={false}>
         <View style={[styles.imageSection, { paddingTop: topInset, backgroundColor: colors.gradientLight }]}>
-          <Pressable style={[styles.headerBack, { top: topInset + 12 }]} onPress={() => router.back()}>
+          <Pressable style={[styles.headerBack, { top: topInset + 12 }]} onPress={() => safeBack()}>
             <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
           </Pressable>
             <Pressable style={[styles.headerFavorite, { top: topInset + 12 }]} onPress={() => toggleFavorite(currentBook.id)}>
@@ -586,26 +596,24 @@ export default function BookDetailScreen() {
               </View>
               <Text style={[styles.pdfDesc, { color: colors.textSecondary }]}>
                 {isFreeSoftcopy
-                  ? (freePdfUnlocked
-                    ? "This free softcopy is unlocked. You can open and read the full PDF now."
-                    : "This softcopy is free. Watch a short video ad to unlock the full PDF.")
-                  : "Preview first 30% of this PDF. Full access unlocked after payment."}
+                  ? "This softcopy is free. Sign in and you can read, download or print the full PDF."
+                  : "Read the first 20% free. The full PDF unlocks after purchase."}
               </Text>
               {isFreeSoftcopy ? (
                 <Pressable
-                  style={[styles.pdfPreviewBtn, { backgroundColor: freePdfUnlocked ? "#16A34A" : "#7C3AED" }]}
-                  onPress={freePdfUnlocked ? openPdfFile : handleUnlockFreePdf}
+                  style={[styles.pdfPreviewBtn, { backgroundColor: "#16A34A" }]}
+                  onPress={handleUnlockFreePdf}
                 >
-                  <Ionicons name={freePdfUnlocked ? "document-text-outline" : "play-circle-outline"} size={16} color="#fff" />
-                  <Text style={styles.pdfPreviewBtnText}>{freePdfUnlocked ? "Read Full PDF" : "Unlock for Free"}</Text>
+                  <Ionicons name="document-text-outline" size={16} color="#fff" />
+                  <Text style={styles.pdfPreviewBtnText}>{isLoggedIn ? "Read Full PDF" : "Sign in to Read"}</Text>
                 </Pressable>
               ) : (
                 <Pressable
                   style={[styles.pdfPreviewBtn, { backgroundColor: "#7C3AED" }]}
-                  onPress={() => setShowPdfPreview(true)}
+                  onPress={() => { void openPdfFile(); }}
                 >
                   <Ionicons name="eye-outline" size={16} color="#fff" />
-                  <Text style={styles.pdfPreviewBtnText}>Preview 30%</Text>
+                  <Text style={styles.pdfPreviewBtnText}>{isLoggedIn ? "Preview 20%" : "Sign in to Preview"}</Text>
                 </Pressable>
               )}
             </View>
@@ -661,7 +669,7 @@ export default function BookDetailScreen() {
                 onPress={openEditListing}
               >
                 <Ionicons name="create-outline" size={20} color={colors.primary} />
-                <Text style={[styles.chatWithSellerText, { color: colors.primary }]}>Edit Listing</Text>
+                <Text style={[styles.chatWithSellerText, { color: colors.primary }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>Edit Listing</Text>
               </Pressable>
             )}
             {!isOwnListing && (
@@ -670,14 +678,20 @@ export default function BookDetailScreen() {
                 onPress={handleStartChat}
               >
                 <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.primary} />
-                <Text style={[styles.chatWithSellerText, { color: colors.primary }]}>Chat with Seller</Text>
+                <Text style={[styles.chatWithSellerText, { color: colors.primary }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>Chat with Seller</Text>
               </Pressable>
             )}
             <Pressable
+              testID="view-seller-profile-btn"
               style={[styles.chatWithSellerBtn, { backgroundColor: colors.primary, borderColor: colors.primary }]}
               onPress={() => {
                 if (isOwnListing) {
                   router.push({ pathname: "/profile", params: { tab: "listings" } });
+                  return;
+                }
+                // Seller id is withheld while logged out, so send them to sign in first.
+                if (!isLoggedIn) {
+                  router.push("/login");
                   return;
                 }
                 const sellerId = String(currentBook.sellerPhone || "").trim();
@@ -689,7 +703,7 @@ export default function BookDetailScreen() {
               }}
             >
               <Ionicons name="person-circle-outline" size={20} color="#fff" />
-              <Text style={[styles.chatWithSellerText, { color: "#fff" }]}>View Seller Profile</Text>
+              <Text style={[styles.chatWithSellerText, { color: "#fff" }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>View Seller Profile</Text>
             </Pressable>
           </View>
 
@@ -736,35 +750,131 @@ export default function BookDetailScreen() {
 
       {/* Footer */}
       {!currentBook.isSold && (
-        <View style={[styles.footer, { paddingBottom: bottomInset + 12, backgroundColor: colors.surface, borderTopColor: colors.border }]}>
-          <View style={styles.footerPriceWrap}>
-            <Text style={[styles.footerLabel, { color: colors.textSecondary }]}>Price</Text>
-            <Text style={[styles.footerPrice, { color: colors.primary }]}>{displayBookPrice}</Text>
+        <View
+          style={[
+            styles.footer,
+            {
+              paddingBottom: bottomInset + 12,
+              backgroundColor: colors.surface,
+              borderTopColor: colors.border,
+              paddingHorizontal: compact ? 12 : 16,
+              gap: veryCompact ? 6 : compact ? 8 : 10,
+            },
+          ]}
+        >
+          <View style={[styles.footerPriceWrap, { flexGrow: 0, flexShrink: 1, minWidth: 0 }]}>
+            <Text
+              style={[styles.footerPrice, { color: colors.primary, fontSize: veryCompact ? 18 : compact ? 20 : 22 }]}
+              numberOfLines={1}
+            >
+              {displayBookPrice}
+            </Text>
           </View>
           {!isOwnListing && (
-            <Pressable style={[styles.chatBtnSmall, { backgroundColor: colors.card, borderColor: colors.primary }]} onPress={handleStartChat}>
-              <Ionicons name="chatbubble-outline" size={18} color={colors.primary} />
+            <Pressable
+              style={[
+                styles.chatBtnSmall,
+                { backgroundColor: colors.card, borderColor: colors.primary, width: veryCompact ? 40 : 44, height: veryCompact ? 40 : 44 },
+              ]}
+              onPress={handleStartChat}
+              accessibilityLabel="Chat with seller"
+            >
+              <Ionicons name="chatbubble-outline" size={veryCompact ? 17 : 18} color={colors.primary} />
             </Pressable>
           )}
           {isOwnListing ? (
-            <Pressable style={[styles.cartBtn, { backgroundColor: colors.primary }]} onPress={openEditListing}>
-              <Ionicons name="create-outline" size={18} color="#fff" />
-              <Text style={styles.cartBtnText}>Edit Listing</Text>
+            <Pressable
+              style={[styles.cartBtn, { backgroundColor: colors.primary, paddingHorizontal: veryCompact ? 12 : compact ? 16 : 20, minWidth: 0 }]}
+              onPress={openEditListing}
+            >
+              {!veryCompact && <Ionicons name="create-outline" size={veryCompact ? 16 : 18} color="#fff" />}
+              <Text
+                style={[styles.cartBtnText, { fontSize: veryCompact ? 12 : compact ? 13 : 14 }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
+                Edit Listing
+              </Text>
             </Pressable>
           ) : inCart ? (
-            <Pressable style={[styles.cartBtn, { backgroundColor: colors.primary }]} onPress={() => router.push("/cart")}>
-              <Ionicons name="cart" size={18} color="#fff" />
-              <Text style={styles.cartBtnText}>View Cart</Text>
+            <Pressable
+              style={[styles.cartBtn, { backgroundColor: colors.primary, paddingHorizontal: veryCompact ? 12 : compact ? 16 : 20, minWidth: 0 }]}
+              onPress={() => router.push("/cart")}
+            >
+              {!veryCompact && <Ionicons name="cart" size={veryCompact ? 16 : 18} color="#fff" />}
+              <Text
+                style={[styles.cartBtnText, { fontSize: veryCompact ? 12 : compact ? 13 : 14 }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
+                View Cart
+              </Text>
             </Pressable>
           ) : (
-            <View style={{ flex: 1, flexDirection: 'row', gap: 8 }}>
-              <Pressable style={({ pressed }) => [styles.cartBtn, { flex: 1, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.primary, opacity: pressed ? 0.85 : 1 }]} onPress={handleAddToCart} disabled={adding}>
-                <Ionicons name="cart-outline" size={18} color={colors.primary} />
-                <Text style={[styles.cartBtnText, { color: colors.primary }]}>Add to Cart</Text>
+            <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, flexDirection: "row", gap: veryCompact ? 6 : 8 }}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.cartBtn,
+                  {
+                    flex: 1,
+                    minWidth: 0,
+                    backgroundColor: colors.background,
+                    borderWidth: 1,
+                    borderColor: colors.primary,
+                    paddingHorizontal: veryCompact ? 10 : compact ? 12 : 16,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+                onPress={handleAddToCart}
+                disabled={adding}
+              >
+                {adding ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <>
+                    {!veryCompact && <Ionicons name="cart-outline" size={veryCompact ? 16 : 18} color={colors.primary} />}
+                    <Text
+                      style={[styles.cartBtnText, { color: colors.primary, fontSize: veryCompact ? 12 : compact ? 13 : 14 }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.75}
+                    >
+                      Add to Cart
+                    </Text>
+                  </>
+                )}
               </Pressable>
-              <Pressable style={({ pressed }) => [styles.cartBtn, { flex: 1, backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 }]} onPress={handleBuyNow} disabled={adding}>
-                <Ionicons name="flash-outline" size={18} color="#fff" />
-                <Text style={styles.cartBtnText}>Buy Now</Text>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.cartBtn,
+                  {
+                    flex: 1,
+                    minWidth: 0,
+                    backgroundColor: colors.primary,
+                    paddingHorizontal: veryCompact ? 10 : compact ? 12 : 16,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+                onPress={handleBuyNow}
+                disabled={adding}
+              >
+                {adding ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <>
+                    {!veryCompact && <Ionicons name="flash-outline" size={veryCompact ? 16 : 18} color="#fff" />}
+                    <Text
+                      style={[styles.cartBtnText, { fontSize: veryCompact ? 12 : compact ? 13 : 14 }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.75}
+                    >
+                      Buy Now
+                    </Text>
+                  </>
+                )}
               </Pressable>
             </View>
           )}
@@ -778,7 +888,6 @@ export default function BookDetailScreen() {
           </View>
         </View>
       )}
-      <PdfPreviewModal visible={showPdfPreview} book={currentBook} onClose={() => setShowPdfPreview(false)} colors={colors} />
       <EditListingModal
         visible={showEditModal}
         draft={editDraft}
@@ -795,59 +904,6 @@ export default function BookDetailScreen() {
         colors={colors}
       />
     </View>
-  );
-}
-
-function PdfPreviewModal({ visible, book, onClose, colors }: any) {
-  const previewPages = [
-    {
-      page: 1,
-      title: "Chapter 1 - Introduction",
-      content: "This book begins with an overview of the subject matter. The author introduces key concepts that will be explored throughout the work. Readers will gain foundational understanding of the topic and its relevance in today's context.",
-    },
-    {
-      page: 2,
-      title: "Chapter 1 (continued)",
-      content: "Building on the introduction, this section explores the historical context. The development of ideas is traced from early origins to modern interpretations, providing essential background knowledge for the reader.",
-    },
-    {
-      page: 3,
-      title: "Chapter 2 - Core Concepts",
-      content: "This chapter presents the fundamental principles. Each concept is explained in detail with practical examples to aid understanding. The reader is guided through complex ideas in an accessible and engaging manner.",
-    },
-  ];
-
-  return (
-    <Modal visible={visible} animationType="slide" transparent>
-      <View style={pdfStyles.overlay}>
-        <View style={[pdfStyles.container, { backgroundColor: colors.background }]}>
-          <View style={[pdfStyles.header, { backgroundColor: "#7C3AED", borderBottomColor: colors.border }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={pdfStyles.title} numberOfLines={1}>{book?.title}</Text>
-              <Text style={pdfStyles.subtitle}>📄 Preview — 30% of content only</Text>
-            </View>
-            <Pressable onPress={onClose} style={pdfStyles.closeBtn}>
-              <Ionicons name="close" size={20} color="#fff" />
-            </Pressable>
-          </View>
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 12 }}>
-            {previewPages.map(pg => (
-              <View key={pg.page} style={[pdfStyles.page, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Text style={[pdfStyles.pageNum, { color: colors.textTertiary }]}>Page {pg.page}</Text>
-                <Text style={[pdfStyles.pageTitle, { color: colors.textPrimary }]}>{(pg as any).title}</Text>
-                <Text style={[pdfStyles.pageContent, { color: colors.textSecondary }]}>{pg.content}</Text>
-              </View>
-            ))}
-            {/* Blurred lock overlay at the bottom */}
-            <View style={[pdfStyles.lockOverlay, { backgroundColor: colors.background + "CC" }]}>
-              <Ionicons name="lock-closed" size={36} color="#7C3AED" />
-              <Text style={[pdfStyles.lockTitle, { color: colors.textPrimary }]}>Preview Ends Here</Text>
-              <Text style={[pdfStyles.lockSub, { color: colors.textSecondary }]}>Purchase this book to unlock and download the full PDF</Text>
-            </View>
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
   );
 }
 
@@ -1021,22 +1077,6 @@ function EditListingModal({
   );
 }
 
-const pdfStyles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
-  container: { height: "85%", borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: "hidden" },
-  header: { flexDirection: "row", alignItems: "center", padding: 16 },
-  title: { color: "#fff", fontSize: 15, fontFamily: "Poppins_700Bold" },
-  subtitle: { color: "rgba(255,255,255,0.8)", fontSize: 11, fontFamily: "Poppins_400Regular" },
-  closeBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: "rgba(255,255,255,0.2)", alignItems: "center", justifyContent: "center" },
-  page: { borderRadius: 12, borderWidth: 1, padding: 16 },
-  pageNum: { fontSize: 11, fontFamily: "Poppins_600SemiBold", marginBottom: 8 },
-  pageTitle: { fontSize: 15, fontFamily: "Poppins_700Bold", marginBottom: 8 },
-  pageContent: { fontSize: 14, fontFamily: "Poppins_400Regular", lineHeight: 22 },
-  lockOverlay: { borderRadius: 16, padding: 32, alignItems: "center", gap: 10, marginTop: 8 },
-  lockTitle: { fontSize: 17, fontFamily: "Poppins_700Bold" },
-  lockSub: { fontSize: 13, fontFamily: "Poppins_400Regular", textAlign: "center" },
-});
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
   imageSection: { position: "relative", alignItems: "center", paddingBottom: 24, paddingTop: 16 },
@@ -1086,8 +1126,8 @@ const styles = StyleSheet.create({
   sellerMeta: { flexDirection: "row", alignItems: "center", gap: 4 },
   sellerLocation: { fontSize: 12, fontFamily: "Poppins_400Regular" },
   sellerActionRow: { flexDirection: "row", gap: 10, marginTop: 12 },
-  chatWithSellerBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 12, borderRadius: 12, borderWidth: 1.5 },
-  chatWithSellerText: { fontSize: 14, fontFamily: "Poppins_700Bold" },
+  chatWithSellerBtn: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 12, borderRadius: 12, borderWidth: 1.5 },
+  chatWithSellerText: { fontSize: 14, fontFamily: "Poppins_700Bold", flexShrink: 1 },
   paymentInfoRow: { flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" },
   paymentInfoLabel: { fontSize: 13, fontFamily: "Poppins_500Medium" },
   paymentMethods: { flexDirection: "row", gap: 8 },
@@ -1108,24 +1148,6 @@ const styles = StyleSheet.create({
   notFoundText: { fontSize: 18, fontFamily: "Poppins_600SemiBold" },
   backBtnAlt: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12 },
   backBtnText: { fontSize: 14, fontFamily: "Poppins_600SemiBold", color: "#fff" },
-  // Chat styles
-  chatContainer: { flex: 1 },
-  chatHeader: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingBottom: 12, gap: 12, borderBottomWidth: 1 },
-  chatBackBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
-  chatHeaderName: { fontSize: 16, fontFamily: "Poppins_700Bold" },
-  chatHeaderBook: { fontSize: 12, fontFamily: "Poppins_400Regular" },
-  chatBookCard: { flexDirection: "row", gap: 10, padding: 12, borderRadius: 12, marginBottom: 12 },
-  chatBookImg: { width: 40, height: 50, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  chatBookTitle: { fontSize: 13, fontFamily: "Poppins_600SemiBold" },
-  chatBookPrice: { fontSize: 14, fontFamily: "Poppins_700Bold" },
-  chatBubble: { maxWidth: "80%", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16 },
-  chatBubbleText: { fontSize: 14, fontFamily: "Poppins_400Regular", lineHeight: 20 },
-  chatBubbleTime: { fontSize: 10, fontFamily: "Poppins_400Regular", marginTop: 4, textAlign: "right" },
-  chatEmpty: { alignItems: "center", paddingVertical: 40, gap: 8 },
-  chatEmptyText: { fontSize: 14, fontFamily: "Poppins_400Regular", textAlign: "center" },
-  chatInputBar: { flexDirection: "row", paddingHorizontal: 16, paddingTop: 10, gap: 10, borderTopWidth: 1 },
-  chatInput: { flex: 1, height: 44, borderRadius: 22, paddingHorizontal: 16, fontSize: 14, fontFamily: "Poppins_400Regular", borderWidth: 1 },
-  chatSendBtn: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   similarSection: { marginTop: 24 },
   sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
   horizontalRail: { paddingHorizontal: 0 },

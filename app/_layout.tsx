@@ -36,6 +36,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppProvider, useSessionState } from "@/context/AppContext";
 import { MUIProvider } from "@/components/MaterialUI";
 import { AetherGrid } from "@/components/AetherGrid";
+import { ShimmerPage } from "@/components/Shimmer";
 import { initializeAds } from "@/lib/ads-util";
 import { initAnalyticsMonitoring, setAnalyticsUserId, trackScreenVisit } from "@/lib/analytics";
 import {
@@ -64,7 +65,7 @@ if (Platform.OS !== "web") {
   };
 }
 
-// Auth gate disabled: all routes are public, no login check.
+// Catalogue browsing stays public; only AUTH_ONLY_SEGMENTS below require a session (see RootLayoutNav).
 const OAUTH_QUERY_KEYS = ["code", "id_token", "access_token", "error", "error_description"] as const;
 
 function hasOAuthQueryParams(params: Record<string, string | string[] | undefined>) {
@@ -111,8 +112,23 @@ function FontBootFailure({ error }: { error: Error }) {
   );
 }
 
+/**
+ * Screens that hold a person's own account and therefore need a session: the RPCs behind them
+ * reject an anonymous caller anyway, but a signed-out deep link should land on the login screen
+ * instead of rendering an empty wallet or a dead chat. Browsing the catalogue stays public.
+ */
+const AUTH_ONLY_SEGMENTS = new Set([
+  "chat",
+  "checkout",
+  "edit-profile",
+  "notifications",
+  "settings",
+  "transactions",
+  "wallet",
+]);
+
 function RootLayoutNav() {
-  const { hasSeenOnboarding, isLoggedIn, isLoading, isGoogleAuthInProgress, profile } = useSessionState();
+  const { hasSeenOnboarding, isLoggedIn, isLoading, isGoogleAuthInProgress, profile, colors } = useSessionState();
   const segments = useSegments();
   const pathname = usePathname();
   const globalParams = useGlobalSearchParams();
@@ -129,13 +145,15 @@ function RootLayoutNav() {
       return;
     }
     if (hasSeenOnboarding && firstSegment === "onboarding") {
-      router.replace("/(tabs)");
+      // Intended flow: splash → onboarding → login → home. A fresh (logged-out) user goes to
+      // the login screen; only an already-authenticated user skips straight to the tabs.
+      router.replace(isLoggedIn ? "/(tabs)" : "/login");
       return;
     }
-    // NOTE: login check disabled — all routes accessible without auth.
-    // Previously: redirected to /login when !isLoggedIn && !isPublicRoute,
-    // and redirected away from login/signup when isLoggedIn.
-  }, [isLoading, hasOAuthParams, hasSeenOnboarding, firstSegment, isGoogleAuthInProgress]);
+    if (!isLoggedIn && AUTH_ONLY_SEGMENTS.has(firstSegment)) {
+      router.replace("/login");
+    }
+  }, [isLoading, hasOAuthParams, hasSeenOnboarding, firstSegment, isGoogleAuthInProgress, isLoggedIn]);
 
   useEffect(() => {
     const stableUserId = (profile?.id || profile?.userId || "").trim();
@@ -150,7 +168,30 @@ function RootLayoutNav() {
     });
   }, [pathname, firstSegment, isLoggedIn]);
 
-  if (isLoading) return null;
+  // Web only: mobile browsers report html/body/#root height:100% (and 100vh) as the LARGE viewport
+  // that sits under the URL bar, so an absolutely-positioned bottom tab bar renders partly
+  // off-screen ("half showing"). Pin the root to the dynamic viewport height (100dvh) so the tab
+  // bar always sits fully within the visible area. Native is unaffected (guarded by Platform).
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const style = document.createElement("style");
+    style.setAttribute("data-mk-viewport", "true");
+    style.textContent = "html,body,#root{height:100dvh !important;}";
+    document.head.appendChild(style);
+    return () => {
+      style.remove();
+    };
+  }, []);
+
+  if (isLoading) {
+    // A shimmer skeleton keeps the app shell visible while the stored session is restored,
+    // instead of a blank white frame between the splash and the first real screen.
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background, paddingTop: Platform.OS === "web" ? 80 : 70 }]}>
+        <ShimmerPage rows={5} />
+      </View>
+    );
+  }
 
   return (
     <Stack
@@ -202,8 +243,13 @@ function RootLayoutContent() {
   }, [fontsLoaded, fontError]);
 
   useEffect(() => {
-    void initializeAds();
-    void initAnalyticsMonitoring();
+    // Defer non-critical analytics and ads initialization past the initial frame
+    // so cold startup and splash dismissal remain responsive on lower-end devices.
+    const timer = setTimeout(() => {
+      void initializeAds();
+      void initAnalyticsMonitoring();
+    }, 500);
+    return () => clearTimeout(timer);
   }, []);
 
   const { colors } = useSessionState();

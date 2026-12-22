@@ -1,0 +1,104 @@
+{
+  "results": [
+    {
+      "name": "buyer-login",
+      "ok": true,
+      "note": "http://localhost:8090/"
+    },
+    {
+      "name": "home-section: Recommended For You",
+      "ok": true
+    },
+    {
+      "name": "home-section: Softcopy Category",
+      "ok": true
+    },
+    {
+      "name": "home-section: Near You",
+      "ok": true
+    },
+    {
+      "name": "home-section: New Arrivals",
+      "ok": true
+    },
+    {
+      "name": "home-section: Browse by Category",
+      "ok": true
+    },
+    {
+      "name": "browse-search-finds-book",
+      "ok": true
+    },
+    {
+      "name": "cart-cleanup",
+      "ok": true,
+      "note": "leftover item removed: true"
+    },
+    {
+      "name": "book-detail-ready",
+      "ok": true,
+      "note": " |  |  | Good | QA Hardy Boys Hardcover 86551 | by QA Seller | Rs. 250 | Description | A well kept hardcover edit"
+    },
+    {
+      "name": "detail-part: Add to Cart",
+      "ok": true
+    },
+    {
+      "name": "detail-part: Buy Now",
+      "ok": true
+    },
+    {
+      "name": "detail-part: Chat with Seller",
+      "ok": true
+    },
+    {
+      "name": "detail-part: Seller Info",
+      "ok": true
+    },
+    {
+      "name": "detail-part: Description",
+      "ok": true
+    },
+    {
+      "name": "wishlist-toggle",
+      "ok": true,
+      "note": "heart clicked at 384,99"
+    },
+    {
+      "name": "cart-warning-dialog",
+      "ok": true,
+      "note": "shown"
+    },
+    {
+      "name": "add-to-cart",
+      "ok": true,
+      "note": " |  |  | Good | QA Hardy Boys Hardcover 86551 | by QA Seller | Rs. 250 | Description | A well kept hardcover edit"
+    },
+    {
+      "name": "cart-shows-book",
+      "ok": true,
+      "note": "Cart | 1 item | Rs. 250 |  | QA Hardy Boys Hardcover 86551 | by QA Author | Good | Rs. 250 |  |  | Verify book details and seller info before purchase. | Ad Space |  | Order Summary | "
+    },
+    {
+      "name": "cart-part: Order Summary",
+      "ok": true
+    },
+    {
+      "name": "cart-part: Total Amount",
+      "ok": true
+    },
+    {
+      "name": "cart-part: Proceed to checkout",
+      "ok": true
+    },
+    {
+      "name": "profile-wishlist-has-book",
+      "ok": true,
+      "note": "book in wishlist"
+    }
+  ],
+  "pageErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()"
+  ]
+}

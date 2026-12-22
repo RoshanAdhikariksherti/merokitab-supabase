@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
     View,
     Text,
@@ -13,6 +13,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useSessionState } from "@/context/AppContext";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import { AdBanner } from "@/components/AdBanner";
 import {
     getPremiumUnlocks,
@@ -141,30 +142,39 @@ function formatRemaining(untilMs: number) {
 export default function FeaturesScreen() {
     const insets = useSafeAreaInsets();
     const { colors } = useSessionState();
+  const r = useResponsive();
     const [unlocks, setUnlocks] = useState<Partial<Record<PremiumFeatureKey, number>>>({});
     const [adLoadingFeature, setAdLoadingFeature] = useState<FeatureModule | null>(null);
     const [adLoadingText, setAdLoadingText] = useState("Loading rewarded ad...");
 
+    const [nowMs, setNowMs] = useState(() => Date.now());
+
+    // Unlock windows are expressed against the current time. Ticking once a minute keeps the
+    // "2h 15m left" labels accurate without calling Date.now() during render.
     useEffect(() => {
-        void refreshUnlocks();
+        const timer = setInterval(() => setNowMs(Date.now()), 60_000);
+        return () => clearInterval(timer);
     }, []);
 
-    const activeCount = useMemo(() => {
-        const now = Date.now();
-        return FEATURE_MODULES.filter((item) => {
-            if (!item.unlockKey) return false;
-            return Number(unlocks[item.unlockKey] || 0) > now;
-        }).length;
-    }, [unlocks]);
-
-    async function refreshUnlocks() {
+    const refreshUnlocks = useCallback(async () => {
         const next = await getPremiumUnlocks();
         setUnlocks(next);
-    }
+    }, []);
+
+    useEffect(() => {
+        void refreshUnlocks();
+    }, [refreshUnlocks]);
+
+    const activeCount = useMemo(() => {
+        return FEATURE_MODULES.filter((item) => {
+            if (!item.unlockKey) return false;
+            return Number(unlocks[item.unlockKey] || 0) > nowMs;
+        }).length;
+    }, [unlocks, nowMs]);
 
     function isActive(feature?: PremiumFeatureKey) {
         if (!feature) return false;
-        return Number(unlocks[feature] || 0) > Date.now();
+        return Number(unlocks[feature] || 0) > nowMs;
     }
 
     async function applyFeatureActivation(feature: FeatureModule) {
@@ -195,7 +205,7 @@ export default function FeaturesScreen() {
             if (result === "TIMEOUT") {
                 return;
             }
-            if (result !== true) {
+            if (!result) {
                 return;
             }
 
@@ -214,7 +224,7 @@ export default function FeaturesScreen() {
 
     return (
         <View style={[styles.container, { backgroundColor: colors.background }]}>
-            <ScrollView contentContainerStyle={{ paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
+            <ScrollView contentContainerStyle={{ paddingBottom: 120, ...centeredContent(r.width) }} showsVerticalScrollIndicator={false}>
                 <LinearGradient
                     colors={[colors.gradient1, colors.gradient2]}
                     style={[styles.header, { paddingTop: insets.top + 16 }]}
@@ -326,7 +336,6 @@ const styles = StyleSheet.create({
     header: { paddingHorizontal: 16, paddingBottom: 20, borderBottomLeftRadius: 24, borderBottomRightRadius: 24 },
     backBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.2)", alignItems: "center", justifyContent: "center", marginRight: 4 },
     headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-    headerIconWrap: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
     headerTitle: { color: "#fff", fontSize: 20, fontFamily: "Poppins_700Bold" },
     headerSub: { color: "rgba(255,255,255,0.86)", fontSize: 12, fontFamily: "Poppins_400Regular", marginTop: 2 },
     headerStats: { flexDirection: "row", alignItems: "center", marginTop: 14, backgroundColor: "rgba(255,255,255,0.16)", borderRadius: 14, paddingVertical: 10 },
@@ -356,7 +365,6 @@ const styles = StyleSheet.create({
     cardTitle: { fontSize: 13, fontFamily: "Poppins_700Bold", minHeight: 34 },
     cardSubtitle: { fontSize: 11, fontFamily: "Poppins_600SemiBold", marginTop: 1, marginBottom: 6 },
     cardDesc: { fontSize: 11, lineHeight: 16, fontFamily: "Poppins_400Regular", minHeight: 64 },
-    revenueHint: { fontSize: 10, fontFamily: "Poppins_500Medium", marginTop: 6 },
     revenueText: { fontSize: 10, fontFamily: "Poppins_500Medium", marginTop: 6 },
     stateText: { fontSize: 10, fontFamily: "Poppins_700Bold", marginTop: 6 },
     actionBtn: { marginTop: 8, minHeight: 32, borderRadius: 10, alignItems: "center", justifyContent: "center" },

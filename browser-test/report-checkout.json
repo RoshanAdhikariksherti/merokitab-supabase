@@ -1,0 +1,88 @@
+{
+  "results": [
+    {
+      "name": "buyer-login",
+      "ok": true,
+      "note": "http://localhost:8090/"
+    },
+    {
+      "name": "order-receipt-opened",
+      "ok": true,
+      "note": " |  | Q | QA Buyer | qa.merokitab+buyer@gmail.com |  | Edit Profile | 0 | Listed | 7 | Orders | 1 | Chats | My Listings | Wishlist | Orders | Messages | ID: #489"
+    },
+    {
+      "name": "pending-order-cancelled",
+      "ok": true,
+      "note": " |  | Q | QA Buyer | qa.merokitab+buyer@gmail.com |  | Edit Profile | 0 | Listed | 7 | Orders | 1 | Chats | My Listings | Wishlist | Orders | Messages | ID: #489"
+    },
+    {
+      "name": "pending-cleared-api",
+      "ok": true,
+      "note": "{\"ok\":true,\"cancelled\":[],\"bookStatus\":\"active\"}"
+    },
+    {
+      "name": "cart-ready",
+      "ok": true,
+      "note": "Cart | 1 item | Rs. 250 |  | QA Hardy Boys Hardcover 86551 | by QA Author | Good | Rs. 250 |  |  | Verify book details and seller info be"
+    },
+    {
+      "name": "checkout-screen",
+      "ok": true,
+      "note": " | Checkout | Order Summary |  | QA Hardy Boys Hardcover 86551 | QA Author | Rs. 250 | Total | Rs. 250 |  | Delivery arrangements will be made between you and the seller. Contac"
+    },
+    {
+      "name": "esewa-selected",
+      "ok": true,
+      "note": "click: true, pay enabled: true"
+    },
+    {
+      "name": "pay-now-clicked",
+      "ok": true
+    },
+    {
+      "name": "gateway-popup-opened",
+      "ok": true,
+      "note": "about:blank"
+    },
+    {
+      "name": "gateway-post-issued",
+      "ok": true,
+      "note": "https://rc-epay.esewa.com.np/api/epay/main/v2/form"
+    },
+    {
+      "name": "gateway-post-fields-valid",
+      "ok": true,
+      "note": "total=263.00 uuid=16122a6a-8cd8-4054-948e-839d90793b3d product=EPAYTEST"
+    },
+    {
+      "name": "gateway-post-signature-valid",
+      "ok": true,
+      "note": "sent=qKDzz4Ar+QtKEWl6e18T expected=qKDzz4Ar+QtKEWl6e18T"
+    },
+    {
+      "name": "gateway-reached",
+      "ok": true,
+      "note": "about:blank"
+    },
+    {
+      "name": "payment-confirmed",
+      "ok": false,
+      "note": "eSewa | Processing Payment... | Please wait, do not close the app"
+    }
+  ],
+  "pageErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 400 ()",
+    "Failed to load resource: the server responded with a status of 400 ()",
+    "Failed to load resource: the server responded with a status of 400 ()",
+    "Failed to load resource: the server responded with a status of 400 ()",
+    "Failed to load resource: the server responded with a status of 400 ()",
+    "Failed to load resource: the server responded with a status of 400 ()",
+    "Failed to load resource: the server responded with a status of 400 ()",
+    "Failed to load resource: the server responded with a status of 400 ()",
+    "Failed to load resource: the server responded with a status of 400 ()",
+    "Failed to load resource: the server responded with a status of 400 ()"
+  ]
+}

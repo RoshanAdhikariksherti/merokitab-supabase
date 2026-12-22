@@ -1,4 +1,4 @@
-import { Tabs } from "expo-router";
+import { Tabs, router } from "expo-router";
 import { BlurView } from "expo-blur";
 import { Platform, StyleSheet, View, Text } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -28,10 +28,10 @@ function Badge({ count, color }: { count: number; color: string }) {
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
-  const { colors, theme, isLoading } = useSessionState();
+  const { colors, theme, isLoading, isLoggedIn } = useSessionState();
   const { cartCount, hasSeenCart } = useCartState();
   const { chats } = useChatsState();
-  const { unreadNotifCount, setNotifications } = useNotificationsState();
+  const { unreadNotifCount, markNotificationsReadAll } = useNotificationsState();
   const { browseNewBooksCount } = useBooksState();
   const unreadChatCount = chats.reduce((sum, chat) => sum + (chat.unreadCount || 0), 0);
 
@@ -40,14 +40,16 @@ export default function TabLayout() {
   if (isLoading) return null;
 
   function markAllNotifsRead() {
-    if (setNotifications) {
-      setNotifications((prev) => prev.map((notification) => ({ ...notification, read: true })));
+    // Optimistically marks locally AND persists server-side; the previous version only changed
+    // local state, so the unread badge came back after the next refresh.
+    if (markNotificationsReadAll) {
+      void markNotificationsReadAll().catch(() => {});
     }
   }
   const isIOS = Platform.OS === "ios";
   const isDark = theme === "dark";
 
-  const CONTENT_HEIGHT = 56;
+  const CONTENT_HEIGHT = 62;
   const bottomInset = insets.bottom;
 
   async function handleTabPress() {
@@ -77,10 +79,21 @@ export default function TabLayout() {
         tabBarLabelStyle: {
           fontFamily: "Poppins_700Bold",
           fontSize: 10,
-          marginBottom: 2,
+          lineHeight: 14,
+          marginBottom: 4,
+          includeFontPadding: false,
         },
         tabBarStyle: {
-          position: "absolute",
+          // On web, "absolute" resolves against the nearest positioned RN View, so the root
+          // container's paddingTop (80) and any flex/height miscalculation can push the bar's
+          // bottom edge below the viewport → "half-cut". "fixed" pins to the real browser viewport
+          // regardless of ancestor geometry, and stays out of flow like absolute, so the existing
+          // overlay offsets (cart checkoutBar bottom:84, home FAB bottom:100) are unaffected.
+          position: Platform.OS === "web" ? "fixed" : "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex: 50,
           backgroundColor: isIOS ? "transparent" : colors.surface,
           borderTopWidth: 1,
           borderTopColor: colors.border,
@@ -148,8 +161,13 @@ export default function TabLayout() {
           tabBarLabel: () => null,
         }}
         listeners={{
-          tabPress: () => {
-            // Login check disabled — Sell tab open to all.
+          tabPress: (e) => {
+            // Buying/selling requires a session; guests are sent to login instead of a dead tab.
+            if (!isLoggedIn) {
+              e.preventDefault();
+              router.push("/login");
+              return;
+            }
             handleTabPress();
           },
         }}
@@ -167,8 +185,13 @@ export default function TabLayout() {
           ),
         }}
         listeners={{
-          tabPress: () => {
-            // Login check disabled — Cart tab open to all.
+          tabPress: (e) => {
+            // Cart is part of the buy flow, so it requires a session too.
+            if (!isLoggedIn) {
+              e.preventDefault();
+              router.push("/login");
+              return;
+            }
             handleTabPress();
           },
         }}

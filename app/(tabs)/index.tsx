@@ -1,20 +1,35 @@
 import React, { useState, useMemo, useEffect, useCallback } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image,
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform,
 } from "react-native";
+import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
+import { getOptimizedImageUrl } from "@/lib/media";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import {
   useBooksState,
   useNotificationsState,
   useSessionState,
 } from "@/context/AppContext";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { getRecommendationsApi } from "@/lib/mobile-api";
+import { getRecommendations } from "@/lib/supabase-data";
+import {
+  EMPTY_INTEREST_PROFILE,
+  mergeInterestProfiles,
+  pickNearby,
+  pickTopSellers,
+  profileFromExtras,
+  rankBooks,
+  recordInterestSignal,
+  readInterestProfile,
+  type InterestProfile,
+} from "@/lib/discovery";
 import { BookCard } from "@/components/BookCard";
 import { AdBanner } from "@/components/AdBanner";
+import { Shimmer, ShimmerRail } from "@/components/Shimmer";
 import type { BookCategory } from "@/context/AppContext";
 
 const CATEGORIES: { label: BookCategory; icon: string }[] = [
@@ -25,15 +40,38 @@ const CATEGORIES: { label: BookCategory; icon: string }[] = [
   { label: "Literature", icon: "reader" },
   { label: "Children", icon: "happy" },
   { label: "History", icon: "time" },
+  { label: "Self-Help", icon: "sparkles" },
+  { label: "Biography", icon: "person" },
+  { label: "Comics", icon: "albums" },
+  { label: "Religion", icon: "moon" },
+  { label: "Philosophy", icon: "bulb" },
+  { label: "Psychology", icon: "analytics" },
+  { label: "Business", icon: "briefcase" },
+  { label: "Finance", icon: "wallet" },
+  { label: "Health", icon: "medkit" },
+  { label: "Travel", icon: "airplane" },
+  { label: "Art", icon: "color-palette" },
+  { label: "Language", icon: "globe" },
+  { label: "Cooking", icon: "restaurant" },
+  { label: "Sports", icon: "barbell" },
+  { label: "Music", icon: "musical-notes" },
+  { label: "Law", icon: "scale" },
   { label: "Softcopy", icon: "cloud-download" },
 ];
 
-const OFFER_SECTIONS = [
-  { title: "Hot Deal", subtitle: "Save extra Rs. 80 on combos above Rs. 999", badge: "HOT", color: "#EF4444" },
-  { title: "Black Friday", subtitle: "Limited-time markdown on selected bestsellers", badge: "BF", color: "#111827" },
-  { title: "Festival Offer", subtitle: "Dashain/Tihar special cashback up to Rs. 150", badge: "FEST", color: "#EA580C" },
-  { title: "Student Pick", subtitle: "Exam prep bundle discount for 3+ books", badge: "STUDY", color: "#194a7a" },
+// Only these categories are shown on the Home "Browse by Category" grid.
+// The rest remain available via "See All" (the /categories screen).
+const HOME_CATEGORY_LABELS: BookCategory[] = [
+  "Fiction",
+  "Science",
+  "Education",
+  "Technology",
+  "Comics",
+  "Finance",
+  "Health",
+  "Softcopy",
 ];
+const HOME_CATEGORIES = CATEGORIES.filter((cat) => HOME_CATEGORY_LABELS.includes(cat.label));
 
 const RECENT_SEARCHES_KEY = "mk_recent_searches";
 const RECENT_SEARCHES_LIMIT = 5;
@@ -54,43 +92,88 @@ function toGridRows<T>(items: T[], columns: number): T[][] {
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
-  const { books } = useBooksState();
+  const { books, booksLoading, setCatalogActive } = useBooksState();
   const { profile, colors } = useSessionState();
   const { unreadNotifCount } = useNotificationsState();
   const [searchText, setSearchText] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
-  const [userInterests, setUserInterests] = useState<string[]>([]);
-  const [userUniversity, setUserUniversity] = useState<string>("");
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [showProfilePrompt, setShowProfilePrompt] = useState(false);
   const [apiRecommendedBooks, setApiRecommendedBooks] = useState<any[]>([]);
+  const [interestProfile, setInterestProfile] = useState<InterestProfile>(EMPTY_INTEREST_PROFILE);
   const topInset = Platform.OS === "web" ? 67 : insets.top;
 
-  useEffect(() => {
-    AsyncStorage.getItem("mk_profile_extras").then(d => {
-      let isExtrasComplete = false;
-      if (d) {
-        const p = JSON.parse(d);
-        setUserInterests(p.interests || []);
-        setUserUniversity(p.university || p.customUniversity || "");
-        if (p.interests?.length > 0 && (p.university || p.customUniversity)) {
-          isExtrasComplete = true;
-        }
-      }
-      
-      const isCoreComplete = Boolean(profile.phone && profile.location && profile.name);
-      if (!isCoreComplete || !isExtrasComplete) {
-        AsyncStorage.getItem("mk_last_profile_prompt_dismissed").then(dismissed => {
-          // You only skip showing it if they literally just dismissed it this second,
-          // but we can just use state for that if we want it to stay hidden during the session.
-          // For persisting across app restarts but NOT waiting 12 hours:
-          if (dismissed !== "true") {
-             setShowProfilePrompt(true);
-          }
-        });
-      }
-    });
+  // The profile object is recreated by several providers paths (location sync, edits). Keying the
+  // bootstrap effect on its primitive fields avoids re-reading storage and re-fetching
+  // recommendations every time an equal-but-new object arrives.
+  const profileKey = [profile.id, profile.name, profile.phone, profile.location].join("|");
 
+  // Re-checked on focus so completing the profile in /edit-profile clears the nudge immediately.
+  // The previous version parsed stored JSON without a catch, so a corrupt value produced an
+  // unhandled rejection and the prompt silently stopped working.
+  const refreshProfilePrompt = useCallback(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [extrasRaw, dismissedRaw] = await Promise.all([
+          AsyncStorage.getItem("mk_profile_extras"),
+          AsyncStorage.getItem("mk_last_profile_prompt_dismissed"),
+        ]);
+        if (cancelled) return;
+
+        let isExtrasComplete = false;
+        if (extrasRaw) {
+          try {
+            const parsed = JSON.parse(extrasRaw) as {
+              interests?: unknown;
+              university?: unknown;
+              customUniversity?: unknown;
+            };
+            const hasInterests = Array.isArray(parsed.interests) && parsed.interests.length > 0;
+            const hasUniversity = Boolean(parsed.university || parsed.customUniversity);
+            isExtrasComplete = hasInterests && hasUniversity;
+          } catch {
+            isExtrasComplete = false;
+          }
+        }
+
+        const isCoreComplete = Boolean(profile.phone && profile.location && profile.name);
+        const shouldPrompt = (!isCoreComplete || !isExtrasComplete) && dismissedRaw !== "true";
+        setShowProfilePrompt(shouldPrompt);
+
+        // Ranking signal: the form says what the user studies / likes, behaviour refines it.
+        let extras: Record<string, unknown> | null = null;
+        if (extrasRaw) {
+          try {
+            extras = JSON.parse(extrasRaw) as Record<string, unknown>;
+          } catch {
+            extras = null;
+          }
+        }
+        const learned = await readInterestProfile();
+        const merged = await mergeInterestProfiles(profileFromExtras(extras), learned);
+        if (!cancelled) setInterestProfile(merged);
+      } catch {
+        if (!cancelled) setShowProfilePrompt(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [profile.phone, profile.location, profile.name]);
+
+  useFocusEffect(refreshProfilePrompt);
+
+  // Home shows marketplace listings, so it participates in the focus-gated catalog poll. Other
+  // screens (profile, settings, chat, …) never poll listings — they rely on realtime events.
+  useFocusEffect(
+    useCallback(() => {
+      setCatalogActive?.(true);
+      return () => setCatalogActive?.(false);
+    }, [setCatalogActive])
+  );
+
+  useEffect(() => {
     AsyncStorage.getItem(RECENT_SEARCHES_KEY).then(d => {
       if (d) {
         try {
@@ -103,12 +186,15 @@ export default function HomeScreen() {
     });
 
     // Fetch API Recommendations
-    getRecommendationsApi(12)
+    getRecommendations(12)
       .then(res => {
-        if (res.books) setApiRecommendedBooks(res.books);
+        if (res?.books) setApiRecommendedBooks(res.books);
       })
-      .catch(err => console.error("Rec API Error:", err));
-  }, [profile]);
+      .catch(() => {
+        // Non-blocking recommendation fetch - fallback to local feed silently
+      });
+     
+  }, [profileKey]);
 
   function handleDismissProfilePrompt() {
     setShowProfilePrompt(false);
@@ -126,40 +212,77 @@ export default function HomeScreen() {
   }
 
   const availableBooks = useMemo(() => books.filter((book) => !book.isSold), [books]);
-  const newArrivals = useMemo(
+
+  const selfIdSet = useMemo(
     () =>
-      [...availableBooks]
-        .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime())
-        .slice(0, 10),
+      new Set(
+        [profile.id, profile.userId, profile.phone]
+          .map((value) => String(value || "").trim())
+          .filter(Boolean),
+      ),
+    [profile.id, profile.userId, profile.phone],
+  );
+
+  const otherSellersBooks = useMemo(
+    () => availableBooks.filter((book) => !selfIdSet.has(String(book.sellerPhone || "").trim())),
+    [availableBooks, selfIdSet],
+  );
+
+  // Latest uploads: newest first, independent of distance.
+  const newArrivals = useMemo(
+    () => rankBooks(availableBooks, "latest").slice(0, 10),
     [availableBooks],
   );
-  const nearYou = useMemo(() => {
-    const selfIds = new Set(
-      [profile.id, profile.userId, profile.phone]
-        .map((v) => String(v || "").trim())
-        .filter(Boolean),
-    );
 
-    return [...availableBooks]
-      .filter((b) => {
-        const sellerId = String(b.sellerPhone || "").trim();
-        return !selfIds.has(sellerId);
-      })
-      .sort((a, b) => {
-        const da = Number(a.distance);
-        const db = Number(b.distance);
-        const hasA = Number.isFinite(da) && da >= 0;
-        const hasB = Number.isFinite(db) && db >= 0;
-        if (hasA && hasB) return da - db;
-        if (hasA) return -1;
-        if (hasB) return 1;
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      });
-  }, [availableBooks, profile.id, profile.userId, profile.phone]);
+  // Near You: 2 km first, then 5 km, then the nearest known listing, and when nobody has
+  // coordinates simply the newest uploads. usedNearFallback is surfaced in the subtitle.
+  const nearby = useMemo(
+    () => pickNearby(otherSellersBooks, NEAR_YOU_GRID_LIMIT),
+    [otherSellersBooks],
+  );
+  const nearYouScrollable = nearby.books;
+  const usedNearFallback = nearby.usedFallback;
 
-  const softcopies = useMemo(() => availableBooks.filter((book) => book.isSoftcopy).slice(0, 6), [availableBooks]);
+  // Recommended: interest/course match + proximity + freshness, with server picks merged first.
+  const recommendedBooks = useMemo(() => {
+    const localRanked = rankBooks(otherSellersBooks, "recommended", { profile: interestProfile });
+    const serverPicks = (apiRecommendedBooks || []).filter(
+      (book) => book && book.id && !book.isSold,
+    ) as typeof localRanked;
+    if (serverPicks.length === 0) return localRanked.slice(0, 8);
+
+    const seen = new Set(serverPicks.map((book) => book.id));
+    const merged = [...serverPicks];
+    for (const book of localRanked) {
+      if (merged.length >= 8) break;
+      if (!seen.has(book.id)) {
+        merged.push(book);
+        seen.add(book.id);
+      }
+    }
+    return merged;
+  }, [apiRecommendedBooks, interestProfile, otherSellersBooks]);
+
+  // Top sellers: more than one live listing, volume first, proximity as a small bonus.
+  const topSellers = useMemo(
+    () =>
+      pickTopSellers(availableBooks, {
+        limit: 6,
+        minListings: 2,
+        selfIds: Array.from(selfIdSet),
+      }),
+    [availableBooks, selfIdSet],
+  );
+
+  const softcopies = useMemo(
+    () => rankBooks(
+      availableBooks.filter((book) => book.isSoftcopy),
+      "recommended",
+      { profile: interestProfile },
+    ).slice(0, 6),
+    [availableBooks, interestProfile],
+  );
   const newArrivalsScrollable = useMemo(() => newArrivals.slice(0, 6), [newArrivals]);
-  const nearYouScrollable = useMemo(() => nearYou.slice(0, NEAR_YOU_GRID_LIMIT), [nearYou]);
 
   // Live deals: biggest discounts (original price vs current price) from active listings
   const offerDeals = useMemo(() => {
@@ -183,6 +306,7 @@ export default function HomeScreen() {
       AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next)).catch(() => {});
       return next;
     });
+    void recordInterestSignal({ keywords: [query], weight: 2 });
     router.push({ pathname: "/browse", params: { q: query } });
   }, [searchText]);
 
@@ -241,9 +365,11 @@ export default function HomeScreen() {
       .slice(0, 6);
   }, [availableBooks, profile.id, profile.userId, profile.phone]);
 
+  const r = useResponsive();
+
   return (
     <View testID="home-screen" style={[styles.container, { backgroundColor: colors.background }]}> 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100, ...centeredContent(r.width) }} keyboardShouldPersistTaps="handled">
         {/* Header (Top Nav + User Info) */}
         <View style={[styles.header, { backgroundColor: colors.primary, paddingTop: topInset + 10 }]}>
           <View style={styles.headerTop}>
@@ -331,6 +457,20 @@ export default function HomeScreen() {
           </View>
         )}
 
+        {/* First load: keep the page shape instead of showing an empty screen */}
+        {booksLoading && availableBooks.length === 0 && (
+          <View style={{ marginTop: 20, gap: 16 }}>
+            <View style={styles.sectionHeader}>
+              <Shimmer width={150} height={18} borderRadius={6} />
+            </View>
+            <ShimmerRail items={3} />
+            <View style={[styles.sectionHeader, { marginTop: 8 }]}>
+              <Shimmer width={120} height={18} borderRadius={6} />
+            </View>
+            <ShimmerRail items={3} />
+          </View>
+        )}
+
         {/* Categories Grid (Upgraded) */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -340,8 +480,16 @@ export default function HomeScreen() {
             </Pressable>
           </View>
           <View style={styles.categoryGrid}>
-            {CATEGORIES.map(cat => (
-              <Pressable key={cat.label} style={styles.categoryCard} onPress={() => router.push({ pathname: "/browse", params: { category: cat.label } })}>
+            {HOME_CATEGORIES.map(cat => (
+              <Pressable
+                key={cat.label}
+                style={styles.categoryCard}
+                onPress={() => {
+                  // Behaviour signal: the categories a user taps shape the next "Recommended" run.
+                  void recordInterestSignal({ categories: [cat.label], weight: 2 });
+                  router.push({ pathname: "/browse", params: { category: cat.label } });
+                }}
+              >
                 <View style={[styles.categoryIconWrap, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
                   <Ionicons name={cat.icon as any} size={24} color={colors.primary} />
                 </View>
@@ -351,8 +499,8 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* Recommended For You */}
-        {apiRecommendedBooks.length > 0 && (
+        {/* Recommended For You — interest/course match + proximity + freshness */}
+        {recommendedBooks.length > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
               <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>✨ Recommended For You</Text>
@@ -361,7 +509,7 @@ export default function HomeScreen() {
               </Pressable>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>
-              {apiRecommendedBooks.map((item, idx) => (
+              {recommendedBooks.map((item, idx) => (
                 <View key={item.id || "rec-" + idx + "-" + (item.title || "book")} style={styles.horizontalRailItem}>
                   <BookCard book={item} colors={colors} />
                 </View>
@@ -402,17 +550,17 @@ export default function HomeScreen() {
         <AdBanner size="banner" />
 
 
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Offers for You</Text>
-            {offerDeals.length > 0 && (
+        {/* Offers for You — only real markdowns; the placeholder promo tiles were removed so the
+            section never renders invented offers. */}
+        {offerDeals.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Offers for You</Text>
               <Pressable onPress={() => router.push("/browse")}>
                 <Text style={[styles.seeAll, { color: colors.primary }]}>See All</Text>
               </Pressable>
-            )}
-          </View>
-          <View style={{ paddingHorizontal: 16 }}>
-            {offerDeals.length > 0 ? (
+            </View>
+            <View style={{ paddingHorizontal: 16 }}>
               <View style={[styles.offerCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
                 <View style={styles.offerGrid}>
                   {offerDeals.map(({ book, discountPct }) => (
@@ -434,29 +582,9 @@ export default function HomeScreen() {
                   ))}
                 </View>
               </View>
-            ) : (
-              <View style={[styles.offerCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
-                <View style={styles.offerGrid}>
-                  {OFFER_SECTIONS.map((offer) => (
-                    <Pressable
-                      key={offer.title}
-                      style={[styles.offerItem, { borderColor: colors.border, backgroundColor: colors.surface }]}
-                      onPress={() => router.push("/browse")}
-                    >
-                      <View style={[styles.offerBadge, { backgroundColor: offer.color }]}>
-                        <Text style={styles.offerBadgeText}>{offer.badge}</Text>
-                      </View>
-                      <Text style={[styles.offerItemTitle, { color: colors.textPrimary }]}>{offer.title}</Text>
-                      <Text style={[styles.offerItemSub, { color: colors.textSecondary }]} numberOfLines={2}>
-                        {offer.subtitle}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-            )}
+            </View>
           </View>
-        </View>
+        )}
 
         {/* Near Me Sellers */}
         {nearMeSellers.length > 0 && (
@@ -487,7 +615,7 @@ export default function HomeScreen() {
                   disabled={!seller.phone}
                 >
                   {seller.avatar ? (
-                    <Image source={{ uri: seller.avatar }} style={styles.sellerAvatarImg} />
+                    <Image source={{ uri: getOptimizedImageUrl(seller.avatar, { width: 120, quality: 70, resize: "cover" }) }} style={styles.sellerAvatarImg} contentFit="cover" cachePolicy="memory-disk" transition={120} />
                   ) : (
                     <LinearGradient colors={[colors.primary, colors.primaryDark]} style={styles.sellerAvatar}>
                       <Text style={styles.sellerAvatarText}>{seller.name.charAt(0)}</Text>
@@ -496,6 +624,42 @@ export default function HomeScreen() {
                   <Text style={[styles.sellerName, { color: colors.textPrimary }]} numberOfLines={1}>{seller.name}</Text>
                   <View style={[styles.sellerBadge, { backgroundColor: colors.tag }]}>
                     <Text style={[styles.sellerCount, { color: colors.primary }]}>{seller.count} books</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
+        {/* Top Sellers — sellers with more than one live listing, volume first */}
+        {topSellers.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>🏆 Top Sellers</Text>
+              <Pressable onPress={() => router.push("/browse")}>
+                <Text style={[styles.seeAll, { color: colors.primary }]}>See All</Text>
+              </Pressable>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16 }}>
+              {topSellers.map((seller) => (
+                <Pressable
+                  key={seller.key}
+                  style={[styles.sellerCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}
+                  onPress={() => {
+                    if (!seller.key) return;
+                    router.push({ pathname: "/seller/[id]", params: { id: seller.key } });
+                  }}
+                >
+                  {seller.avatar ? (
+                    <Image source={{ uri: getOptimizedImageUrl(seller.avatar, { width: 120, quality: 70, resize: "cover" }) }} style={styles.sellerAvatarImg} contentFit="cover" cachePolicy="memory-disk" transition={120} />
+                  ) : (
+                    <LinearGradient colors={[colors.primary, colors.primaryDark]} style={styles.sellerAvatar}>
+                      <Text style={styles.sellerAvatarText}>{seller.name.charAt(0)}</Text>
+                    </LinearGradient>
+                  )}
+                  <Text style={[styles.sellerName, { color: colors.textPrimary }]} numberOfLines={1}>{seller.name}</Text>
+                  <View style={[styles.sellerBadge, { backgroundColor: colors.tag }]}>
+                    <Text style={[styles.sellerCount, { color: colors.primary }]}>{seller.listings} listings</Text>
                   </View>
                 </Pressable>
               ))}
@@ -519,6 +683,7 @@ export default function HomeScreen() {
         </View>
 
         <AdBanner size="banner" style={styles.newArrivalsAd} />
+        {newArrivalsScrollable.length > 0 && (
         <View style={[styles.section, { marginTop: 16 }]}>
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>🆕 New Arrivals</Text>
@@ -540,12 +705,20 @@ export default function HomeScreen() {
             ))}
           </View>
         </View>
+        )}
 
-        {/* Near You List - Same as New Arrivals */}
+        {/* Near You — distance bands, with an honest fallback label */}
         {nearYouScrollable.length > 0 && (
           <View style={[styles.section, { marginTop: 16 }]}>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 Near You</Text>
+              <View>
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>📍 Near You</Text>
+                <Text style={[styles.sectionHint, { color: colors.textTertiary }]}>
+                  {usedNearFallback
+                    ? "No listings within 5 km yet — showing the closest available"
+                    : "Within 2-5 km of your saved location"}
+                </Text>
+              </View>
               <Pressable onPress={() => router.push({ pathname: "/browse", params: { sort: "near" } })}>
                 <Text style={[styles.seeAll, { color: colors.primary }]}>See All</Text>
               </Pressable>
@@ -597,6 +770,7 @@ const styles = StyleSheet.create({
   section: { marginTop: 28 },
   sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
   sectionTitle: { fontSize: 18, fontFamily: "Poppins_700Bold", paddingHorizontal: 16 },
+  sectionHint: { fontSize: 11, fontFamily: "Poppins_400Regular", paddingHorizontal: 16, marginTop: 2, maxWidth: 250 },
   seeAll: { fontSize: 13, fontFamily: "Poppins_600SemiBold", marginRight: 16 },
   categoryGrid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 10 },
   categoryCard: { width: "25%", alignItems: "center", marginBottom: 16 },

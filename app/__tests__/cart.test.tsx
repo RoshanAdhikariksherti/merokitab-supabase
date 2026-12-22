@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import CartScreen from '../(tabs)/cart';
 import { useBooksState, useCartState, useSessionState } from '@/context/AppContext';
 import { useMUI } from '@/components/MaterialUI';
@@ -59,10 +59,23 @@ const sampleBook = {
 
 describe('CartScreen', () => {
   const mockRemoveFromCart = jest.fn();
+  const mockUpdateCartQuantity = jest.fn();
+  const mockClearCart = jest.fn();
   const mockSetHasSeenCart = jest.fn();
   const mockShowWarning = jest.fn();
   const mockShowAlert = jest.fn();
   const mockShowToast = jest.fn();
+
+  const cartState = (overrides = {}) => ({
+    cart: [],
+    cartTotal: 0,
+    cartCount: 0,
+    removeFromCart: mockRemoveFromCart,
+    updateCartQuantity: mockUpdateCartQuantity,
+    clearCart: mockClearCart,
+    setHasSeenCart: mockSetHasSeenCart,
+    ...overrides,
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -72,13 +85,7 @@ describe('CartScreen', () => {
       showToast: mockShowToast,
     });
     (useBooksState as jest.Mock).mockReturnValue({ books: [] });
-    (useCartState as jest.Mock).mockReturnValue({
-      cart: [],
-      cartTotal: 0,
-      cartCount: 0,
-      removeFromCart: mockRemoveFromCart,
-      setHasSeenCart: mockSetHasSeenCart,
-    });
+    (useCartState as jest.Mock).mockReturnValue(cartState());
     (useSessionState as jest.Mock).mockReturnValue({
       colors: mockColors,
       isLoggedIn: false,
@@ -93,28 +100,67 @@ describe('CartScreen', () => {
     expect(router.push).toHaveBeenCalledWith('/browse');
   });
 
-  it('asks user to login before checkout when not authenticated', () => {
+  it('allows a guest to open checkout; Supabase authorization remains server-enforced', () => {
     (useBooksState as jest.Mock).mockReturnValue({ books: [sampleBook] });
-    (useCartState as jest.Mock).mockReturnValue({
+    (useCartState as jest.Mock).mockReturnValue(cartState({
       cart: [{ bookId: 'book-1', quantity: 1 }],
       cartTotal: 500,
       cartCount: 1,
-      removeFromCart: mockRemoveFromCart,
-      setHasSeenCart: mockSetHasSeenCart,
-    });
+    }));
 
     const { getByText } = render(<CartScreen />);
 
     fireEvent.press(getByText('Proceed to checkout'));
-    expect(mockShowAlert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'Login Required',
-        confirmText: 'Login',
-      }),
-    );
+    expect(router.push).toHaveBeenCalledWith('/checkout');
+  });
 
-    const payload = mockShowAlert.mock.calls[0][0];
-    payload.onConfirm();
-    expect(router.push).toHaveBeenCalledWith('/login');
+  it('increments and decrements quantity via updateCartQuantity', () => {
+    (useBooksState as jest.Mock).mockReturnValue({ books: [sampleBook] });
+    (useCartState as jest.Mock).mockReturnValue(cartState({
+      cart: [{ bookId: 'book-1', quantity: 2 }],
+      cartTotal: 1000,
+      cartCount: 2,
+    }));
+
+    const { getByTestId } = render(<CartScreen />);
+
+    fireEvent.press(getByTestId('qty-increase-book-1'));
+    expect(mockUpdateCartQuantity).toHaveBeenCalledWith('book-1', 3);
+
+    fireEvent.press(getByTestId('qty-decrease-book-1'));
+    expect(mockUpdateCartQuantity).toHaveBeenCalledWith('book-1', 1);
+  });
+
+  it('clears the cart after confirming the clear dialog', async () => {
+    (useBooksState as jest.Mock).mockReturnValue({ books: [sampleBook] });
+    (useCartState as jest.Mock).mockReturnValue(cartState({
+      cart: [{ bookId: 'book-1', quantity: 1 }],
+      cartTotal: 500,
+      cartCount: 1,
+    }));
+
+    const { getByTestId } = render(<CartScreen />);
+
+    fireEvent.press(getByTestId('clear-cart'));
+    expect(mockShowAlert).toHaveBeenCalled();
+    const alertOpts = mockShowAlert.mock.calls[0][0];
+    await act(async () => {
+      await alertOpts.onConfirm();
+    });
+    expect(mockClearCart).toHaveBeenCalled();
+  });
+
+  it('treats a sold book as unavailable and hides its quantity stepper', () => {
+    (useBooksState as jest.Mock).mockReturnValue({ books: [{ ...sampleBook, isSold: true }] });
+    (useCartState as jest.Mock).mockReturnValue(cartState({
+      cart: [{ bookId: 'book-1', quantity: 1 }],
+      cartTotal: 500,
+      cartCount: 1,
+    }));
+
+    const { getByText, queryByTestId } = render(<CartScreen />);
+
+    expect(getByText('Sold out')).toBeTruthy();
+    expect(queryByTestId('qty-increase-book-1')).toBeNull();
   });
 });

@@ -1,0 +1,5 @@
+{
+  "url": "https://rc-epay.esewa.com.np/api/epay/main/v2/form",
+  "postData": "amount=263.00&tax_amount=0&total_amount=263.00&transaction_uuid=16122a6a-8cd8-4054-948e-839d90793b3d&product_code=EPAYTEST&product_service_charge=0&product_delivery_charge=0&success_url=http%3A%2F%2Flxsfzqcicsqkucavkbjr.supabase.co%2Ffunctions%2Fv1%2Fpayments%2Fesewa-callback&failure_url=http%3A%2F%2Flxsfzqcicsqkucavkbjr.supabase.co%2Ffunctions%2Fv1%2Fpayments%2Fesewa-callback%3Fstatus%3Dfailed&signed_field_names=total_amount%2Ctransaction_uuid%2Cproduct_code&signature=qKDzz4Ar%2BQtKEWl6e18TZIdEPRNSyE0OiwcV6pMi8WA%3D",
+  "popupUrl": "about:blank"
+}

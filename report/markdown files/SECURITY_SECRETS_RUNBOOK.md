@@ -4,7 +4,7 @@ This runbook closes the final gap after config hardening: leaked secrets must be
 
 ## 1) Rotate and Revoke Exposed Secrets Immediately
 
-Rotate all exposed credentials in providers first, then update Render secrets.
+Rotate all exposed credentials in providers first, then update Supabase Edge Function / project secrets.
 
 - `JWT_SECRET`
 - `GOOGLE_WEB_CLIENT_SECRET`
@@ -18,19 +18,18 @@ Rotate all exposed credentials in providers first, then update Render secrets.
 
 After rotation:
 
-1. Update values in Render Dashboard Environment.
-2. Trigger a fresh deploy.
+1. Update values in the Supabase project (Dashboard → Settings → API, and `supabase secrets set` for Edge Functions).
+2. Redeploy the affected Edge Functions.
 3. Invalidate old sessions/tokens where applicable.
 
-## 2) Confirm Render Blueprint Uses Secret-Only Values
+## 2) Confirm Secrets Live Only in Supabase (No Client-Side Exposure)
 
-`render.yaml` now uses `sync: false` for sensitive values and explicit Redis wiring.
+Sensitive values are stored only as Supabase project secrets / Edge Function secrets, never in `EXPO_PUBLIC_*` client variables.
 
-Verify in Render:
+Verify in Supabase:
 
-- `REDIS_URL` linked from `merokitab-redis`
-- `REQUIRE_FIREBASE_PUSH=true`
-- `REQUIRE_AZURE_BLOB=true`
+- Server-only secrets are set via `supabase secrets set` and read inside Edge Functions.
+- `EXPO_PUBLIC_*` vars contain only non-secret config (Supabase URL/anon key, Cloudinary cloud name, public OAuth client IDs).
 
 ## 3) Clean Existing Git History (Required)
 

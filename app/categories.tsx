@@ -1,9 +1,12 @@
-import React, { useDeferredValue, useMemo, useState } from "react";
+import React, { useDeferredValue, useCallback, useMemo, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable, Platform, TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
+import { safeBack } from "@/lib/navigation";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import { useBooksState, useSessionState } from "@/context/AppContext";
+import { Shimmer } from "@/components/Shimmer";
 import type { BookCategory } from "@/context/AppContext";
 
 const CATEGORY_CARDS: {
@@ -19,13 +22,38 @@ const CATEGORY_CARDS: {
   { label: "Children", icon: "happy-outline", description: "Books for kids and teens" },
   { label: "History", icon: "time-outline", description: "History and biographies" },
   { label: "Self-Help", icon: "sparkles-outline", description: "Growth and motivation books" },
+  { label: "Biography", icon: "person-outline", description: "Life stories and memoirs" },
+  { label: "Comics", icon: "albums-outline", description: "Comics, manga, and graphic novels" },
+  { label: "Religion", icon: "moon-outline", description: "Spiritual and religious books" },
+  { label: "Philosophy", icon: "bulb-outline", description: "Thinking, ethics, and ideas" },
+  { label: "Psychology", icon: "analytics-outline", description: "Mind and behaviour books" },
+  { label: "Business", icon: "briefcase-outline", description: "Management and entrepreneurship" },
+  { label: "Finance", icon: "wallet-outline", description: "Money, investing, and accounting" },
+  { label: "Health", icon: "medkit-outline", description: "Medical, fitness, and wellness" },
+  { label: "Travel", icon: "airplane-outline", description: "Guides and travel writing" },
+  { label: "Art", icon: "color-palette-outline", description: "Art, design, and photography" },
+  { label: "Language", icon: "globe-outline", description: "Language learning and grammar" },
+  { label: "Cooking", icon: "restaurant-outline", description: "Recipes and cookbooks" },
+  { label: "Sports", icon: "barbell-outline", description: "Sports and games books" },
+  { label: "Music", icon: "musical-notes-outline", description: "Music theory and artists" },
+  { label: "Law", icon: "scale-outline", description: "Law, constitution, and exams" },
   { label: "Softcopy", icon: "cloud-download-outline", description: "PDF and digital books" },
 ];
 
 export default function CategoriesScreen() {
   const insets = useSafeAreaInsets();
-  const { books } = useBooksState();
+  const { books, booksLoading, setCatalogActive } = useBooksState();
   const { colors } = useSessionState();
+  const r = useResponsive();
+
+  // Categories shows marketplace listings (filtered from the shared catalog), so it participates
+  // in the focus-gated catalog poll; when blurred the poll stops and only realtime drives updates.
+  useFocusEffect(
+    useCallback(() => {
+      setCatalogActive?.(true);
+      return () => setCatalogActive?.(false);
+    }, [setCatalogActive])
+  );
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const topInset = Platform.OS === "web" ? 67 : insets.top;
@@ -67,11 +95,11 @@ export default function CategoriesScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={[styles.content, { paddingTop: topInset + 12 }]}>
+        <ScrollView contentContainerStyle={[styles.content, { paddingTop: topInset + 12, ...centeredContent(r.width) }]} keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           <Pressable
             style={[styles.backButton, { backgroundColor: colors.card, borderColor: colors.border }]}
-            onPress={() => router.back()}
+            onPress={() => safeBack()}
           >
             <Ionicons name="arrow-back" size={18} color={colors.textPrimary} />
           </Pressable>
@@ -95,26 +123,30 @@ export default function CategoriesScreen() {
         </View>
 
         <View style={styles.grid}>
-          {filteredCards.map((card) => {
-            const count = countsByCategory.get(card.label) || 0;
-            return (
-              <Pressable
-                key={card.label}
-                style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
-                onPress={() => openCategory(card.label)}
-              >
-                <View style={[styles.iconWrap, { backgroundColor: colors.tag }]}>
-                  <Ionicons name={card.icon} size={18} color={colors.primary} />
-                </View>
-                <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>{card.label}</Text>
-                <View style={[styles.countBadge, { backgroundColor: colors.inputBg }]}>
-                  <Text style={[styles.countText, { color: colors.primary }]}>
-                    {count}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })}
+          {booksLoading && availableBooks.length === 0
+            ? Array.from({ length: 9 }, (_, index) => (
+                <Shimmer key={"category-skeleton-" + index} width="23%" height={98} borderRadius={12} />
+              ))
+            : filteredCards.map((card) => {
+                const count = countsByCategory.get(card.label) || 0;
+                return (
+                  <Pressable
+                    key={card.label}
+                    style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+                    onPress={() => openCategory(card.label)}
+                  >
+                    <View style={[styles.iconWrap, { backgroundColor: colors.tag }]}>
+                      <Ionicons name={card.icon} size={18} color={colors.primary} />
+                    </View>
+                    <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>{card.label}</Text>
+                    <View style={[styles.countBadge, { backgroundColor: colors.inputBg }]}>
+                      <Text style={[styles.countText, { color: colors.primary }]}>
+                        {count}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
         </View>
       </ScrollView>
     </View>

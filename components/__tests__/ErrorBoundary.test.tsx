@@ -1,17 +1,17 @@
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
-import { Pressable, Text } from 'react-native';
+import { Pressable as MockPressable, Text as MockText } from 'react-native';
 import { ErrorBoundary } from '../ErrorBoundary';
 
 jest.mock('@/components/ErrorFallback', () => ({
   ErrorFallback: ({ error, resetError }: { error: Error; resetError: () => void }) => {
     return (
       <>
-        <Text>Default Fallback Mock</Text>
-        <Text>{error.message}</Text>
-        <Pressable onPress={resetError}>
-          <Text>Retry</Text>
-        </Pressable>
+        <MockText>Default Fallback Mock</MockText>
+        <MockText>{error.message}</MockText>
+        <MockPressable onPress={resetError}>
+          <MockText>Retry</MockText>
+        </MockPressable>
       </>
     );
   },
@@ -24,11 +24,11 @@ function CrashComponent(): React.JSX.Element {
 function RecoveryFallback({ error, resetError }: { error: Error; resetError: () => void }) {
   return (
     <>
-      <Text>Fallback Active</Text>
-      <Text>{error.message}</Text>
-      <Pressable onPress={resetError}>
-        <Text>Reset Error</Text>
-      </Pressable>
+      <MockText>Fallback Active</MockText>
+      <MockText>{error.message}</MockText>
+      <MockPressable onPress={resetError}>
+        <MockText>Reset Error</MockText>
+      </MockPressable>
     </>
   );
 }
@@ -47,7 +47,7 @@ describe('ErrorBoundary', () => {
   it('renders children when there is no error', () => {
     const { getByText } = render(
       <ErrorBoundary>
-        <Text>Healthy Child</Text>
+        <MockText>Healthy Child</MockText>
       </ErrorBoundary>,
     );
 

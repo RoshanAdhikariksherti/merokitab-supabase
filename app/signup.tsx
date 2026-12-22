@@ -10,6 +10,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { trackButtonClick, trackFunnelStep } from "@/lib/analytics";
+import { useAnimatedValue } from "@/hooks/useAnimatedValue";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
 
@@ -34,11 +35,11 @@ function Field({ icon, placeholder, value, onChangeText, secureTextEntry, keyboa
   );
 }
 
-// Supabase email OTPs are 6–10 digits depending on project config (this project issues 8).
-const OTP_LENGTH = 8;
+// Supabase email OTPs are 6 digits as configured in supabase/config.toml
+const OTP_LENGTH = 6;
 
 function OtpInput({ value, onChange, colors }: { value: string; onChange: (v: string) => void; colors: any }) {
-  const refs = useRef<Array<TextInput | null>>([]);
+  const refs = useRef<(TextInput | null)[]>([]);
   const digits = value.padEnd(OTP_LENGTH, " ").split("").slice(0, OTP_LENGTH);
   function handleKey(idx: number, char: string) {
     const clean = char.replace(/[^0-9]/g, "").slice(-1);
@@ -69,7 +70,11 @@ type Step = "form" | "verify";
 
 export default function SignupScreen() {
   const params = useLocalSearchParams<{ token?: string; email?: string }>();
-  const prefilledOtp = (typeof params.token === "string" ? params.token : "").replace(/\D/g, "").slice(0, 8);
+  // Only the address may be carried in by a link. A link must never hand over the code as
+  // well: `?email=<attacker>&token=<their code>` would then verify the attacker's account
+  // on this device and hand the victim a session for it (login CSRF / session fixation).
+  // The code is always typed by whoever holds the mailbox, and the verify step is reached
+  // only from a signup started here.
   const prefilledEmail = typeof params.email === "string" ? params.email.trim() : "";
   const { signup, googleLogin, verifySignupOtp, resendSignupCode, colors } = useSessionState();
   const { showToast, showSuccess } = useMUI();
@@ -77,22 +82,32 @@ export default function SignupScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPw, setShowPw] = useState(false); const [showConfirmPw, setShowConfirmPw] = useState(false); const [loading, setLoading] = useState(false);
   const [gLoading, setGLoading] = useState(false);
-  const [step, setStep] = useState<Step>(prefilledOtp ? "verify" : "form");
-  const [otp, setOtp] = useState(prefilledOtp); const [verifying, setVerifying] = useState(false); const [resending, setResending] = useState(false);
-  const slideX = useRef(new Animated.Value(0)).current;
+  const [step, setStep] = useState<Step>("form");
+  const [otp, setOtp] = useState(""); const [verifying, setVerifying] = useState(false); const [resending, setResending] = useState(false);
+  const slideX = useAnimatedValue(0);
   const signupCompletedRef = useRef(false);
   const verificationCompletedRef = useRef(false);
-  const stepRef = useRef<Step>(prefilledOtp ? "verify" : "form");
+  const stepRef = useRef<Step>("form");
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Clear the post-verification redirect if the user leaves the screen first, so a stale
+  // navigation can't fire against an unmounted screen (double-nav / wrong route).
+  useEffect(
+    () => () => {
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     stepRef.current = step;
   }, [step]);
 
   useEffect(() => {
-    void trackFunnelStep("signup", "screen_enter", { screenName: "/signup" });
-    if (prefilledOtp) {
-      void trackFunnelStep("signup_verification", "started", { source: "deep_link" });
-    }
+    void trackFunnelStep("signup", "screen_enter", {
+      screenName: "/signup",
+      ...(params.email ? { source: "deep_link" } : {}),
+    });
     return () => {
       if (!signupCompletedRef.current) {
         void trackFunnelStep("signup", "drop_off", { reason: "left_signup_screen", step: stepRef.current });
@@ -161,7 +176,7 @@ export default function SignupScreen() {
       verificationCompletedRef.current = true;
       void trackFunnelStep("signup_verification", "success");
       showSuccess("Verified! 🎉", "Your email is confirmed. Welcome to Mero Kitab!");
-      setTimeout(() => router.replace("/(tabs)"), 2200);
+      navTimerRef.current = setTimeout(() => router.replace("/(tabs)"), 2200);
     } catch {
       void trackFunnelStep("signup_verification", "failed", { reason: "invalid_or_expired_code" });
       showToast("Invalid or expired code. Try again.", "error");
@@ -348,7 +363,7 @@ const s = StyleSheet.create({
   appLogo: { width: 46, height: 46, borderRadius: 10 },
   logoTitle: { fontSize: 22, fontFamily: "Poppins_800ExtraBold", color: "#fff" },
   logoSub: { fontSize: 11, fontFamily: "Poppins_400Regular", color: "rgba(255,255,255,0.85)", marginTop: 2 },
-  form: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28 },
+  form: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28, width: "100%", maxWidth: 480, alignSelf: "center" },
   title: { fontSize: 20, fontFamily: "Poppins_700Bold" },
   subtitle: { fontSize: 12, fontFamily: "Poppins_400Regular", marginBottom: 14 },
   label: { fontSize: 11, fontFamily: "Poppins_600SemiBold", marginBottom: 4 },

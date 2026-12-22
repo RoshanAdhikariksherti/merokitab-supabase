@@ -5,10 +5,9 @@
 -- On a project that already applied some migrations, apply the individual files under
 -- supabase/migrations/ instead, so each step stays recorded.
 --
--- Nothing needs to exist beforehand: the script creates the public schema objects, the
--- auth.users bootstrap trigger, the RLS policies, the realtime publication and the four
--- Storage buckets. The Storage section runs as supabase_storage_admin because
--- storage.objects is owned by that role.
+-- Nothing needs to exist beforehand: the script creates the public schema objects,
+-- auth.users bootstrap trigger, RLS policies, Realtime publication, and RPCs. File media
+-- uses Cloudinary and stays outside this database schema.
 
 
 -- ============================================================================
@@ -830,7 +829,7 @@ create policy "users_delete_self" on public.users
 -- No insert policy: public.users rows are created by mk_on_auth_user_created on sign up.
 
 create or replace view public.user_profiles
-with (security_barrier = true)
+with (security_barrier = true, security_invoker = true)
 as
 select
   id, user_id, name, avatar_url, bio, instagram_url,
@@ -1132,239 +1131,11 @@ grant usage on schema public to anon, authenticated;
 
 
 -- ============================================================================
--- 20261029000004_storage_buckets_policies.sql
+-- 20261029000004_cloudinary_media_transition.sql
 -- ============================================================================
 
--- Supabase Storage buckets, replacing the single public Azure container "merokitab-uploads"
--- (server/services/blob-storage.ts) which served every media type with no access control.
---
--- Split into public and private:
---   book-covers  public  - listings are browsable while signed out
---   avatars      public  - shown on seller pages
---   softcopies   private - paid PDFs: seller plus buyers of a completed order
---   chat-media   private - participants of that conversation only
---
--- Size limits mirror the existing multer constraints (images 8MB, PDFs 12MB) and MIME
--- allow-lists.
---
--- Two Supabase-specific facts this file has to respect:
---
---   1. storage.objects is owned by supabase_storage_admin. On hosted projects `postgres` is
---      not a member of that role and cannot join it, but supautils.policy_grants lets it run
---      CREATE POLICY / DROP POLICY on storage.objects anyway - the same path the Dashboard
---      Storage -> Policies editor uses. ALTER TABLE ... ENABLE ROW LEVEL SECURITY is NOT
---      covered by that grant and fails with 42501, so this file verifies RLS is already on
---      rather than enabling it. Supabase ships it enabled; with it off, every policy below
---      would be silently inert.
---
---   2. storage.objects.owner is deprecated and stays NULL on newer projects, so a policy of
---      the form owner = auth.uid() silently rejects every legitimate upload. Ownership is
---      derived from the object path instead, which the client controls and the policy can
---      verify exactly.
-
--- ─────────────────────────────────────────────
--- 0. Preconditions
--- ─────────────────────────────────────────────
-do $mk_storage_preconditions$
-declare
-  v_rls boolean;
-begin
-  if to_regclass('storage.objects') is null then
-    raise exception using
-      message = 'schema storage does not exist, so this database is not managed by Supabase Storage',
-      hint = 'Apply this migration on a Supabase project, or run `npm run supabase:validate`, which stands in the storage schema locally.';
-  end if;
-
-  select c.relrowsecurity into v_rls from pg_class c where c.oid = 'storage.objects'::regclass;
-  if not v_rls then
-    raise exception using
-      message = 'row level security is disabled on storage.objects, so the policies below would do nothing',
-      hint = 'Enable it from Dashboard -> Storage -> Policies; the table is owned by supabase_storage_admin, so the SQL editor cannot.';
-  end if;
-end
-$mk_storage_preconditions$;
-
--- ─────────────────────────────────────────────
--- 1. Buckets
--- ─────────────────────────────────────────────
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values
-  ('book-covers', 'book-covers', true, 8388608,
-    array['image/jpeg', 'image/png', 'image/webp']),
-  ('avatars', 'avatars', true, 8388608,
-    array['image/jpeg', 'image/png', 'image/webp']),
-  ('softcopies', 'softcopies', false, 12582912,
-    array['application/pdf', 'image/jpeg', 'image/png', 'image/webp']),
-  ('chat-media', 'chat-media', false, 8388608,
-    array['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
-on conflict (id) do update
-  set public = excluded.public,
-      file_size_limit = excluded.file_size_limit,
-      allowed_mime_types = excluded.allowed_mime_types;
-
--- ─────────────────────────────────────────────
--- book-covers: books/<sellerId>/<uuid>.<ext>
--- ─────────────────────────────────────────────
-drop policy if exists "book_covers_public_read" on storage.objects;
-create policy "book_covers_public_read" on storage.objects
-  for select to anon, authenticated
-  using (bucket_id = 'book-covers');
-
-drop policy if exists "book_covers_owner_write" on storage.objects;
-create policy "book_covers_owner_write" on storage.objects
-  for insert to authenticated
-  with check (
-    bucket_id = 'book-covers'
-    and (storage.foldername(name))[1] = 'books'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-
-drop policy if exists "book_covers_owner_update" on storage.objects;
-create policy "book_covers_owner_update" on storage.objects
-  for update to authenticated
-  using (
-    bucket_id = 'book-covers'
-    and (storage.foldername(name))[1] = 'books'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  )
-  with check (
-    bucket_id = 'book-covers'
-    and (storage.foldername(name))[1] = 'books'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-
-drop policy if exists "book_covers_owner_delete" on storage.objects;
-create policy "book_covers_owner_delete" on storage.objects
-  for delete to authenticated
-  using (
-    bucket_id = 'book-covers'
-    and (storage.foldername(name))[1] = 'books'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-
--- ─────────────────────────────────────────────
--- avatars: avatars/<userId>/<uuid>.<ext>
--- ─────────────────────────────────────────────
-drop policy if exists "avatars_public_read" on storage.objects;
-create policy "avatars_public_read" on storage.objects
-  for select to anon, authenticated
-  using (bucket_id = 'avatars');
-
-drop policy if exists "avatars_owner_write" on storage.objects;
-create policy "avatars_owner_write" on storage.objects
-  for insert to authenticated
-  with check (
-    bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = 'avatars'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-
-drop policy if exists "avatars_owner_update" on storage.objects;
-create policy "avatars_owner_update" on storage.objects
-  for update to authenticated
-  using (
-    bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = 'avatars'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  )
-  with check (
-    bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = 'avatars'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-
-drop policy if exists "avatars_owner_delete" on storage.objects;
-create policy "avatars_owner_delete" on storage.objects
-  for delete to authenticated
-  using (
-    bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = 'avatars'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-
--- ─────────────────────────────────────────────
--- softcopies: softcopies/<sellerId>/<bookId>/<uuid>.<ext>
--- Private PDFs. The seller id sits in the path, so write and delete need no other schema.
--- Buyers never select objects directly: the Edge Function checks their paid order and
--- returns a short-lived signed URL, which the storage service issues above RLS.
--- ─────────────────────────────────────────────
-drop policy if exists "softcopies_seller_write" on storage.objects;
-create policy "softcopies_seller_write" on storage.objects
-  for insert to authenticated
-  with check (
-    bucket_id = 'softcopies'
-    and (storage.foldername(name))[1] = 'softcopies'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-
-drop policy if exists "softcopies_authorized_read" on storage.objects;
-create policy "softcopies_authorized_read" on storage.objects
-  for select to authenticated
-  using (
-    bucket_id = 'softcopies'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-
-drop policy if exists "softcopies_seller_update" on storage.objects;
-create policy "softcopies_seller_update" on storage.objects
-  for update to authenticated
-  using (
-    bucket_id = 'softcopies'
-    and (storage.foldername(name))[1] = 'softcopies'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  )
-  with check (
-    bucket_id = 'softcopies'
-    and (storage.foldername(name))[1] = 'softcopies'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-
-drop policy if exists "softcopies_seller_delete" on storage.objects;
-create policy "softcopies_seller_delete" on storage.objects
-  for delete to authenticated
-  using (
-    bucket_id = 'softcopies'
-    and (storage.foldername(name))[2] = auth.uid()::text
-  );
-
--- ─────────────────────────────────────────────
--- chat-media: chats/<chatId>/<uploaderId>/<uuid>.<ext>
--- The chat id in the path is resolved against public.chats by mk_is_chat_participant,
--- which is SECURITY DEFINER so the policy does not have to read that table itself. The
--- uploader id makes "delete your own attachment" checkable without owner/owner_id.
--- ─────────────────────────────────────────────
-drop policy if exists "chat_media_participant_read" on storage.objects;
-create policy "chat_media_participant_read" on storage.objects
-  for select to authenticated
-  using (
-    bucket_id = 'chat-media'
-    and public.mk_is_chat_participant(
-      nullif((storage.foldername(name))[2], '')::uuid
-    )
-  );
-
-drop policy if exists "chat_media_participant_write" on storage.objects;
-create policy "chat_media_participant_write" on storage.objects
-  for insert to authenticated
-  with check (
-    bucket_id = 'chat-media'
-    and (storage.foldername(name))[1] = 'chats'
-    and (storage.foldername(name))[3] = auth.uid()::text
-    and public.mk_is_chat_participant(
-      nullif((storage.foldername(name))[2], '')::uuid
-    )
-  );
-
-drop policy if exists "chat_media_sender_delete" on storage.objects;
-create policy "chat_media_sender_delete" on storage.objects
-  for delete to authenticated
-  using (
-    bucket_id = 'chat-media'
-    and (storage.foldername(name))[3] = auth.uid()::text
-    and public.mk_is_chat_participant(
-      nullif((storage.foldername(name))[2], '')::uuid
-    )
-  );
+-- Historical migration slot retained for deployed migration history.
+-- Media uploads and delivery are now provided by Cloudinary; no file bucket is created here.
 
 
 -- ============================================================================
@@ -1811,3 +1582,5767 @@ drop function if exists public.mk_debug_auth_user_columns();
 drop function if exists public.mk_debug_auth_triggers();
 drop function if exists public.mk_debug_objects();
 drop table if exists public.mk_signup_diagnostics;
+
+
+-- ============================================================================
+-- 20261029000007_chat_rpc.sql
+-- ============================================================================
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261029000007_chat_rpc.sql
+--
+-- Chat data plane moved from server/routes/chats.ts + server/routes/websocket.ts
+-- into SECURITY DEFINER RPCs so the Expo app can talk to PostgREST directly and no
+-- Express process is required.
+--
+-- Why RPCs instead of table policies: RLS answers "may this row be touched", never
+-- "which column" and never "is the other participant entitled to this peer's name".
+-- A chat list needs peer display names (users RLS hides them) and message mutations
+-- need per-column ownership, so both live in definer functions that run checks the
+-- Express handlers used to run.
+--
+-- Posture change, stated plainly: message text is stored in the clear.
+-- The legacy server encrypted chat content with AES-256-GCM at rest, and the client
+-- stub in lib/encryption.ts was already a no-op, so the ciphertext only ever existed
+-- server-side. A client-direct architecture cannot keep that property without
+-- shipping the key inside the app bundle, which the migration constraints forbid.
+-- Confidentiality now comes from RLS (participant-only reads, including for Realtime).
+--
+-- Every statement is re-runnable. No rows are modified.
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ─────────────────────────────────────────────
+-- 1. Trusted-write channel
+--
+-- A definer RPC inherits the caller's JWT claims, so the column guards from
+-- 20261029000005 would silently revert the very counters these RPCs own (review
+-- averages, wallet totals, reserved→sold, view counts). Each RPC announces itself
+-- with a transaction-local GUC and the guards allow only the named writers.
+-- A client cannot set this GUC: PostgREST exposes no set_config and no header path
+-- for arbitrary settings, and the value is dropped at end of transaction.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_trusted_rpc()
+returns text
+language sql
+stable
+as $$
+  select coalesce(nullif(current_setting('mk.trusted_rpc', true), ''), '');
+$$;
+
+comment on function public.mk_trusted_rpc() is
+  'Name of the mk_* RPC that claimed write authority for this transaction, or the empty string';
+
+-- Redefine the guards from 20261029000005 with the allow-lists. Column reverts are
+-- unchanged; only the early-exit condition grows.
+create or replace function public.mk_guard_users_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if public.mk_is_service_role()
+     or public.mk_trusted_rpc() in (
+       'mk_update_avatar', 'mk_submit_review', 'mk_update_review', 'mk_delete_review',
+       'mk_place_order', 'mk_mark_payment_completed', 'mk_mark_payment_failed',
+       'mk_withdraw_wallet'
+     )
+  then
+    return new;
+  end if;
+
+  new.id                  := old.id;
+  new.user_id             := old.user_id;
+  new.email               := old.email;
+  new.password            := old.password;
+  new.auth_provider       := old.auth_provider;
+  new.email_verified      := old.email_verified;
+  new.email_verified_at   := old.email_verified_at;
+  new.role                := old.role;
+  new.is_admin            := old.is_admin;
+  new.is_verified         := old.is_verified;
+  new.seller_level        := old.seller_level;
+  new.rating              := old.rating;
+  new.review_count        := old.review_count;
+  new.total_sold          := old.total_sold;
+  new.total_bought        := old.total_bought;
+  new.total_earned        := old.total_earned;
+  new.total_spent         := old.total_spent;
+  new.wallet_balance      := old.wallet_balance;
+  new.wallet_pending      := old.wallet_pending;
+  new.token_version       := old.token_version;
+  new.created_at          := old.created_at;
+
+  return new;
+end;
+$$;
+
+create or replace function public.mk_guard_books_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if public.mk_is_service_role()
+     or public.mk_trusted_rpc() in (
+       'mk_book_detail', 'mk_update_book', 'mk_place_order', 'mk_cancel_order',
+       'mk_mark_payment_completed', 'mk_mark_payment_failed'
+     )
+  then
+    return new;
+  end if;
+
+  new.id            := old.id;
+  new.seller_id     := old.seller_id;
+  new.views         := old.views;
+  new.ml_confidence := old.ml_confidence;
+  new.created_at    := old.created_at;
+
+  return new;
+end;
+$$;
+
+create or replace function public.mk_guard_orders_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if public.mk_is_service_role()
+     or public.mk_trusted_rpc() in (
+       'mk_place_order', 'mk_cancel_order', 'mk_mark_payment_completed', 'mk_mark_payment_failed'
+     )
+  then
+    return new;
+  end if;
+
+  new.id                    := old.id;
+  new.order_number          := old.order_number;
+  new.buyer_id              := old.buyer_id;
+  new.seller_id             := old.seller_id;
+  new.total_amount          := old.total_amount;
+  new.commission            := old.commission;
+  new.payment_method        := old.payment_method;
+  new.payment_status        := old.payment_status;
+  new.payment_reference     := old.payment_reference;
+  new.payment_provider_data := old.payment_provider_data;
+  new.payment_verified_at   := old.payment_verified_at;
+  new.created_at            := old.created_at;
+
+  return new;
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 2. Offline push without a Node process
+--
+-- sendFirebasePush() ran inside the Express request. FCM credentials cannot ship in
+-- the app bundle, so mutations record intent here and the `notify` Edge Function
+-- drains the queue and re-reads the rows it is about to describe (a queued id is not
+-- spoofable the way a client-supplied title would be).
+-- ─────────────────────────────────────────────
+create table if not exists public.push_jobs (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('chat_message', 'order_placed', 'nearby_books', 'payment_status')),
+  payload jsonb not null default '{}',
+  status text not null default 'pending' check (status in ('pending', 'done', 'failed')),
+  attempts integer not null default 0,
+  last_error text not null default '',
+  created_at timestamptz not null default now(),
+  processed_at timestamptz
+);
+
+create index if not exists idx_push_jobs_pending on public.push_jobs (status, created_at)
+  where status = 'pending';
+
+alter table public.push_jobs enable row level security;
+-- No policy and no grant: only the definer functions below and the service role see this.
+revoke all on public.push_jobs from anon, authenticated;
+
+create or replace function public.mk_queue_push(p_kind text, p_payload jsonb default '{}')
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  insert into public.push_jobs (kind, payload)
+  values (p_kind, coalesce(p_payload, '{}'::jsonb));
+exception when check_violation then
+  -- An unknown kind must not break the user-facing write that queued it.
+  null;
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 3. chats.last_message preview
+--
+-- server/routes/chats.ts wrote the preview by hand at every call site; one trigger
+-- now derives it from the message row, so an image never leaves a storage path in the
+-- chat list and a deleted message never leaves its text behind.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_message_preview(p_content text, p_message_type text, p_is_deleted smallint)
+returns text
+language sql
+immutable
+as $$
+  select case
+    when coalesce(p_is_deleted, 0) = 1 then 'Message deleted'
+    when coalesce(p_message_type, 'text') = 'image' then '[IMG] Photo'
+    else coalesce(p_content, '')
+  end;
+$$;
+
+create or replace function public.mk_sync_chat_last_message()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  update public.chats
+  set last_message = public.mk_message_preview(new.content, new.message_type, new.is_deleted),
+      last_message_at = new.created_at
+  where id = new.chat_id
+    -- A reply to an older message must not drag the conversation order backwards.
+    and new.created_at >= chats.last_message_at;
+  return new;
+end;
+$$;
+
+-- The edit / delete / react paths touch chats directly, so the insert trigger alone is
+-- not enough: re-run the derivation on message updates too.
+create or replace function public.mk_sync_chat_on_message_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.id = (select id from public.messages where chat_id = new.chat_id order by created_at desc limit 1) then
+    update public.chats
+    set last_message = public.mk_message_preview(new.content, new.message_type, new.is_deleted)
+    where id = new.chat_id;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists mk_on_message_updated on public.messages;
+create trigger mk_on_message_updated
+  after update on public.messages
+  for each row execute function public.mk_sync_chat_on_message_update();
+
+-- ─────────────────────────────────────────────
+-- 4. Message payload hydration (mapChatMessageForResponse, server/routes/helpers.ts:294)
+-- ─────────────────────────────────────────────
+create or replace function public.mk_reaction_map(p_reaction_json text)
+returns jsonb
+language plpgsql
+immutable
+as $$
+declare
+  v_raw jsonb;
+  v_clean jsonb := '{}'::jsonb;
+begin
+  begin
+    v_raw := nullif(coalesce(p_reaction_json, ''), '')::jsonb;
+  exception when others then
+    v_raw := null;
+  end;
+
+  if v_raw is null or jsonb_typeof(v_raw) <> 'object' then
+    return '{}'::jsonb;
+  end if;
+
+  select coalesce(jsonb_object_agg(key, value), '{}'::jsonb)
+    into v_clean
+  from jsonb_each(v_raw)
+  where jsonb_typeof(value) = 'string'
+    and trim(value #>> '{}') <> '';
+
+  return v_clean;
+end;
+$$;
+
+create or replace function public.mk_reaction_summary(p_reactions jsonb)
+returns jsonb
+language sql
+stable
+as $$
+  select coalesce(
+    jsonb_agg(jsonb_build_object('emoji', e.emoji, 'count', e.cnt) order by e.emoji),
+    '[]'::jsonb
+  )
+  from (
+    select trim(value #>> '{}') as emoji, count(*)::int as cnt
+    from jsonb_each(coalesce(p_reactions, '{}'::jsonb))
+    group by 1
+  ) e;
+$$;
+
+-- Full payload shape the Express layer used to hand back, including the peer display
+-- columns that a client-side join cannot reach through users RLS.
+create or replace function public.mk_message_json(p_message_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_strip_nulls(
+    jsonb_build_object(
+      'id', m.id,
+      'chat_id', m.chat_id,
+      'sender_id', m.sender_id,
+      'sender_name', u.name,
+      'sender_avatar', u.avatar_url,
+      'content', m.content,
+      'image_url', case when m.message_type = 'image' then m.content else '' end,
+      'message_type', m.message_type,
+      'is_read', m.is_read,
+      'is_deleted', m.is_deleted,
+      'original_size', case when coalesce(m.original_size, 0) > 0 then m.original_size end,
+      'compressed_size', case when coalesce(m.compressed_size, 0) > 0 then m.compressed_size end,
+      'reply_to_message_id', nullif(m.reply_to_message_id::text, ''),
+      'reply_preview', m.reply_preview,
+      'reaction_json', public.mk_reaction_map(m.reaction_json)::text,
+      'reaction_by_user', public.mk_reaction_map(m.reaction_json),
+      'reactions', public.mk_reaction_summary(public.mk_reaction_map(m.reaction_json)),
+      'edited_at', to_jsonb(m.edited_at),
+      'deleted_at', to_jsonb(m.deleted_at),
+      'created_at', to_jsonb(m.created_at)
+    )
+  )
+  from public.messages m
+  join public.users u on u.id = m.sender_id
+  where m.id = p_message_id;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 5. Chat reads
+-- ─────────────────────────────────────────────
+create or replace function public.mk_chat_list()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  -- other_online replaces the Redis socket-room lookup: the app now refreshes
+  -- users.last_seen_at while it holds a live Realtime connection, so freshness is the
+  -- presence signal instead of a socket id.
+  return (
+    select coalesce(
+      jsonb_agg((to_jsonb(t) - 'sort_at') order by t.sort_at desc),
+      '[]'::jsonb
+    )
+    from (
+      select
+        c.id,
+        c.book_id,
+        c.last_message,
+        to_jsonb(c.last_message_at) as last_message_at,
+        to_jsonb(c.created_at) as created_at,
+        c.last_message_at as sort_at,
+        peer.id as other_id,
+        peer.name as other_name,
+        peer.avatar_url as other_avatar,
+        to_jsonb(peer.last_seen_at) as other_last_seen,
+        case when peer.last_seen_at > now() - interval '3 minutes' then 1 else 0 end as other_online,
+        b.title as book_title,
+        b.price as book_price,
+        b.image_url as book_image,
+        (
+          select count(*)::int
+          from public.messages m
+          where m.chat_id = c.id
+            and m.sender_id <> v_uid
+            and m.is_read = 0
+            and m.is_deleted = 0
+        ) as unread_count
+      from public.chats c
+      join lateral (
+        select u.id, u.name, u.avatar_url, u.last_seen_at
+        from public.users u
+        where u.id = case when c.participant1_id = v_uid then c.participant2_id else c.participant1_id end
+      ) peer on true
+      left join public.books b on b.id = c.book_id
+      where c.participant1_id = v_uid or c.participant2_id = v_uid
+    ) t
+  );
+end;
+$$;
+
+create or replace function public.mk_chat_messages(
+  p_chat_id uuid,
+  p_limit integer default 100,
+  p_before timestamptz default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_peer uuid;
+  v_limit integer;
+  v_rows jsonb := '[]'::jsonb;
+  v_count integer;
+  v_has_more boolean;
+  v_read_updated integer;
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  select case when c.participant1_id = v_uid then c.participant2_id else c.participant1_id end
+    into v_peer
+  from public.chats c
+  where c.id = p_chat_id
+    and (c.participant1_id = v_uid or c.participant2_id = v_uid);
+
+  if v_peer is null then
+    raise exception 'Chat not found';
+  end if;
+
+  v_limit := least(300, greatest(20, coalesce(p_limit, 100)));
+
+  select count(*) into v_count
+  from public.messages m
+  where m.chat_id = p_chat_id
+    and (p_before is null or m.created_at < p_before);
+  v_has_more := v_count > v_limit;
+
+  select coalesce(jsonb_agg(public.mk_message_json(m.id) order by m.created_at asc), '[]'::jsonb)
+    into v_rows
+  from (
+    select m.id, m.created_at
+    from public.messages m
+    where m.chat_id = p_chat_id
+      and (p_before is null or m.created_at < p_before)
+    order by m.created_at desc
+    limit v_limit
+  ) m;
+
+  -- Opening a conversation clears the peer's unread rows for it. The peer's own
+  -- Realtime subscription sees those rows flip to is_read = 1, which is how the read
+  -- receipt travels now that there is no socket room to push to.
+  update public.messages
+  set is_read = 1
+  where chat_id = p_chat_id
+    and sender_id <> v_uid
+    and is_read = 0;
+  get diagnostics v_read_updated = row_count;
+
+  update public.users
+  set last_seen_at = now()
+  where id = v_uid;
+
+  return jsonb_build_object(
+    'messages', v_rows,
+    'hasMore', v_has_more,
+    'readMarked', v_read_updated
+  );
+end;
+$$;
+
+-- One negotiation thread per (listing, pair) - the Express layer only got this right by
+-- checking both participant orderings at every call site.
+create unique index if not exists idx_chats_book_pair on public.chats (
+  book_id,
+  least(participant1_id, participant2_id),
+  greatest(participant1_id, participant2_id)
+);
+
+-- ─────────────────────────────────────────────
+-- 6. Chat writes
+-- ─────────────────────────────────────────────
+create or replace function public.mk_create_chat(
+  p_recipient_id text,
+  p_book_id uuid,
+  p_message text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_recipient uuid;
+  v_seller uuid;
+  v_chat_id uuid;
+  v_text text := trim(coalesce(p_message, ''));
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  select u.id into v_recipient
+  from public.users u
+  where u.id::text = p_recipient_id or u.user_id = p_recipient_id
+  limit 1;
+
+  if v_recipient is null then
+    raise exception 'Recipient not found';
+  end if;
+  if v_recipient = v_uid then
+    raise exception 'You cannot chat with yourself';
+  end if;
+
+  select b.seller_id into v_seller
+  from public.books b
+  where b.id = p_book_id;
+
+  if v_seller is null then
+    raise exception 'Book not found';
+  end if;
+  if v_uid <> v_seller and v_recipient <> v_seller then
+    raise exception 'A chat must include the seller of this book';
+  end if;
+
+  select c.id into v_chat_id
+  from public.chats c
+  where c.book_id = p_book_id
+    and ((c.participant1_id = v_uid and c.participant2_id = v_recipient)
+      or (c.participant1_id = v_recipient and c.participant2_id = v_uid));
+
+  if v_chat_id is null then
+    insert into public.chats (participant1_id, participant2_id, book_id, last_message)
+    values (v_uid, v_recipient, p_book_id, v_text)
+    on conflict do nothing;
+
+    select c.id into v_chat_id
+    from public.chats c
+    where c.book_id = p_book_id
+      and ((c.participant1_id = v_uid and c.participant2_id = v_recipient)
+        or (c.participant1_id = v_recipient and c.participant2_id = v_uid));
+  end if;
+
+  if v_text <> '' then
+    insert into public.messages (chat_id, sender_id, content, message_type)
+    values (v_chat_id, v_uid, v_text, 'text');
+
+    insert into public.notifications (user_id, icon, title, message, type, reference_id)
+    values (v_recipient, 'MSG', 'New Message',
+            (select name from public.users where id = v_uid) || ': ' || left(v_text, 50),
+            'chat', v_chat_id);
+  end if;
+
+  return jsonb_build_object('chatId', v_chat_id);
+end;
+$$;
+
+create or replace function public.mk_send_chat_message(
+  p_chat_id uuid,
+  p_content text,
+  p_message_type text default 'text',
+  p_reply_to_message_id uuid default null,
+  p_original_size integer default null,
+  p_compressed_size integer default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_peer uuid;
+  v_sender_name text;
+  v_type text := case when coalesce(p_message_type, 'text') = 'image' then 'image' else 'text' end;
+  v_text text := coalesce(p_content, '');
+  v_reply_preview text := '';
+  v_recent integer;
+  v_message_id uuid;
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  select case when c.participant1_id = v_uid then c.participant2_id else c.participant1_id end
+    into v_peer
+  from public.chats c
+  where c.id = p_chat_id
+    and (c.participant1_id = v_uid or c.participant2_id = v_uid);
+
+  if v_peer is null then
+    raise exception 'Chat not found';
+  end if;
+
+  if v_type = 'image' then
+    if btrim(v_text) = '' then
+      raise exception 'Image path is required';
+    end if;
+  elsif btrim(v_text) = '' then
+    raise exception 'Message cannot be empty';
+  end if;
+
+  -- server/routes/websocket.ts rate-limited 15 sends per 10s per user in Redis.
+  select count(*) into v_recent
+  from public.messages
+  where sender_id = v_uid
+    and created_at > now() - interval '10 seconds';
+  if v_recent >= 15 then
+    raise exception 'Too many chat messages. Please slow down.';
+  end if;
+
+  if p_reply_to_message_id is not null then
+    select case
+             when m.is_deleted = 1 then 'Message deleted'
+             when m.message_type = 'image' then 'Photo'
+             else left(m.content, 80)
+           end
+      into v_reply_preview
+    from public.messages m
+    where m.id = p_reply_to_message_id
+      and m.chat_id = p_chat_id;
+    if v_reply_preview is null then
+      p_reply_to_message_id := null;
+      v_reply_preview := '';
+    end if;
+  end if;
+
+  select name into v_sender_name from public.users where id = v_uid;
+
+  insert into public.messages (
+    chat_id, sender_id, content, message_type, reply_to_message_id, reply_preview,
+    original_size, compressed_size
+  )
+  values (
+    p_chat_id, v_uid,
+    case when v_type = 'image' then v_text else btrim(v_text) end,
+    v_type, p_reply_to_message_id, v_reply_preview,
+    greatest(0, coalesce(p_original_size, 0)),
+    greatest(0, coalesce(p_compressed_size, 0))
+  )
+  returning id into v_message_id;
+
+  insert into public.notifications (user_id, icon, title, message, type, reference_id)
+  values (
+    v_peer, 'MSG', 'New Message',
+    case when v_type = 'image'
+         then v_sender_name || ': Photo'
+         else v_sender_name || ': ' || left(btrim(v_text), 50)
+    end,
+    'chat', p_chat_id
+  );
+
+  -- Offline delivery only; an app that is open already sees the insert over Realtime.
+  perform public.mk_queue_push('chat_message', jsonb_build_object('messageId', v_message_id));
+
+  return jsonb_build_object(
+    'id', v_message_id,
+    'chatId', p_chat_id,
+    'message', public.mk_message_json(v_message_id)
+  );
+end;
+$$;
+
+create or replace function public.mk_edit_chat_message(
+  p_chat_id uuid,
+  p_message_id uuid,
+  p_content text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_peer uuid;
+  v_sender uuid;
+  v_deleted smallint;
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  select case when c.participant1_id = v_uid then c.participant2_id else c.participant1_id end
+    into v_peer
+  from public.chats c
+  where c.id = p_chat_id
+    and (c.participant1_id = v_uid or c.participant2_id = v_uid);
+
+  if v_peer is null then
+    raise exception 'Chat not found';
+  end if;
+
+  select sender_id, is_deleted into v_sender, v_deleted
+  from public.messages
+  where id = p_message_id and chat_id = p_chat_id;
+
+  if v_sender is null then
+    raise exception 'Message not found';
+  end if;
+  if v_sender <> v_uid then
+    raise exception 'You can only edit your own messages' using errcode = '42501';
+  end if;
+  if v_deleted = 1 then
+    raise exception 'Deleted messages cannot be edited';
+  end if;
+
+  update public.messages
+  set content = coalesce(p_content, ''),
+      updated_at = now()
+  where id = p_message_id;
+
+  return jsonb_build_object('message', public.mk_message_json(p_message_id));
+end;
+$$;
+
+create or replace function public.mk_delete_chat_message(p_chat_id uuid, p_message_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_peer uuid;
+  v_sender uuid;
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  select case when c.participant1_id = v_uid then c.participant2_id else c.participant1_id end
+    into v_peer
+  from public.chats c
+  where c.id = p_chat_id
+    and (c.participant1_id = v_uid or c.participant2_id = v_uid);
+
+  if v_peer is null then
+    raise exception 'Chat not found';
+  end if;
+
+  select sender_id into v_sender
+  from public.messages
+  where id = p_message_id and chat_id = p_chat_id;
+
+  if v_sender is null then
+    raise exception 'Message not found';
+  end if;
+  if v_sender <> v_uid then
+    raise exception 'You can only delete your own messages' using errcode = '42501';
+  end if;
+
+  update public.messages
+  set is_deleted = 1,
+      deleted_at = now(),
+      content = '',
+      message_type = 'text',
+      reaction_json = '{}',
+      updated_at = now()
+  where id = p_message_id
+    and is_deleted = 0;
+
+  return jsonb_build_object('message', public.mk_message_json(p_message_id));
+end;
+$$;
+
+create or replace function public.mk_react_chat_message(
+  p_chat_id uuid,
+  p_message_id uuid,
+  p_emoji text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_peer uuid;
+  v_map jsonb;
+  v_existing jsonb;
+  v_emoji text := btrim(coalesce(p_emoji, ''));
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  select case when c.participant1_id = v_uid then c.participant2_id else c.participant1_id end
+    into v_peer
+  from public.chats c
+  where c.id = p_chat_id
+    and (c.participant1_id = v_uid or c.participant2_id = v_uid);
+
+  if v_peer is null then
+    raise exception 'Chat not found';
+  end if;
+
+  select public.mk_reaction_map(m.reaction_json) into v_map
+  from public.messages m
+  where m.id = p_message_id and m.chat_id = p_chat_id;
+
+  if v_map is null then
+    raise exception 'Message not found';
+  end if;
+
+  select v_map -> v_uid::text into v_existing;
+
+  if v_emoji = '' or coalesce(v_existing #>> '{}', '') = v_emoji then
+    v_map := v_map - v_uid::text;
+  else
+    v_map := jsonb_set(v_map, array[v_uid::text], to_jsonb(v_emoji), true);
+  end if;
+
+  update public.messages
+  set reaction_json = coalesce(v_map, '{}'::jsonb)::text,
+      updated_at = now()
+  where id = p_message_id;
+
+  return jsonb_build_object('message', public.mk_message_json(p_message_id));
+end;
+$$;
+
+create or replace function public.mk_forward_chat_message(
+  p_chat_id uuid,
+  p_message_id uuid,
+  p_target_chat_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_target_peer uuid;
+  v_source jsonb;
+  v_content text;
+  v_type text;
+  v_new_id uuid;
+  v_sender_name text;
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  select case when c.participant1_id = v_uid then c.participant2_id else c.participant1_id end
+    into v_target_peer
+  from public.chats c
+  where c.id = p_target_chat_id
+    and (c.participant1_id = v_uid or c.participant2_id = v_uid);
+
+  if v_target_peer is null then
+    raise exception 'Target chat not found';
+  end if;
+
+  if not exists (
+    select 1 from public.chats c
+    where c.id = p_chat_id
+      and (c.participant1_id = v_uid or c.participant2_id = v_uid)
+  ) then
+    raise exception 'Source chat not found';
+  end if;
+
+  select jsonb_build_object(
+           'content', m.content,
+           'type', m.message_type,
+           'deleted', m.is_deleted
+         )
+    into v_source
+  from public.messages m
+  where m.id = p_message_id and m.chat_id = p_chat_id;
+
+  if v_source is null then
+    raise exception 'Message not found';
+  end if;
+  if (v_source ->> 'deleted')::int = 1 then
+    raise exception 'Deleted messages cannot be forwarded';
+  end if;
+
+  v_type := case when coalesce(v_source ->> 'type', 'text') = 'image' then 'image' else 'text' end;
+  v_content := btrim(coalesce(v_source ->> 'content', ''));
+
+  if v_content = '' then
+    raise exception 'Message content unavailable for forwarding';
+  end if;
+
+  select name into v_sender_name from public.users where id = v_uid;
+
+  insert into public.messages (chat_id, sender_id, content, message_type, reply_preview)
+  values (p_target_chat_id, v_uid, v_content, v_type, 'Forwarded')
+  returning id into v_new_id;
+
+  insert into public.notifications (user_id, icon, title, message, type, reference_id)
+  values (v_target_peer, 'MSG', 'New Message', v_sender_name || ': ' || left(v_content, 50),
+          'chat', p_target_chat_id);
+
+  perform public.mk_queue_push('chat_message', jsonb_build_object('messageId', v_new_id));
+
+  return jsonb_build_object(
+    'chatId', p_target_chat_id,
+    'message', public.mk_message_json(v_new_id)
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 7. Read receipts without a socket server
+--
+-- The Express layer pushed messages_read over Socket.IO. PostgREST has no push, so
+-- the read state itself travels as a messages UPDATE (replica identity is already
+-- FULL) and mk_mark_chat_read is the explicit client call that flips it.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_mark_chat_read(p_chat_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_peer uuid;
+  v_updated integer;
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  select case when c.participant1_id = v_uid then c.participant2_id else c.participant1_id end
+    into v_peer
+  from public.chats c
+  where c.id = p_chat_id
+    and (c.participant1_id = v_uid or c.participant2_id = v_uid);
+
+  if v_peer is null then
+    raise exception 'Chat not found';
+  end if;
+
+  update public.messages
+  set is_read = 1
+  where chat_id = p_chat_id
+    and sender_id <> v_uid
+    and is_read = 0;
+  get diagnostics v_updated = row_count;
+
+  update public.users set last_seen_at = now() where id = v_uid;
+
+  return jsonb_build_object('chatId', p_chat_id, 'updated', v_updated, 'peerId', v_peer);
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 8. Peer contact after payment
+--
+-- /api/chats exposed the counterpart only to participants; the app needs the same
+-- answer for the delivery handoff, so it asks for one chat member by id.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_chat_peer_profile(p_chat_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'id', u.id,
+    'user_id', u.user_id,
+    'name', u.name,
+    'avatar_url', u.avatar_url,
+    'phone', u.phone,
+    'rating', u.rating,
+    'review_count', u.review_count,
+    'seller_level', u.seller_level,
+    'is_verified', u.is_verified
+  )
+  from public.chats c
+  join public.users u
+    on u.id = case when c.participant1_id = auth.uid() then c.participant2_id else c.participant1_id end
+  where c.id = p_chat_id
+    and (c.participant1_id = auth.uid() or c.participant2_id = auth.uid());
+$$;
+
+-- ─────────────────────────────────────────────
+-- 9. Presence heartbeat
+--
+-- Replaces markUserSocketOnline/Offline: the app calls this while its Realtime
+-- connection is alive, and leaves it alone when it is not.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_touch_presence(p_online boolean default true)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  update public.users
+  set last_seen_at = case when p_online then now() else last_seen_at end
+  where id = v_uid;
+
+  return jsonb_build_object('lastSeenAt', to_jsonb((select last_seen_at from public.users where id = v_uid)));
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- Grants
+-- ─────────────────────────────────────────────
+grant execute on function public.mk_message_preview(text, text, smallint) to authenticated;
+grant execute on function public.mk_reaction_map(text) to authenticated;
+grant execute on function public.mk_reaction_summary(jsonb) to authenticated;
+grant execute on function public.mk_message_json(uuid) to authenticated;
+grant execute on function public.mk_chat_list() to authenticated;
+grant execute on function public.mk_chat_messages(uuid, integer, timestamptz) to authenticated;
+grant execute on function public.mk_create_chat(text, uuid, text) to authenticated;
+grant execute on function public.mk_send_chat_message(uuid, text, text, uuid, integer, integer) to authenticated;
+grant execute on function public.mk_edit_chat_message(uuid, uuid, text) to authenticated;
+grant execute on function public.mk_delete_chat_message(uuid, uuid) to authenticated;
+grant execute on function public.mk_react_chat_message(uuid, uuid, text) to authenticated;
+grant execute on function public.mk_forward_chat_message(uuid, uuid, uuid) to authenticated;
+grant execute on function public.mk_mark_chat_read(uuid) to authenticated;
+grant execute on function public.mk_chat_peer_profile(uuid) to authenticated;
+grant execute on function public.mk_touch_presence(boolean) to authenticated;
+grant execute on function public.mk_trusted_rpc() to authenticated;
+
+
+-- ============================================================================
+-- 20261029000008_catalog_rpc.sql
+-- ============================================================================
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261029000008_catalog_rpc.sql
+--
+-- Catalog data plane: the book search / detail / create / update paths, seller
+-- directory, platform stats, reports, avatar cooldown and the privacy export that
+-- server/routes/books.ts, server/routes/sellers.ts and server/routes/misc.ts used to
+-- serve over HTTP.
+--
+-- Reads that only touch public rows (categories, my-books, pdf_reviews of my own
+-- uploads, favorites) stay client-direct PostgREST; nothing here duplicates them.
+-- What must be a function is a function: seller display names (users RLS hides other
+-- people's rows, so a PostgREST embed returns null), the haversine sort, the listing
+-- validation rules, and the view counter (guarded column).
+--
+-- Every statement is re-runnable. No rows are modified.
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ─────────────────────────────────────────────
+-- 1. Server-side configuration
+--
+-- ORDER_COMMISSION_RATE lived in the Render process environment. A client cannot read
+-- process.env, so the rate is a row: the payment split stays out of the app bundle and
+-- an operator can still change it.
+-- ─────────────────────────────────────────────
+create table if not exists public.app_settings (
+  key text primary key,
+  value text not null,
+  note text not null default '',
+  updated_at timestamptz not null default now()
+);
+
+alter table public.app_settings enable row level security;
+revoke all on public.app_settings from anon, authenticated;
+
+insert into public.app_settings (key, value, note)
+values ('order_commission_rate', '0.05', 'Platform cut of each order total; clamped to 0-0.5')
+on conflict (key) do nothing;
+
+create or replace function public.mk_setting(p_key text, p_default text default '')
+returns text
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce(
+    (select s.value from public.app_settings s where s.key = p_key),
+    p_default
+  );
+$$;
+
+create or replace function public.mk_commission_rate()
+returns numeric
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  -- Mirrors getCommissionRate(): unparseable or out-of-range config falls back to 5%.
+  select case
+    when v is null then 0.05
+    when v < 0 or v > 0.5 then 0.05
+    else v
+  end
+  from (select public.mk_setting('order_commission_rate', '0.05')::numeric as v) x;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 2. Seller levels (getSellerLevel, server/routes/helpers.ts:785)
+-- ─────────────────────────────────────────────
+create or replace function public.mk_seller_level(p_total_sold integer)
+returns jsonb
+language sql
+stable
+as $$
+  select jsonb_build_object(
+    'level', s.level,
+    'name', s.name,
+    'icon', s.icon,
+    'nextName', s.next_name,
+    'nextTarget', s.next_target
+  )
+  from (
+    values
+      (1, 0::bigint,   'Seed',    E'\U0001F331',      'Sapling',  8::bigint),
+      (2, 8::bigint,   'Sapling', E'\U0001F33F',      'Tree',     25::bigint),
+      (3, 25::bigint,  'Tree',    E'\U0001F332',      'Forest',   60::bigint),
+      (4, 60::bigint,  'Forest',  E'\U0001F333',      'Camp',     120::bigint),
+      (5, 120::bigint, 'Camp',    E'\U0001F3D5\FE0F', 'Hotel',    250::bigint),
+      (6, 250::bigint, 'Hotel',   E'\U0001F3E8',      'Max',      999::bigint)
+  ) as s(level, min_sold, name, icon, next_name, next_target)
+  where coalesce(p_total_sold, 0)::bigint >= s.min_sold
+  order by s.min_sold desc
+  limit 1;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 3. Book payload
+--
+-- One flat object for every listing surface, because the app already reads
+-- seller_name / seller_avatar off the book row and a PostgREST embed of the seller
+-- comes back null: users RLS only exposes the viewer's own row.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_book_object(
+  b public.books,
+  u public.users,
+  p_distance_km numeric default null,
+  p_is_favorited boolean default false
+)
+returns jsonb
+language sql
+stable
+as $$
+  select jsonb_build_object(
+    'id', b.id,
+    'seller_id', b.seller_id,
+    'title', b.title,
+    'author', b.author,
+    'publisher', b.publisher,
+    'description', b.description,
+    'price', b.price,
+    'original_price', b.original_price,
+    'condition', b.condition,
+    'category', b.category,
+    'categories', b.categories,
+    'is_softcopy', b.is_softcopy,
+    'pdf_url', b.pdf_url,
+    'language', b.language,
+    'pages', b.pages,
+    'negotiable', b.negotiable,
+    'image_url', b.image_url,
+    'image_compressed', b.image_compressed,
+    'pickup_location', b.pickup_location,
+    'location_name', b.location_name,
+    'latitude', b.latitude,
+    'longitude', b.longitude,
+    'status', b.status,
+    'views', b.views,
+    'favorites_count', b.favorites_count,
+    'ml_detected_title', b.ml_detected_title,
+    'ml_confidence', b.ml_confidence,
+    'created_at', to_jsonb(b.created_at),
+    'updated_at', to_jsonb(b.updated_at),
+    'seller_user_id', u.user_id,
+    'seller_name', u.name,
+    'seller_avatar', u.avatar_url,
+    'seller_location', u.location_name,
+    'distance', case when p_distance_km is null then null else round(p_distance_km, 2) end,
+    'is_favorited', p_is_favorited
+  );
+$$;
+
+-- Haversine, shared by the filter, the sort and the returned distance so a listing
+-- cannot be ranked by one formula and displayed with another.
+create or replace function public.mk_distance_km(
+  p_lat double precision, p_lng double precision,
+  c_lat double precision, c_lng double precision
+)
+returns numeric
+language sql
+immutable
+as $$
+  select 6371 * acos(least(1, greatest(-1,
+    cos(radians(p_lat)) * cos(radians(c_lat)) * cos(radians(c_lng) - radians(p_lng))
+    + sin(radians(p_lat)) * sin(radians(c_lat))
+  )))
+  where c_lat is not null and c_lng is not null
+    and p_lat is not null and p_lng is not null;
+$$;
+
+create or replace function public.mk_has_coordinates(p_lat double precision, p_lng double precision)
+returns boolean
+language sql
+immutable
+as $$
+  select p_lat is not null and p_lng is not null
+    and p_lat between -90 and 90 and p_lng between -180 and 180
+    and not (p_lat = 0 and p_lng = 0);
+$$;
+
+-- ─────────────────────────────────────────────
+-- 4. favorites_count follows the favorites rows
+--
+-- The app may now insert/delete its own favorite rows under RLS, so the counter the
+-- Express layer maintained by hand becomes a trigger and cannot drift.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_sync_book_favorites_count()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' then
+    update public.books set favorites_count = favorites_count + 1 where id = new.book_id;
+    return new;
+  end if;
+
+  if tg_op = 'DELETE' then
+    update public.books set favorites_count = greatest(0, favorites_count - 1) where id = old.book_id;
+    return old;
+  end if;
+
+  if new.book_id is distinct from old.book_id then
+    update public.books set favorites_count = greatest(0, favorites_count - 1) where id = old.book_id;
+    update public.books set favorites_count = favorites_count + 1 where id = new.book_id;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists mk_on_favorite_changed on public.favorites;
+create trigger mk_on_favorite_changed
+  after insert or delete or update of book_id on public.favorites
+  for each row execute function public.mk_sync_book_favorites_count();
+
+-- ─────────────────────────────────────────────
+-- 5. Search (GET /api/books)
+-- ─────────────────────────────────────────────
+create or replace function public.mk_search_books(
+  p_page integer default 1,
+  p_limit integer default 20,
+  p_category text default null,
+  p_condition text default null,
+  p_search text default null,
+  p_min_price numeric default null,
+  p_max_price numeric default null,
+  p_negotiable boolean default false,
+  p_softcopy_only boolean default false,
+  p_near boolean default false,
+  p_radius_km numeric default null,
+  p_lat double precision default null,
+  p_lng double precision default null,
+  p_sort text default null
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_page integer := greatest(1, coalesce(p_page, 1));
+  v_limit integer := least(100, greatest(1, coalesce(p_limit, 20)));
+  v_offset integer;
+  v_lat double precision := p_lat;
+  v_lng double precision := p_lng;
+  v_has_coords boolean;
+  v_radius numeric;
+  v_tsquery text;
+  v_books jsonb := '[]'::jsonb;
+  v_total integer := 0;
+begin
+  -- Same fallback as the Express route: explicit coordinates win, otherwise use the
+  -- signed-in user's saved position.
+  if not public.mk_has_coordinates(v_lat, v_lng) and v_uid is not null then
+    select u.latitude, u.longitude into v_lat, v_lng
+    from public.users u where u.id = v_uid;
+  end if;
+  v_has_coords := public.mk_has_coordinates(v_lat, v_lng);
+  v_radius := least(100, greatest(0.1, coalesce(p_radius_km, 5)));
+  v_offset := (v_page - 1) * v_limit;
+
+  -- Prefix search, token by token, so 'intro ph' still finds 'Introduction to Physics'.
+  -- Non-alphanumerics are stripped: to_tsquery() raises on stray operators.
+  if btrim(coalesce(p_search, '')) <> '' then
+    select string_agg(tok || ':*', ' & ')
+      into v_tsquery
+    from (
+      select regexp_replace(x.token, '[^A-Za-z0-9]', '', 'g') as tok
+      from unnest(regexp_split_to_array(btrim(p_search), '\s+')) as x(token)
+    ) y
+    where y.tok <> '';
+  end if;
+
+  with filtered as (
+    select
+      b.id,
+      b.created_at,
+      b.price,
+      b.views,
+      b.favorites_count,
+      case when v_has_coords then public.mk_distance_km(v_lat, v_lng, b.latitude, b.longitude) end as distance_km
+    from public.books b
+    where b.status = 'active'
+      and (p_category is null or p_category = '' or p_category = 'All'
+           or b.category = p_category
+           or strpos(',' || b.categories || ',', ',' || p_category || ',') > 0)
+      and (p_condition is null or p_condition = '' or b.condition = p_condition)
+      and (v_tsquery is null
+           or to_tsvector('simple',
+                coalesce(b.title, '') || ' ' || coalesce(b.author, '') || ' ' ||
+                coalesce(b.publisher, '') || ' ' || coalesce(b.category, '') || ' ' ||
+                coalesce(b.categories, '') || ' ' || coalesce(b.description, '')
+              ) @@ to_tsquery('simple', v_tsquery))
+      and (p_min_price is null or b.price >= p_min_price)
+      and (p_max_price is null or b.price <= p_max_price)
+      and (not coalesce(p_negotiable, false) or b.negotiable = 1)
+      and (not coalesce(p_softcopy_only, false)
+           or b.is_softcopy = 1 or b.category = 'Softcopy'
+           or strpos(',' || b.categories || ',', ',Softcopy,') > 0)
+      and (not coalesce(p_near, false) or not v_has_coords
+           or (b.latitude is not null and b.longitude is not null
+               and public.mk_distance_km(v_lat, v_lng, b.latitude, b.longitude) <= v_radius))
+  ),
+  -- Rank first, then slice by rank: an aggregate with LIMIT would page the single
+  -- aggregated row instead of the listings.
+  ranked as (
+    select f.*, row_number() over (
+      order by
+        case when p_sort = 'near' then f.distance_km end asc nulls last,
+        case when p_sort = 'price_low' then f.price end asc,
+        case when p_sort = 'price_high' then f.price end desc,
+        case when p_sort = 'popular' then (f.views + f.favorites_count * 5)::bigint end desc,
+        f.created_at desc
+    ) as rn
+    from filtered f
+  ),
+  paged as (
+    select r.*
+    from ranked r
+    where r.rn > v_offset and r.rn <= v_offset + v_limit
+  )
+  select
+    coalesce(jsonb_agg(
+      public.mk_book_object(b, u, pg.distance_km, exists (
+        select 1 from public.favorites fv
+        where fv.book_id = pg.id and fv.user_id = v_uid
+      ))
+      order by pg.rn
+    ), '[]'::jsonb),
+    (select count(*)::int from ranked)
+    into v_books, v_total
+  from paged pg
+  join public.books b on b.id = pg.id
+  join public.users u on u.id = b.seller_id;
+
+  return jsonb_build_object('books', v_books, 'total', v_total, 'page', v_page, 'limit', v_limit);
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 6. Listing detail (GET /api/books/:id)
+--
+-- The view counter is a guarded column, so this RPC declares itself trusted; that is
+-- also why the counter cannot be inflated by a client writing books directly.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_book_detail(p_book_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_book public.books;
+  v_seller public.users;
+  v_reviews jsonb := '[]'::jsonb;
+  v_favorited boolean := false;
+  v_lat double precision;
+  v_lng double precision;
+  v_distance numeric;
+begin
+  perform set_config('mk.trusted_rpc', 'mk_book_detail', true);
+
+  select * into v_book from public.books where id = p_book_id;
+  if not found then
+    raise exception 'Book not found';
+  end if;
+
+  -- books_select_public_active_or_owner, restated because definer functions bypass RLS.
+  if v_book.status <> 'active'
+     and (v_uid is null or v_uid <> v_book.seller_id)
+     and not public.mk_is_admin()
+  then
+    raise exception 'Book not found' using errcode = '42501';
+  end if;
+
+  select * into v_seller from public.users where id = v_book.seller_id;
+
+  update public.books set views = views + 1 where id = p_book_id;
+  v_book.views := v_book.views + 1;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', x.id,
+    'reviewer_id', x.reviewer_id,
+    'book_id', x.book_id,
+    'rating', x.rating,
+    'comment', x.comment,
+    'reviewer_name', x.name,
+    'reviewer_avatar', x.avatar_url,
+    'created_at', to_jsonb(x.created_at)
+  ) order by x.created_at desc), '[]'::jsonb)
+    into v_reviews
+  from (
+    select r.id, r.reviewer_id, r.book_id, r.rating, r.comment, r.created_at, u.name, u.avatar_url
+    from public.reviews r
+    join public.users u on u.id = r.reviewer_id
+    where r.book_id = p_book_id
+    order by r.created_at desc
+    limit 10
+  ) x;
+
+  if v_uid is not null then
+    select exists (
+      select 1 from public.favorites f where f.user_id = v_uid and f.book_id = p_book_id
+    ) into v_favorited;
+
+    select u.latitude, u.longitude into v_lat, v_lng
+    from public.users u where u.id = v_uid;
+
+    if public.mk_has_coordinates(v_lat, v_lng) then
+      v_distance := public.mk_distance_km(v_lat, v_lng, v_book.latitude, v_book.longitude);
+    end if;
+  end if;
+
+  return public.mk_book_object(v_book, v_seller, v_distance, v_favorited) || jsonb_build_object(
+    'reviews', v_reviews,
+    'seller_rating', v_seller.rating,
+    'seller_review_count', v_seller.review_count,
+    'seller_verified', v_seller.is_verified,
+    'seller_total_sold', v_seller.total_sold,
+    'seller_level', v_seller.seller_level,
+    'seller_bio', v_seller.bio,
+    'seller_instagram', v_seller.instagram_url,
+    'seller_level_info', public.mk_seller_level(v_seller.total_sold)
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 7. Category list parsing
+-- ─────────────────────────────────────────────
+create or replace function public.mk_category_list(p_categories text[], p_category text default '')
+returns text[]
+language sql
+immutable
+as $$
+  with tokens as (
+    select btrim(x.raw) as cat, x.ord
+    from unnest(coalesce(p_categories, '{}'::text[])) with ordinality as x(raw, ord)
+    where btrim(x.raw) <> ''
+  ),
+  dedup as (
+    select min(t.ord) as ord, (array_agg(t.cat order by t.ord))[1] as cat
+    from tokens t
+    group by lower(t.cat)
+  )
+  select case
+    when coalesce(array_length(array(select d.cat from dedup d order by d.ord), 1), 0) = 0
+         and coalesce(btrim(p_category), '') <> ''
+      then array[btrim(p_category)]
+    else array(select d.cat from dedup d order by d.ord)
+  end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 8. Create a listing (POST /api/books)
+--
+-- Uploads no longer pass through a Node process: the app puts the cover into
+-- book-covers and the PDF into softcopies itself, then hands the stored paths here.
+-- Two rules the server enforced stay here rather than in the app: the softcopy price
+-- ladder and the "a phone number is on file" precondition for a physical listing.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_create_book(
+  p_title text,
+  p_author text default '',
+  p_publisher text default '',
+  p_description text default '',
+  p_price numeric default 0,
+  p_original_price numeric default 0,
+  p_condition text default 'Good',
+  p_category text default 'Fiction',
+  p_categories text[] default '{}'::text[],
+  p_is_softcopy boolean default false,
+  p_pdf_path text default '',
+  p_language text default 'English',
+  p_pages integer default 0,
+  p_negotiable boolean default false,
+  p_image_path text default '',
+  p_ml_detected_title text default '',
+  p_ml_confidence double precision default 0,
+  p_pickup_location text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_seller public.users;
+  v_categories text[];
+  v_is_softcopy boolean;
+  v_price numeric := coalesce(p_price, 0);
+  v_primary text;
+  v_status text;
+  v_book_id uuid;
+  v_author text;
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  if btrim(coalesce(p_title, '')) = '' then
+    raise exception 'Title is required';
+  end if;
+
+  select * into v_seller from public.users where id = v_uid;
+  if not found then
+    raise exception 'Seller not found';
+  end if;
+  if btrim(coalesce(v_seller.phone, '')) = '' then
+    raise exception 'Please add a phone number before listing a book';
+  end if;
+
+  v_categories := public.mk_category_list(p_categories, p_category);
+  v_is_softcopy := coalesce(p_is_softcopy, false)
+    or 'Softcopy' = any (v_categories)
+    or coalesce(p_pdf_path, '') <> '';
+
+  -- A Rs.1 physical listing with a softcopy hint was treated as a digital item.
+  if not v_is_softcopy and v_price <= 1 then
+    v_is_softcopy := (coalesce(p_category, '') || ' ' || coalesce(array_to_string(v_categories, ','), ''))
+      ~* 'softcopy|soft copy|pdf|digital|ebook';
+  end if;
+
+  if v_is_softcopy and not 'Softcopy' = any (v_categories) then
+    v_categories := v_categories || array['Softcopy'];
+  end if;
+
+  if not v_is_softcopy then
+    if v_price <= 0 then
+      raise exception 'Price must be greater than 0 for physical books.';
+    end if;
+  else
+    v_price := case when v_price <= 1 then 1 else v_price end;
+    if v_price <> 1 and (v_price < 9 or v_price > 29) then
+      raise exception 'Softcopy price must be Free (1) or between Rs. 9 and Rs. 29.';
+    end if;
+  end if;
+
+  v_primary := coalesce(
+    (select c from unnest(v_categories) as c where c <> 'Softcopy' limit 1),
+    case when v_is_softcopy then 'Softcopy' else coalesce(v_categories[1], 'Fiction') end
+  );
+
+  -- server/routes/books.ts:292 - "unknown author" is not an author.
+  v_author := case
+    when btrim(coalesce(p_author, '')) = '' then ''
+    when btrim(coalesce(p_author, '')) ~* '^unknown(\s+author)?$' then ''
+    else btrim(p_author)
+  end;
+
+  v_status := case when coalesce(p_pdf_path, '') <> '' then 'pending_review' else 'active' end;
+
+  insert into public.books (
+    seller_id, title, author, publisher, description, price, original_price, condition,
+    category, categories, is_softcopy, pdf_url, language, pages, negotiable, image_url,
+    image_compressed, pickup_location, ml_detected_title, ml_confidence,
+    latitude, longitude, location_name, status
+  )
+  values (
+    v_uid, left(btrim(p_title), 255), v_author, coalesce(p_publisher, ''),
+    left(coalesce(p_description, ''), 2000), v_price, greatest(0, coalesce(p_original_price, 0)),
+    coalesce(nullif(btrim(p_condition), ''), 'Good'), v_primary,
+    array_to_string(v_categories, ','), case when v_is_softcopy then 1 else 0 end,
+    coalesce(p_pdf_path, ''), coalesce(nullif(btrim(p_language), ''), 'English'),
+    greatest(0, coalesce(p_pages, 0)), case when coalesce(p_negotiable, false) then 1 else 0 end,
+    coalesce(p_image_path, ''), case when coalesce(p_image_path, '') <> '' then 1 else 0 end,
+    coalesce(p_pickup_location, ''), coalesce(p_ml_detected_title, ''),
+    least(1, greatest(0, coalesce(p_ml_confidence, 0))),
+    v_seller.latitude, v_seller.longitude, v_seller.location_name, v_status
+  )
+  returning id into v_book_id;
+
+  if v_status = 'pending_review' then
+    insert into public.pdf_reviews (book_id, uploader_id, status, review_deadline)
+    values (v_book_id, v_uid, 'pending', now() + interval '3 days');
+  end if;
+
+  if public.mk_has_coordinates(v_seller.latitude, v_seller.longitude) then
+    perform public.mk_queue_push('nearby_books', jsonb_build_object('bookId', v_book_id));
+  end if;
+
+  return jsonb_build_object(
+    'id', v_book_id,
+    'image_url', coalesce(p_image_path, ''),
+    'pdf_url', coalesce(p_pdf_path, ''),
+    'categories', to_jsonb(v_categories),
+    'is_softcopy', v_is_softcopy,
+    'ml_result', jsonb_build_object(
+      'detected_title', coalesce(p_ml_detected_title, ''),
+      'detected_publisher', '',
+      'confidence', coalesce(p_ml_confidence, 0)
+    ),
+    'review_status', case when v_status = 'pending_review' then 'pending_review' else null end,
+    'message', case
+      when v_status = 'pending_review'
+        then 'Your PDF is under review. Estimated approval within 3 days.'
+      else 'Book listed successfully!'
+    end
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 9. Update a listing (PUT /api/books/:id)
+-- ─────────────────────────────────────────────
+create or replace function public.mk_update_book(
+  p_book_id uuid,
+  p_title text default null,
+  p_author text default null,
+  p_description text default null,
+  p_condition text default null,
+  p_status text default null,
+  p_price numeric default null,
+  p_image_path text default null,
+  p_pdf_path text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_book public.books;
+  v_is_softcopy boolean;
+  v_next_price numeric;
+begin
+  perform set_config('mk.trusted_rpc', 'mk_update_book', true);
+
+  select * into v_book from public.books where id = p_book_id;
+  if not found then
+    raise exception 'Book not found';
+  end if;
+  if v_book.seller_id <> v_uid and not public.mk_is_admin() then
+    raise exception 'You can only edit your own listings' using errcode = '42501';
+  end if;
+
+  v_is_softcopy := v_book.is_softcopy = 1 or coalesce(p_pdf_path, '') <> '';
+
+  if p_price is not null then
+    v_next_price := p_price::numeric;
+    if not v_is_softcopy and v_next_price <= 0 then
+      raise exception 'Price must be greater than 0 for physical books.';
+    end if;
+    if v_is_softcopy and v_next_price <> 1 and (v_next_price < 9 or v_next_price > 29) then
+      raise exception 'Softcopy price must be Free (1) or between Rs. 9 and Rs. 29.';
+    end if;
+  end if;
+
+  update public.books
+  set title = coalesce(nullif(btrim(p_title), ''), title),
+      author = coalesce(p_author, author),
+      description = coalesce(p_description, description),
+      condition = coalesce(nullif(btrim(p_condition), ''), condition),
+      status = coalesce(
+        case when p_status in ('active', 'sold') then p_status else null end,
+        status),
+      price = coalesce(p_price, price),
+      image_url = coalesce(nullif(p_image_path, ''), image_url),
+      pdf_url = coalesce(nullif(p_pdf_path, ''), pdf_url),
+      is_softcopy = case when coalesce(p_pdf_path, '') <> '' then 1 else is_softcopy end
+  where id = p_book_id
+  returning * into v_book;
+
+  return jsonb_build_object(
+    'message', 'Listing updated',
+    'image_url', v_book.image_url,
+    'pdf_url', v_book.pdf_url
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 10. Recommendations (GET /api/books/recommendations)
+--
+-- Personalized picks from the categories behind the viewer's favorites and cart, then
+-- topped up with trending books. The Express route raced this against a 7s timer and
+-- answered with an empty list; statement_timeout inside a savepoint does the same job.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_recommendations(p_limit integer default 12)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_limit integer := least(20, greatest(1, coalesce(p_limit, 12)));
+  v_exclude uuid[] := '{}'::uuid[];
+  v_top text[] := '{}'::text[];
+  v_books jsonb := '[]'::jsonb;
+begin
+  perform set_config('statement_timeout', '7s', true);
+
+  if v_uid is not null then
+    select coalesce(array_agg(distinct x.book_id), '{}'::uuid[])
+      into v_exclude
+    from (
+      (select f.book_id from public.favorites f where f.user_id = v_uid limit 20)
+      union
+      (select c.book_id from public.cart c where c.user_id = v_uid limit 20)
+    ) x
+    where x.book_id is not null;
+
+    select coalesce((array_agg(trim(y.cat) order by y.cnt desc, y.cat))[1:3], '{}'::text[])
+      into v_top
+    from (
+      select c.cat, count(*) as cnt
+      from (
+        select x.token as cat
+        from public.books b
+        cross join lateral unnest(
+          case when coalesce(b.categories, '') <> ''
+               then string_to_array(b.categories, ',')
+               else array[coalesce(nullif(b.category, ''), 'Fiction')]
+          end
+        ) as x(token)
+        where b.id = any (v_exclude)
+      ) c
+      where trim(c.cat) <> ''
+      group by c.cat
+    ) y;
+  end if;
+
+  with base as (
+    select b.id, b.created_at, b.views, b.favorites_count, b.category, b.categories
+    from public.books b
+    where b.status = 'active'
+      and (v_uid is null or b.seller_id <> v_uid)
+      and not (b.id = any (v_exclude))
+  ),
+  rec as (
+    select z.id, z.rn from (
+      select b.id, row_number() over (
+        order by (b.views + b.favorites_count * 2) desc, b.created_at desc
+      ) as rn
+      from base b
+      where cardinality(v_top) > 0
+        and (b.category = any (v_top)
+             or string_to_array(coalesce(b.categories, ''), ',') && v_top)
+    ) z
+    where z.rn <= least(v_limit, 10)
+  ),
+  pop as (
+    select z.id, z.rn from (
+      select b.id, row_number() over (
+        order by (b.views + b.favorites_count * 5) desc, b.created_at desc
+      ) as rn
+      from base b
+      where not (b.id = any (coalesce(array(select r.id from rec r), '{}'::uuid[])))
+    ) z
+    where z.rn <= v_limit
+  ),
+  paged as (
+    select w.id, w.seq from (
+      select c.id, row_number() over (order by c.bucket, c.rn) as seq
+      from (
+        (select r.id, 0 as bucket, r.rn from rec r)
+        union all
+        (select p.id, 1 as bucket, p.rn from pop p)
+      ) c
+    ) w
+    where w.seq <= v_limit
+  )
+  select coalesce(jsonb_agg(
+    public.mk_book_object(b, u, null, exists (
+      select 1 from public.favorites fv
+      where fv.user_id = v_uid and fv.book_id = pg.id
+    )) order by pg.seq
+  ), '[]'::jsonb)
+    into v_books
+  from paged pg
+  join public.books b on b.id = pg.id
+  join public.users u on u.id = b.seller_id;
+
+  return jsonb_build_object('books', v_books);
+exception
+  when query_canceled then
+    return jsonb_build_object('books', '[]'::jsonb, 'degraded', true);
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 11. Similar books (GET /api/books/:id/similar)
+-- ─────────────────────────────────────────────
+create or replace function public.mk_similar_books(p_book_id uuid, p_limit integer default 10)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_limit integer := least(15, greatest(1, coalesce(p_limit, 10)));
+  v_ref public.books;
+  v_author text;
+  v_books jsonb := '[]'::jsonb;
+begin
+  select * into v_ref from public.books where id = p_book_id;
+  if not found then
+    raise exception 'Book not found';
+  end if;
+
+  v_author := lower(btrim(coalesce(v_ref.author, '')));
+
+  with picked as (
+    select s.id, s.seq from (
+      select b.id, row_number() over (order by b.views desc, b.created_at desc) as seq
+      from public.books b
+      where b.status = 'active'
+        and b.id <> p_book_id
+        and (v_uid is null or b.seller_id <> v_uid)
+        and (
+          case
+            when v_author not in ('', 'unknown', 'unknown author')
+              then b.author ilike '%' || v_ref.author || '%'
+                   or b.category = coalesce(nullif(v_ref.category, ''), 'Fiction')
+            else b.category = coalesce(nullif(v_ref.category, ''), 'Fiction')
+          end
+        )
+    ) s
+    where s.seq <= v_limit
+  )
+  select coalesce(jsonb_agg(
+    public.mk_book_object(b, u, null, exists (
+      select 1 from public.favorites fv
+      where fv.user_id = v_uid and fv.book_id = pg.id
+    )) order by pg.seq
+  ), '[]'::jsonb)
+    into v_books
+  from picked pg
+  join public.books b on b.id = pg.id
+  join public.users u on u.id = b.seller_id;
+
+  return jsonb_build_object('books', v_books);
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 12. Seller directory (GET /api/sellers, GET /api/sellers/:id)
+--
+-- The Express route projected latitude/longitude of every seller onto a public list.
+-- The RPC keeps the same fields except those two coordinates: a browsing app never
+-- needs another person's home position, only the city label.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_seller_list(p_sort text default 'rating')
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_sort text := case when p_sort in ('sold', 'recent', 'rating') then p_sort else 'rating' end;
+  v_sellers jsonb := '[]'::jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', s.id,
+    'user_id', s.user_id,
+    'name', s.name,
+    'avatar_url', s.avatar_url,
+    'rating', s.rating,
+    'review_count', s.review_count,
+    'total_sold', s.total_sold,
+    'seller_level', s.seller_level,
+    'is_verified', s.is_verified,
+    'bio', s.bio,
+    'location_name', s.location_name,
+    'created_at', to_jsonb(s.created_at),
+    'active_books', s.active_books,
+    'levelInfo', public.mk_seller_level(s.total_sold)
+  ) order by s.seq), '[]'::jsonb)
+    into v_sellers
+  from (
+    select u.*, count(b.id) filter (where b.status = 'active') as active_books,
+           row_number() over (
+             order by
+               case when v_sort = 'sold' then u.total_sold end desc nulls last,
+               case when v_sort = 'recent' then u.created_at end desc nulls last,
+               u.rating desc, u.total_sold desc
+           ) as seq
+    from public.users u
+    left join public.books b on b.seller_id = u.id
+    where u.total_sold > 0 or b.id is not null
+    group by u.id
+  ) s
+  where s.seq <= 20;
+
+  return jsonb_build_object('sellers', v_sellers);
+end;
+$$;
+
+create or replace function public.mk_seller_profile(p_seller_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_seller public.users;
+  v_books jsonb := '[]'::jsonb;
+  v_reviews jsonb := '[]'::jsonb;
+begin
+  select * into v_seller from public.users where id = p_seller_id;
+  if not found then
+    raise exception 'Seller not found';
+  end if;
+
+  select coalesce(jsonb_agg(
+    public.mk_book_object(b, v_seller, null, exists (
+      select 1 from public.favorites fv
+      where fv.user_id = v_uid and fv.book_id = b.id
+    )) order by b.created_at desc
+  ), '[]'::jsonb)
+    into v_books
+  from public.books b
+  where b.seller_id = p_seller_id and b.status = 'active';
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', r.id,
+    'reviewer_id', r.reviewer_id,
+    'reviewed_user_id', r.reviewed_user_id,
+    'book_id', r.book_id,
+    'rating', r.rating,
+    'comment', r.comment,
+    'created_at', to_jsonb(r.created_at),
+    'reviewer_name', u.name,
+    'reviewer_avatar', u.avatar_url
+  ) order by r.created_at desc), '[]'::jsonb)
+    into v_reviews
+  from public.reviews r
+  join public.users u on u.id = r.reviewer_id
+  where r.reviewed_user_id = p_seller_id
+  limit 10;
+
+  return jsonb_build_object(
+    'id', v_seller.id,
+    'user_id', v_seller.user_id,
+    'name', v_seller.name,
+    'avatar_url', v_seller.avatar_url,
+    'rating', v_seller.rating,
+    'review_count', v_seller.review_count,
+    'total_sold', v_seller.total_sold,
+    'total_bought', v_seller.total_bought,
+    'seller_level', v_seller.seller_level,
+    'is_verified', v_seller.is_verified,
+    'bio', v_seller.bio,
+    'location_name', v_seller.location_name,
+    'instagram_url', v_seller.instagram_url,
+    'created_at', to_jsonb(v_seller.created_at),
+    'levelInfo', public.mk_seller_level(v_seller.total_sold),
+    'books', v_books,
+    'reviews', v_reviews
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 13. Platform stats (GET /api/stats)
+-- ─────────────────────────────────────────────
+create or replace function public.mk_public_stats()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_active integer;
+  v_users integer;
+  v_sold integer;
+begin
+  select count(*)::int into v_active from public.books where status = 'active';
+  select count(*)::int into v_users from public.users;
+  select count(*)::int into v_sold from public.books where status = 'sold';
+  return jsonb_build_object(
+    'activeBooks', v_active,
+    'users', v_users,
+    'soldBooks', v_sold
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 14. Reports (POST /api/reports)
+-- ─────────────────────────────────────────────
+create or replace function public.mk_submit_report(
+  p_reported_user_id text,
+  p_report_type text default 'other',
+  p_description text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_reported uuid;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  -- Accept either the uuid or the public display id, like resolveUserId() did.
+  select coalesce(
+    (select u.id from public.users u where u.id::text = btrim(coalesce(p_reported_user_id, ''))),
+    (select u.id from public.users u where u.user_id = btrim(coalesce(p_reported_user_id, '')))
+  ) into v_reported;
+
+  insert into public.reports (reporter_id, reported_user_id, report_type, description)
+  values (
+    v_uid,
+    v_reported,
+    left(coalesce(nullif(btrim(p_report_type), ''), 'other'), 64),
+    left(coalesce(p_description, ''), 2000)
+  );
+
+  return jsonb_build_object('message', 'Report submitted. Our team will review.');
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 15. Avatar change with the 60-day cooldown (POST /api/auth/avatar)
+--
+-- avatar_updated_at is not a guarded column, but the cooldown is a rule, and a rule a
+-- client can skip is not a rule. The upload itself goes to Storage from the app; this
+-- only commits the path.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_update_avatar(
+  p_avatar_url text,
+  p_original_size bigint default 0,
+  p_compressed_size bigint default 0
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_user public.users;
+  v_days_since numeric;
+  v_remaining integer;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+  if btrim(coalesce(p_avatar_url, '')) = '' then
+    raise exception 'No file uploaded';
+  end if;
+
+  perform set_config('mk.trusted_rpc', 'mk_update_avatar', true);
+  select * into v_user from public.users where id = v_uid;
+
+  if v_user.avatar_updated_at is not null then
+    v_days_since := (extract(epoch from (now() - v_user.avatar_updated_at)) / 86400.0);
+    if v_days_since < 60 then
+      v_remaining := greatest(1, ceil(60 - v_days_since)::int);
+      raise exception 'You can change your avatar again in % days', v_remaining;
+    end if;
+  end if;
+
+  update public.users
+  set avatar_url = btrim(p_avatar_url), avatar_updated_at = now(), updated_at = now()
+  where id = v_uid;
+
+  return jsonb_build_object(
+    'avatar_url', btrim(p_avatar_url),
+    'originalSize', coalesce(p_original_size, 0),
+    'compressedSize', coalesce(p_compressed_size, 0),
+    'message', 'Avatar updated! Next change available in 60 days.'
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 16. Privacy export (GET /api/privacy/export)
+--
+-- One round trip returns exactly the capped collections the GDPR/GDPR-style export
+-- endpoint produced. The profile block repeats the server whitelist so the export can
+-- never pick up password, token_version, push_token or wallet internals.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_privacy_export()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_user public.users;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  select * into v_user from public.users where id = v_uid;
+  if not found then
+    raise exception 'User not found';
+  end if;
+
+  return jsonb_build_object(
+    'profile', jsonb_build_object(
+      'id', v_user.id,
+      'user_id', v_user.user_id,
+      'name', v_user.name,
+      'email', v_user.email,
+      'phone', v_user.phone,
+      'address', v_user.address,
+      'location_name', v_user.location_name,
+      'latitude', v_user.latitude,
+      'longitude', v_user.longitude,
+      'bio', v_user.bio,
+      'avatar_url', v_user.avatar_url,
+      'instagram_url', v_user.instagram_url,
+      'seller_level', v_user.seller_level,
+      'total_sold', v_user.total_sold,
+      'total_bought', v_user.total_bought,
+      'rating', v_user.rating,
+      'review_count', v_user.review_count,
+      'is_verified', v_user.is_verified,
+      'role', coalesce(nullif(v_user.role, ''), 'user'),
+      'email_verified', v_user.email_verified,
+      'theme', v_user.theme,
+      'language', v_user.language,
+      'created_at', to_jsonb(v_user.created_at)
+    ),
+    'booksListed', coalesce((
+      select jsonb_agg(row_to_json(x) order by x.created_at desc)
+      from (
+        select b.id, b.title, b.author, b.description, b.price, b.category, b.categories,
+               b.condition, b.is_softcopy, b.status, b.image_url, b.pdf_url, b.created_at
+        from public.books b where b.seller_id = v_uid
+        order by b.created_at desc limit 1000
+      ) x
+    ), '[]'::jsonb),
+    'ordersBought', coalesce((
+      select jsonb_agg(row_to_json(x) order by x.created_at desc)
+      from (
+        select o.id, o.order_number, o.total_amount, o.commission, o.payment_method,
+               o.payment_status, o.created_at
+        from public.orders o where o.buyer_id = v_uid
+        order by o.created_at desc limit 500
+      ) x
+    ), '[]'::jsonb),
+    'ordersSold', coalesce((
+      select jsonb_agg(row_to_json(x) order by x.created_at desc)
+      from (
+        select o.id, o.order_number, o.total_amount, o.commission, o.payment_method,
+               o.payment_status, o.created_at
+        from public.orders o where o.seller_id = v_uid
+        order by o.created_at desc limit 500
+      ) x
+    ), '[]'::jsonb),
+    'chats', coalesce((
+      select jsonb_agg(row_to_json(x) order by x.last_message_at desc nulls last)
+      from (
+        select c.id, c.participant1_id, c.participant2_id, c.book_id, c.last_message_at, c.created_at
+        from public.chats c
+        where c.participant1_id = v_uid or c.participant2_id = v_uid
+        order by c.last_message_at desc limit 200
+      ) x
+    ), '[]'::jsonb),
+    'messages', coalesce((
+      select jsonb_agg(row_to_json(x) order by x.created_at desc)
+      from (
+        select m.id, m.chat_id, m.sender_id, m.content, m.message_type, m.is_read, m.created_at
+        from public.messages m where m.sender_id = v_uid
+        order by m.created_at desc limit 2000
+      ) x
+    ), '[]'::jsonb),
+    'transactions', coalesce((
+      select jsonb_agg(row_to_json(x) order by x.created_at desc)
+      from (
+        select tr.id, tr.type, tr.amount, tr.description, tr.status, tr.created_at
+        from public.transactions tr where tr.user_id = v_uid
+        order by tr.created_at desc limit 500
+      ) x
+    ), '[]'::jsonb),
+    'notifications', coalesce((
+      select jsonb_agg(row_to_json(x) order by x.created_at desc)
+      from (
+        select n.id, n.title, n.message, n.type, n.is_read, n.created_at
+        from public.notifications n where n.user_id = v_uid
+        order by n.created_at desc limit 500
+      ) x
+    ), '[]'::jsonb),
+    'favorites', coalesce((
+      select jsonb_agg(row_to_json(x) order by x.created_at desc)
+      from (
+        select f.id, f.book_id, f.created_at
+        from public.favorites f where f.user_id = v_uid
+        order by f.created_at desc limit 500
+      ) x
+    ), '[]'::jsonb),
+    'reports', coalesce((
+      select jsonb_agg(row_to_json(x) order by x.created_at desc)
+      from (
+        select r.id, r.report_type, r.description, r.status, r.created_at
+        from public.reports r where r.reporter_id = v_uid
+        order by r.created_at desc limit 200
+      ) x
+    ), '[]'::jsonb),
+    'exportLimits', jsonb_build_object(
+      'books', 1000, 'orders', 500, 'chats', 200, 'messages', 2000,
+      'transactions', 500, 'notifications', 500, 'favorites', 500, 'reports', 200
+    ),
+    'generatedAt', to_jsonb(now())
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 17. Grants
+--
+-- Reads are open to any signed-in user; guests call the same RPCs with an anon JWT and
+-- get the public subset because each function restates the RLS predicate it replaces.
+-- ─────────────────────────────────────────────
+grant execute on function public.mk_setting(text, text) to anon, authenticated;
+grant execute on function public.mk_commission_rate() to anon, authenticated;
+grant execute on function public.mk_seller_level(integer) to anon, authenticated;
+grant execute on function public.mk_book_object(public.books, public.users, numeric, boolean) to anon, authenticated;
+grant execute on function public.mk_distance_km(double precision, double precision, double precision, double precision) to anon, authenticated;
+grant execute on function public.mk_has_coordinates(double precision, double precision) to anon, authenticated;
+grant execute on function public.mk_category_list(text[], text) to anon, authenticated;
+grant execute on function public.mk_search_books(integer, integer, text, text, text, numeric, numeric, boolean, boolean, boolean, numeric, double precision, double precision, text) to anon, authenticated;
+grant execute on function public.mk_book_detail(uuid) to anon, authenticated;
+grant execute on function public.mk_create_book(text, text, text, text, numeric, numeric, text, text, text[], boolean, text, text, integer, boolean, text, text, double precision, text) to authenticated;
+grant execute on function public.mk_update_book(uuid, text, text, text, text, text, numeric, text, text) to authenticated;
+grant execute on function public.mk_recommendations(integer) to anon, authenticated;
+grant execute on function public.mk_similar_books(uuid, integer) to anon, authenticated;
+grant execute on function public.mk_seller_list(text) to anon, authenticated;
+grant execute on function public.mk_seller_profile(uuid) to anon, authenticated;
+grant execute on function public.mk_public_stats() to anon, authenticated;
+grant execute on function public.mk_submit_report(text, text, text) to authenticated;
+grant execute on function public.mk_update_avatar(text, bigint, bigint) to authenticated;
+grant execute on function public.mk_privacy_export() to authenticated;
+
+revoke all on function public.mk_update_avatar(text, bigint, bigint) from anon;
+revoke all on function public.mk_submit_report(text, text, text) from anon;
+revoke all on function public.mk_privacy_export() from anon;
+revoke all on function public.mk_create_book(text, text, text, text, numeric, numeric, text, text, text[], boolean, text, text, integer, boolean, text, text, double precision, text) from anon;
+revoke all on function public.mk_update_book(uuid, text, text, text, text, text, numeric, text, text) from anon;
+
+
+
+
+-- ============================================================================
+-- 20261029000009_commerce_rpc.sql
+-- ============================================================================
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261029000009_commerce_rpc.sql
+--
+-- Commerce data plane: cart, checkout, orders, coupons, reviews, wallet, the payment
+-- state machine, softcopy download authorisation and the push payloads that
+-- server/routes/orders.ts, reviews.ts, wallet.ts, payments.ts and
+-- server/services/payments.ts used to own.
+--
+-- Why these are functions and not PostgREST calls:
+--   * checkout is a multi-row transaction with a reservation race (a book that stopped
+--     being 'active' between browse and buy must fail the whole order);
+--   * rating, wallet, seller counters, order totals and every payment_* column are
+--     guarded columns (migration 5) so a client cannot forge them;
+--   * money-moving transitions must be idempotent - eSewa and Khalti retry.
+--
+-- The payment provider calls themselves (HMAC signatures, status lookups, webhook
+-- verification) live in the `payments` Edge Function: their secrets are service-side.
+-- That function is the only caller of the *_payment_* RPCs below, which refuse any
+-- token that is not the service role.
+--
+-- Dev-only AUTO_CONFIRM_PAYMENTS_IN_DEV is deliberately not ported: a client-reachable
+-- path that marks an order paid without a provider confirmation is not something the
+-- app bundle may ever offer.
+--
+-- Every statement is re-runnable. No rows are modified.
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ─────────────────────────────────────────────
+-- 1. Identifier resolution (resolveUserId, server/routes/helpers.ts:989)
+-- ─────────────────────────────────────────────
+create or replace function public.mk_resolve_user_id(p_identifier text)
+returns uuid
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select u.id
+  from public.users u
+  where btrim(coalesce(p_identifier, '')) <> ''
+    and (u.id::text = btrim(p_identifier)
+         or u.user_id = btrim(p_identifier)
+         or u.phone = btrim(p_identifier))
+  order by u.created_at
+  limit 1;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 2. Cart (GET/POST/PUT/DELETE /api/cart)
+--
+-- The cart rows themselves are RLS-owned by the buyer, but the totals need the
+-- commission rate, which is server configuration the app must not read.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_cart_snapshot()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_items jsonb := '[]'::jsonb;
+  v_subtotal numeric := 0;
+  v_commission numeric := 0;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  select coalesce(jsonb_agg(
+    jsonb_build_object(
+      'id', c.id,
+      'user_id', c.user_id,
+      'book_id', c.book_id,
+      'quantity', c.quantity,
+      'created_at', to_jsonb(c.created_at),
+      'title', b.title,
+      'author', b.author,
+      'price', b.price,
+      'original_price', b.original_price,
+      'condition', b.condition,
+      'image_url', b.image_url,
+      'is_softcopy', b.is_softcopy,
+      'seller_id', b.seller_id,
+      'status', b.status,
+      'seller_name', u.name
+    ) order by c.created_at
+  ), '[]'::jsonb)
+    into v_items
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  join public.users u on u.id = b.seller_id
+  where c.user_id = v_uid;
+
+  -- A free softcopy (price 1 = "Free") contributes nothing, as in the Express route.
+  select coalesce(sum(
+    case when b.is_softcopy = 1 and b.price <= 1 then 0 else b.price end
+    * greatest(1, c.quantity)
+  ), 0)
+    into v_subtotal
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  where c.user_id = v_uid;
+
+  v_commission := round(v_subtotal * public.mk_commission_rate());
+
+  return jsonb_build_object(
+    'items', v_items,
+    'subtotal', v_subtotal,
+    'commission', v_commission,
+    'total', v_subtotal + v_commission
+  );
+end;
+$$;
+
+create or replace function public.mk_add_to_cart(p_book_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_book public.books;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  select * into v_book from public.books where id = p_book_id and status = 'active';
+  if not found then
+    raise exception 'Book not available';
+  end if;
+  if v_book.seller_id = v_uid then
+    raise exception 'You cannot add your own listing to cart';
+  end if;
+  if exists (select 1 from public.cart c where c.user_id = v_uid and c.book_id = p_book_id) then
+    raise exception 'Already in cart';
+  end if;
+
+  insert into public.cart (user_id, book_id) values (v_uid, p_book_id);
+  return jsonb_build_object('message', 'Added to cart');
+end;
+$$;
+
+create or replace function public.mk_set_cart_quantity(p_book_id uuid, p_quantity integer)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  update public.cart
+  set quantity = least(10, greatest(1, coalesce(floor(p_quantity)::int, 1)))
+  where user_id = auth.uid() and book_id = p_book_id;
+
+  return jsonb_build_object('message', 'Quantity updated');
+end;
+$$;
+
+create or replace function public.mk_remove_from_cart(p_book_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  delete from public.cart where user_id = auth.uid() and book_id = p_book_id;
+  return jsonb_build_object('message', 'Removed from cart');
+end;
+$$;
+
+create or replace function public.mk_clear_cart()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  delete from public.cart where user_id = auth.uid();
+  return jsonb_build_object('message', 'Cart cleared');
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 3. Checkout (POST /api/orders)
+--
+-- A function body is one transaction, so the reservation either holds for every line
+-- or the order does not exist - the same guarantee db.transaction() gave.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_place_order(
+  p_payment_method text,
+  p_delivery_address text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_user public.users;
+  v_method text;
+  v_seller uuid;
+  v_unavailable integer;
+  v_seller_count integer;
+  v_subtotal numeric := 0;
+  v_commission numeric := 0;
+  v_total numeric := 0;
+  v_order_id uuid := gen_random_uuid();
+  v_order_number text;
+  v_reference text := '';
+  v_item record;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  v_method := lower(btrim(coalesce(p_payment_method, '')));
+  if v_method not in ('esewa', 'khalti') then
+    raise exception 'Unsupported payment method';
+  end if;
+
+  select * into v_user from public.users where id = v_uid;
+  if not found then
+    raise exception 'User not found';
+  end if;
+
+  perform set_config('mk.trusted_rpc', 'mk_place_order', true);
+
+  if not exists (select 1 from public.cart c where c.user_id = v_uid) then
+    raise exception 'Cart is empty';
+  end if;
+
+  select count(*) filter (where b.status <> 'active')
+    into v_unavailable
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  where c.user_id = v_uid;
+
+  if coalesce(v_unavailable, 0) > 0 then
+    raise exception 'One or more books are no longer available';
+  end if;
+
+  select count(distinct b.seller_id) into v_seller_count
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  where c.user_id = v_uid;
+
+  if coalesce(v_seller_count, 0) > 1 then
+    raise exception 'Checkout currently supports one seller at a time. Please place separate orders per seller.';
+  end if;
+
+  -- max(uuid) is not a Postgres aggregate; the cart is already known to be
+  -- single-seller here, so any row yields the seller.
+  select b.seller_id into v_seller
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  where c.user_id = v_uid
+  limit 1;
+
+  select coalesce(sum(
+    case when b.is_softcopy = 1 and b.price <= 1 then 0 else b.price end
+    * greatest(1, c.quantity)
+  ), 0)
+    into v_subtotal
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  where c.user_id = v_uid;
+
+  v_commission := round(v_subtotal * public.mk_commission_rate());
+  v_total := v_subtotal + v_commission;
+  v_order_number := ((extract(epoch from clock_timestamp()) * 1000)::bigint)::text
+    || '-' || (floor(random() * 10000)::int)::text || '-1';
+  if v_method = 'esewa' then
+    v_reference := v_order_id::text;
+  end if;
+
+  insert into public.orders (
+    id, order_number, buyer_id, seller_id, total_amount, commission, payment_method,
+    payment_status, payment_reference, payment_provider_data, delivery_address,
+    buyer_latitude, buyer_longitude
+  )
+  values (
+    v_order_id, v_order_number, v_uid, v_seller, v_total, v_commission, v_method,
+    'pending', v_reference,
+    jsonb_build_object('initiatedAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))::text,
+    coalesce(nullif(btrim(p_delivery_address), ''), v_user.address, ''),
+    v_user.latitude, v_user.longitude
+  );
+
+  for v_item in
+    select c.book_id, c.quantity, b.price, b.title
+    from public.cart c
+    join public.books b on b.id = c.book_id
+    where c.user_id = v_uid
+  loop
+    insert into public.order_items (order_id, book_id, price, quantity)
+    values (v_order_id, v_item.book_id, v_item.price, greatest(1, coalesce(v_item.quantity, 1)));
+
+    update public.books
+    set status = 'reserved', updated_at = now()
+    where id = v_item.book_id and status = 'active';
+
+    if not found then
+      raise exception 'Book "%" is no longer available', v_item.title;
+    end if;
+  end loop;
+
+  insert into public.notifications (user_id, icon, title, message, type, reference_id)
+  values (v_uid, E'\u23F3', 'Payment Pending',
+          'Complete payment for order #' || v_order_number || ' to confirm.',
+          'payment', v_order_id::text);
+
+  delete from public.cart where user_id = v_uid;
+
+  perform public.mk_queue_push('order_placed', jsonb_build_object('orderId', v_order_id));
+
+  return jsonb_build_object(
+    'orders', jsonb_build_array(jsonb_build_object(
+      'id', v_order_id,
+      'orderNumber', v_order_number,
+      'paymentReference', v_reference
+    )),
+    'total', v_total,
+    'paymentRequired', true,
+    'message', 'Order created. Complete payment to confirm.'
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 4. Order reads and cancellation
+-- ─────────────────────────────────────────────
+create or replace function public.mk_my_orders(p_type text default 'bought', p_status text default null)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_sold boolean;
+  v_orders jsonb := '[]'::jsonb;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  v_sold := p_type = 'sold';
+
+  select coalesce(jsonb_agg(
+    to_jsonb(o) || jsonb_build_object(
+      case when v_sold then 'buyer_name' else 'seller_name' end,
+      (select u.name from public.users u
+        where u.id = case when v_sold then o.buyer_id else o.seller_id end),
+      'items', coalesce((
+        select jsonb_agg(to_jsonb(oi) || jsonb_build_object(
+          'title', b.title,
+          'author', b.author,
+          'image_url', b.image_url,
+          'condition', b.condition
+        ) order by oi.created_at)
+        from public.order_items oi
+        join public.books b on b.id = oi.book_id
+        where oi.order_id = o.id
+      ), '[]'::jsonb)
+    ) order by o.created_at desc
+  ), '[]'::jsonb)
+    into v_orders
+  from public.orders o
+  where (v_sold and o.seller_id = v_uid or not v_sold and o.buyer_id = v_uid)
+    and (p_status is null or p_status = 'all' or o.delivery_status = p_status);
+
+  return jsonb_build_object('orders', v_orders);
+end;
+$$;
+
+create or replace function public.mk_order_detail(p_order_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_order public.orders;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  select * into v_order from public.orders where id = p_order_id;
+  if not found then
+    raise exception 'Order not found';
+  end if;
+  -- orders_select_party, restated: a definer function would otherwise read any order.
+  if v_order.buyer_id <> v_uid and v_order.seller_id <> v_uid and not public.mk_is_admin() then
+    raise exception 'Order not found' using errcode = '42501';
+  end if;
+
+  return to_jsonb(v_order) || jsonb_build_object(
+    'buyer_name', (select u.name from public.users u where u.id = v_order.buyer_id),
+    'seller_name', (select u.name from public.users u where u.id = v_order.seller_id),
+    'items', coalesce((
+      select jsonb_agg(to_jsonb(oi) || jsonb_build_object(
+        'title', b.title, 'author', b.author, 'image_url', b.image_url
+      ) order by oi.created_at)
+      from public.order_items oi
+      join public.books b on b.id = oi.book_id
+      where oi.order_id = v_order.id
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+create or replace function public.mk_cancel_order(p_order_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  perform set_config('mk.trusted_rpc', 'mk_cancel_order', true);
+
+  update public.orders
+  set delivery_status = 'cancelled', updated_at = now()
+  where id = p_order_id and buyer_id = v_uid and delivery_status = 'pending';
+
+  if not found then
+    raise exception 'Order not found or cannot be cancelled';
+  end if;
+
+  -- A cancelled order releases its reservations; anything already sold stays sold.
+  update public.books
+  set status = 'active', updated_at = now()
+  where id in (select oi.book_id from public.order_items oi where oi.order_id = p_order_id)
+    and status = 'reserved';
+
+  return jsonb_build_object('message', 'Order cancelled successfully');
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 5. Coupons (POST /api/coupons/validate)
+-- ─────────────────────────────────────────────
+create or replace function public.mk_validate_coupon(p_code text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_coupon public.coupons;
+begin
+  if btrim(coalesce(p_code, '')) = '' then
+    raise exception 'Code is required';
+  end if;
+
+  select * into v_coupon
+  from public.coupons
+  where code = upper(btrim(p_code)) and status = 'active';
+
+  if not found then
+    raise exception 'Invalid promo code';
+  end if;
+  if v_coupon.max_uses > 0 and v_coupon.uses_count >= v_coupon.max_uses then
+    raise exception 'Promo code limit reached';
+  end if;
+  if v_coupon.expires_at is not null and v_coupon.expires_at < now() then
+    raise exception 'Promo code has expired';
+  end if;
+
+  return to_jsonb(v_coupon);
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 6. Reviews (POST/PUT/DELETE /api/reviews, GET /api/reviews/:userId)
+--
+-- rating and review_count are guarded columns, so the aggregate refresh runs here and
+-- the app cannot vote for itself by writing users directly.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_refresh_seller_rating(p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_rating numeric;
+  v_count integer;
+begin
+  select coalesce(round(avg(r.rating)::numeric, 1), 0), count(*)::int
+    into v_rating, v_count
+  from public.reviews r
+  where r.reviewed_user_id = p_user_id;
+
+  update public.users
+  set rating = v_rating, review_count = v_count
+  where id = p_user_id;
+end;
+$$;
+
+create or replace function public.mk_submit_review(
+  p_user_id text,
+  p_rating numeric,
+  p_comment text default '',
+  p_book_id uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_target uuid;
+  v_rating integer;
+  v_existing uuid;
+  v_created boolean := false;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  if p_rating is null or p_rating < 1 or p_rating > 5 then
+    raise exception 'Rating must be between 1 and 5 stars';
+  end if;
+  v_rating := floor(p_rating)::int;
+
+  if btrim(coalesce(p_user_id, '')) = v_uid::text then
+    raise exception 'You cannot review yourself.';
+  end if;
+
+  v_target := public.mk_resolve_user_id(p_user_id);
+  if v_target is null then
+    raise exception 'User not found';
+  end if;
+  if v_target = v_uid then
+    raise exception 'You cannot review yourself.';
+  end if;
+
+  perform set_config('mk.trusted_rpc', 'mk_submit_review', true);
+
+  select id into v_existing
+  from public.reviews
+  where reviewer_id = v_uid and reviewed_user_id = v_target
+  limit 1;
+
+  if v_existing is not null then
+    update public.reviews
+    set rating = v_rating,
+        comment = left(coalesce(p_comment, ''), 2000),
+        book_id = coalesce(p_book_id, book_id)
+    where id = v_existing and reviewer_id = v_uid;
+  else
+    insert into public.reviews (reviewer_id, reviewed_user_id, book_id, rating, comment)
+    values (v_uid, v_target, p_book_id, v_rating, left(coalesce(p_comment, ''), 2000));
+    v_created := true;
+  end if;
+
+  perform public.mk_refresh_seller_rating(v_target);
+
+  return jsonb_build_object(
+    'message', case when v_created then 'Review posted!' else 'Review updated!' end,
+    'created', v_created
+  );
+end;
+$$;
+
+create or replace function public.mk_update_review(
+  p_review_id uuid,
+  p_rating numeric,
+  p_comment text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_target uuid;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+  if p_rating is null or p_rating < 1 or p_rating > 5 then
+    raise exception 'Rating must be between 1 and 5 stars';
+  end if;
+
+  select reviewed_user_id into v_target
+  from public.reviews
+  where id = p_review_id and reviewer_id = v_uid;
+
+  if not found then
+    raise exception 'Review not found';
+  end if;
+
+  perform set_config('mk.trusted_rpc', 'mk_update_review', true);
+
+  update public.reviews
+  set rating = floor(p_rating)::int,
+      comment = left(coalesce(p_comment, ''), 2000)
+  where id = p_review_id and reviewer_id = v_uid;
+
+  perform public.mk_refresh_seller_rating(v_target);
+  return jsonb_build_object('message', 'Review updated!');
+end;
+$$;
+
+create or replace function public.mk_delete_review(p_review_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_target uuid;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  select reviewed_user_id into v_target
+  from public.reviews
+  where id = p_review_id and reviewer_id = v_uid;
+
+  if not found then
+    raise exception 'Review not found';
+  end if;
+
+  perform set_config('mk.trusted_rpc', 'mk_delete_review', true);
+
+  delete from public.reviews where id = p_review_id and reviewer_id = v_uid;
+  perform public.mk_refresh_seller_rating(v_target);
+  return jsonb_build_object('message', 'Review removed');
+end;
+$$;
+
+create or replace function public.mk_reviews_for_user(p_user_id text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_target uuid;
+  v_reviews jsonb := '[]'::jsonb;
+begin
+  v_target := public.mk_resolve_user_id(p_user_id);
+  if v_target is null then
+    return jsonb_build_object('reviews', '[]'::jsonb);
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', r.id,
+    'reviewer_id', r.reviewer_id,
+    'reviewed_user_id', r.reviewed_user_id,
+    'book_id', r.book_id,
+    'rating', r.rating,
+    'comment', r.comment,
+    'created_at', to_jsonb(r.created_at),
+    'reviewer_name', u.name,
+    'reviewer_avatar', u.avatar_url
+  ) order by r.created_at desc), '[]'::jsonb)
+    into v_reviews
+  from public.reviews r
+  join public.users u on u.id = r.reviewer_id
+  where r.reviewed_user_id = v_target;
+
+  return jsonb_build_object('reviews', v_reviews);
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 7. Wallet (GET /api/wallet, POST /api/wallet/withdraw)
+-- ─────────────────────────────────────────────
+create or replace function public.mk_wallet_snapshot()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_user public.users;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  select * into v_user from public.users where id = v_uid;
+  if not found then
+    raise exception 'User not found';
+  end if;
+
+  return jsonb_build_object(
+    'wallet_balance', v_user.wallet_balance,
+    'wallet_pending', v_user.wallet_pending,
+    'total_earned', v_user.total_earned,
+    'total_spent', v_user.total_spent,
+    'transactions', coalesce((
+      select jsonb_agg(to_jsonb(x.t) order by x.seq)
+      from (
+        select t, row_number() over (order by t.created_at desc) as seq
+        from public.transactions t
+        where t.user_id = v_uid
+      ) x
+      where x.seq <= 20
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+create or replace function public.mk_withdraw_wallet(p_amount numeric, p_method text default 'esewa')
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_amount numeric;
+  v_method text;
+  v_balance numeric;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+  if p_amount is null then
+    raise exception 'Invalid withdrawal amount.';
+  end if;
+
+  v_amount := round(p_amount * 100) / 100;
+  if v_amount < 100 then
+    raise exception 'Minimum withdrawal is Rs. 100.';
+  end if;
+
+  v_method := lower(btrim(coalesce(p_method, 'esewa')));
+  if v_method not in ('esewa', 'khalti', 'bank') then
+    raise exception 'Unsupported withdrawal method. Allowed: esewa, khalti, bank.';
+  end if;
+
+  perform set_config('mk.trusted_rpc', 'mk_withdraw_wallet', true);
+
+  -- The balance predicate is the lock: two concurrent withdrawals cannot both debit.
+  update public.users
+  set wallet_balance = wallet_balance - v_amount
+  where id = v_uid and wallet_balance >= v_amount
+  returning wallet_balance into v_balance;
+
+  if v_balance is null then
+    raise exception 'Insufficient balance';
+  end if;
+
+  insert into public.transactions (user_id, type, amount, description, status)
+  values (v_uid, 'debit', v_amount, 'Withdrawal to ' || v_method, 'completed');
+
+  return jsonb_build_object(
+    'message', 'Rs. ' || trim_scale(v_amount)::text || ' withdrawal to ' || v_method || ' initiated!',
+    'balance', v_balance
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 8. Payment state machine (markOrderPaymentCompleted / markOrderPaymentFailed)
+--
+-- Service role only: the `payments` Edge Function is the sole caller because it is the
+-- only place that has seen a provider response. Both are idempotent on
+-- payment_status = 'completed', which is what makes provider retries harmless.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_json_object(p_raw text)
+returns jsonb
+language plpgsql
+immutable
+set search_path = public, pg_temp
+as $$
+begin
+  return coalesce(p_raw, '')::jsonb;
+exception
+  when others then
+    -- parseJsonSafe(): unreadable payloads become {} instead of failing the request.
+    return '{}'::jsonb;
+end;
+$$;
+
+create or replace function public.mk_provider_data(p_raw text)
+returns jsonb
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select case
+    when jsonb_typeof(public.mk_json_object(p_raw)) = 'object' then public.mk_json_object(p_raw)
+    else '{}'::jsonb
+  end;
+$$;
+
+create or replace function public.mk_mark_payment_completed(
+  p_order_id uuid,
+  p_provider text,
+  p_reference text default '',
+  p_payload jsonb default '{}'::jsonb,
+  p_event_type text default 'verification'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_order public.orders;
+  v_titles text := '';
+  v_sold integer := 0;
+  v_earnings numeric;
+  v_already boolean := false;
+  v_buyer_bought integer;
+begin
+  if not public.mk_is_service_role() then
+    raise exception 'Payment completion requires the service role' using errcode = '42501';
+  end if;
+
+  perform set_config('mk.trusted_rpc', 'mk_mark_payment_completed', true);
+
+  select * into v_order from public.orders where id = p_order_id;
+  if not found then
+    raise exception 'Order not found';
+  end if;
+
+  if v_order.payment_status = 'completed' then
+    v_already := true;
+  else
+    select coalesce(string_agg(b.title, ', '), ''),
+           coalesce(sum(greatest(1, coalesce(oi.quantity, 1))), 0)::int
+      into v_titles, v_sold
+    from public.order_items oi
+    join public.books b on b.id = oi.book_id
+    where oi.order_id = p_order_id;
+
+    v_earnings := v_order.total_amount - v_order.commission;
+
+    update public.orders
+    set payment_status = 'completed',
+        delivery_status = case when delivery_status = 'pending' then 'confirmed' else delivery_status end,
+        payment_verified_at = now(),
+        payment_failed_reason = '',
+        payment_reference = coalesce(nullif(btrim(p_reference), ''), payment_reference),
+        payment_provider_data = (public.mk_provider_data(payment_provider_data)
+          || jsonb_build_object('lastSuccess', coalesce(p_payload, '{}'::jsonb)))::text,
+        updated_at = now()
+    where id = p_order_id
+    returning * into v_order;
+
+    update public.books
+    set status = 'sold', updated_at = now()
+    where id in (select oi.book_id from public.order_items oi where oi.order_id = p_order_id);
+
+    update public.users
+    set wallet_pending = wallet_pending + v_earnings,
+        total_earned = total_earned + v_earnings,
+        total_sold = total_sold + v_sold
+    where id = v_order.seller_id;
+
+    update public.users
+    set total_spent = total_spent + v_order.total_amount,
+        total_bought = total_bought + v_sold
+    where id = v_order.buyer_id;
+
+    if not exists (
+      select 1 from public.transactions t
+      where t.user_id = v_order.buyer_id and t.type = 'debit' and t.reference_id = p_order_id::text
+    ) then
+      insert into public.transactions (user_id, type, amount, description, reference_id, status)
+      values (v_order.buyer_id, 'debit', v_order.total_amount, 'Bought: ' || v_titles, p_order_id::text, 'completed');
+    end if;
+
+    if not exists (
+      select 1 from public.transactions t
+      where t.user_id = v_order.seller_id and t.type = 'credit' and t.reference_id = p_order_id::text
+    ) then
+      insert into public.transactions (user_id, type, amount, description, reference_id, status)
+      values (v_order.seller_id, 'credit', v_earnings, 'Sold: ' || v_titles, p_order_id::text, 'completed');
+    end if;
+
+    if not exists (
+      select 1 from public.notifications n
+      where n.user_id = v_order.seller_id and n.type = 'payment' and n.reference_id = p_order_id::text
+    ) then
+      insert into public.notifications (user_id, icon, title, message, type, reference_id)
+      values (v_order.seller_id, E'\U0001F4B0', 'Payment Received',
+              'Payment completed for order #' || v_order.order_number || '.', 'payment', p_order_id::text);
+    end if;
+
+    if not exists (
+      select 1 from public.notifications n
+      where n.user_id = v_order.buyer_id and n.type = 'order' and n.reference_id = p_order_id::text
+    ) then
+      insert into public.notifications (user_id, icon, title, message, type, reference_id)
+      values (v_order.buyer_id, E'\u2705', 'Order Confirmed',
+              'Your order #' || v_order.order_number || ' is confirmed.', 'order', p_order_id::text);
+    end if;
+
+    select total_bought into v_buyer_bought from public.users where id = v_order.buyer_id;
+    if v_buyer_bought = 1 then
+      insert into public.badges (user_id, badge_name, badge_icon)
+      values (v_order.buyer_id, 'First Purchase', E'\U0001F6CD\FE0F')
+      on conflict do nothing;
+    end if;
+
+    insert into public.payment_events (order_id, provider, event_type, status, payload, created_at, processed_at)
+    values (p_order_id, p_provider, coalesce(nullif(p_event_type, ''), 'verification'), 'completed',
+            coalesce(p_payload, '{}'::jsonb)::text, now(), now());
+  end if;
+
+  return jsonb_build_object(
+    'order', to_jsonb(v_order),
+    'alreadyProcessed', v_already,
+    'buyerId', v_order.buyer_id,
+    'sellerId', v_order.seller_id
+  );
+end;
+$$;
+
+create or replace function public.mk_mark_payment_failed(
+  p_order_id uuid,
+  p_provider text,
+  p_reason text default 'Payment failed',
+  p_payload jsonb default '{}'::jsonb,
+  p_event_type text default 'verification'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_order public.orders;
+  v_already boolean := false;
+begin
+  if not public.mk_is_service_role() then
+    raise exception 'Payment failure marking requires the service role' using errcode = '42501';
+  end if;
+
+  perform set_config('mk.trusted_rpc', 'mk_mark_payment_failed', true);
+
+  select * into v_order from public.orders where id = p_order_id;
+  if not found then
+    raise exception 'Order not found';
+  end if;
+
+  if v_order.payment_status = 'completed' then
+    v_already := true;
+  else
+    update public.orders
+    set payment_status = 'failed',
+        payment_failed_reason = left(coalesce(p_reason, 'Payment failed'), 255),
+        payment_provider_data = (public.mk_provider_data(payment_provider_data)
+          || jsonb_build_object('lastFailure', coalesce(p_payload, '{}'::jsonb)))::text,
+        updated_at = now()
+    where id = p_order_id
+    returning * into v_order;
+
+    update public.books
+    set status = 'active', updated_at = now()
+    where id in (select oi.book_id from public.order_items oi where oi.order_id = p_order_id)
+      and status = 'reserved';
+
+    if not exists (
+      select 1 from public.notifications n
+      where n.user_id = v_order.buyer_id and n.type = 'payment' and n.reference_id = p_order_id::text
+    ) then
+      insert into public.notifications (user_id, icon, title, message, type, reference_id)
+      values (v_order.buyer_id, E'\u274C', 'Payment Failed',
+              'Payment failed for order #' || v_order.order_number || '.', 'payment', p_order_id::text);
+    end if;
+
+    insert into public.payment_events (order_id, provider, event_type, status, payload, created_at, processed_at)
+    values (p_order_id, p_provider, coalesce(nullif(p_event_type, ''), 'verification'), 'failed',
+            coalesce(p_payload, '{}'::jsonb)::text, now(), now());
+  end if;
+
+  return jsonb_build_object(
+    'order', to_jsonb(v_order),
+    'alreadyProcessed', v_already,
+    'buyerId', v_order.buyer_id,
+    'sellerId', v_order.seller_id
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 9. Payment history (GET /api/orders/:id/payment-events, /api/payments/audit)
+-- ─────────────────────────────────────────────
+create or replace function public.mk_payment_event_summary(p_events jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'total', jsonb_array_length(p_events),
+    'completed', (select count(*) from jsonb_array_elements(p_events) e where e->>'status' = 'completed')::int,
+    'failed', (select count(*) from jsonb_array_elements(p_events) e where e->>'status' = 'failed')::int,
+    'pending', (select count(*) from jsonb_array_elements(p_events) e where e->>'status' = 'pending')::int
+  );
+$$;
+
+create or replace function public.mk_payment_event_json(pe public.payment_events)
+returns jsonb
+language sql
+stable
+as $$
+  select jsonb_build_object(
+    'id', pe.id,
+    'order_id', pe.order_id,
+    'provider', pe.provider,
+    'event_type', pe.event_type,
+    'status', pe.status,
+    'payload', case when jsonb_typeof(public.mk_json_object(pe.payload)) = 'object'
+                    then public.mk_json_object(pe.payload)
+                    else '{}'::jsonb end,
+    'created_at', to_jsonb(pe.created_at),
+    'processed_at', to_jsonb(pe.processed_at)
+  );
+$$;
+
+create or replace function public.mk_payment_events(p_order_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_order public.orders;
+  v_events jsonb := '[]'::jsonb;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  select * into v_order from public.orders where id = p_order_id;
+  if not found or (v_order.buyer_id <> v_uid and v_order.seller_id <> v_uid and not public.mk_is_admin()) then
+    raise exception 'Order not found';
+  end if;
+
+  select coalesce(jsonb_agg(
+    public.mk_payment_event_json(x.pe) order by x.seq
+  ), '[]'::jsonb)
+    into v_events
+  from (
+    select pe, row_number() over (order by pe.created_at desc) as seq
+    from public.payment_events pe
+    where pe.order_id = p_order_id
+  ) x
+  where x.seq <= 100;
+
+  return jsonb_build_object(
+    'orderId', p_order_id,
+    'summary', public.mk_payment_event_summary(v_events),
+    'events', v_events
+  );
+end;
+$$;
+
+create or replace function public.mk_payment_audit(p_limit integer default 100)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_limit integer := least(500, greatest(1, coalesce(p_limit, 100)));
+  v_events jsonb := '[]'::jsonb;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  select coalesce(jsonb_agg(
+    public.mk_payment_event_json(x.pe)
+      || jsonb_build_object(
+        'order_number', x.order_number,
+        'buyer_id', x.buyer_id,
+        'seller_id', x.seller_id
+      )
+    order by x.seq
+  ), '[]'::jsonb)
+    into v_events
+  from (
+    select pe, o.order_number, o.buyer_id, o.seller_id,
+           row_number() over (order by pe.created_at desc) as seq
+    from public.payment_events pe
+    join public.orders o on o.id = pe.order_id
+    where o.buyer_id = v_uid or o.seller_id = v_uid
+  ) x
+  where x.seq <= v_limit;
+
+  return jsonb_build_object(
+    'summary', public.mk_payment_event_summary(v_events),
+    'events', v_events
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 10. Softcopy download authorisation
+--
+-- The bucket is private and buyers have no select policy, so authorisation is decided
+-- here: a completed order for this exact book, the seller themself, or an admin. The
+-- `softcopy-url` Edge Function turns the returned path into a short-lived signed URL.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_softcopy_grant(p_book_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_book public.books;
+  v_allowed boolean;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  select * into v_book from public.books where id = p_book_id;
+  if not found then
+    raise exception 'Book not found';
+  end if;
+  if coalesce(v_book.is_softcopy, 0) <> 1 or btrim(coalesce(v_book.pdf_url, '')) = '' then
+    raise exception 'This listing has no downloadable copy';
+  end if;
+
+  select v_book.seller_id = v_uid
+      or public.mk_is_admin()
+      or exists (
+        select 1
+        from public.orders o
+        join public.order_items oi on oi.order_id = o.id
+        where oi.book_id = p_book_id and o.buyer_id = v_uid and o.payment_status = 'completed'
+      )
+    into v_allowed;
+
+  if not coalesce(v_allowed, false) then
+    raise exception 'Purchase this listing to download the PDF' using errcode = '42501';
+  end if;
+
+  return jsonb_build_object(
+    'path', v_book.pdf_url,
+    'bookId', v_book.id,
+    'title', v_book.title,
+    'sellerId', v_book.seller_id,
+    'expiresIn', 600
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 11. Push payload hydration for the `notify` Edge Function
+--
+-- The queued job carries only row ids, so a client that could insert its own job could
+-- not smuggle a message body into someone else's notification bar: everything is
+-- re-read from the database here. Recipients who look online (last_seen_at within the
+-- presence window) are skipped, matching the isUserOnline() guard the Socket.IO layer
+-- used before calling FCM.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_push_payload(p_kind text, p_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_msg record;
+  v_order public.orders;
+  v_book_id uuid;
+  v_seller_id uuid;
+  v_book_title text;
+  v_seller_name text;
+  v_seller_location text;
+  v_lat double precision;
+  v_lng double precision;
+  v_title text := '';
+  v_body text := '';
+  v_data jsonb := '{}'::jsonb;
+  v_tokens jsonb := '[]'::jsonb;
+  v_recipients integer := 0;
+  v_text text;
+begin
+  if not public.mk_is_service_role() then
+    raise exception 'Push hydration requires the service role' using errcode = '42501';
+  end if;
+
+  if p_kind = 'chat_message' then
+    select m.id, m.chat_id, m.message_type, m.content, m.sender_id,
+           c.participant1_id, c.participant2_id, su.name as sender_name
+      into v_msg
+    from public.messages m
+    join public.chats c on c.id = m.chat_id
+    join public.users su on su.id = m.sender_id
+    where m.id = p_id;
+
+    if found then
+      v_text := case
+        when v_msg.message_type = 'image' then 'Photo'
+        else left(coalesce(v_msg.content, ''), 200)
+      end;
+      select coalesce(jsonb_agg(json_build_object('token', u.push_token, 'userId', u.id)), '[]'::jsonb),
+             count(*)
+        into v_tokens, v_recipients
+      from public.users u
+      where u.id in (v_msg.participant1_id, v_msg.participant2_id)
+        and u.id <> v_msg.sender_id
+        and coalesce(u.notifications_enabled, 0) = 1
+        and coalesce(u.push_token, '') <> ''
+        and (u.last_seen_at is null or u.last_seen_at < now() - interval '3 minutes');
+
+      v_title := 'New message from ' || coalesce(v_msg.sender_name, 'User');
+      v_body := v_text;
+      v_data := jsonb_build_object('type', 'chat', 'chatId', v_msg.chat_id);
+    end if;
+
+  elsif p_kind = 'order_placed' then
+    select * into v_order from public.orders where id = p_id;
+    if found then
+      select coalesce(jsonb_agg(json_build_object('token', u.push_token, 'userId', u.id)), '[]'::jsonb),
+             count(*)
+        into v_tokens, v_recipients
+      from public.users u
+      where u.id = v_order.seller_id
+        and coalesce(u.notifications_enabled, 0) = 1
+        and coalesce(u.push_token, '') <> ''
+        and (u.last_seen_at is null or u.last_seen_at < now() - interval '3 minutes');
+
+      v_title := 'New Order Received! ' || E'\U0001F389';
+      v_body := 'Order #' || v_order.order_number || ' — Rs '
+        || trim_scale(v_order.total_amount)::text || '. Check your seller dashboard.';
+      v_data := jsonb_build_object('type', 'new_order', 'orderId', v_order.id);
+    end if;
+
+  elsif p_kind = 'nearby_books' then
+    select b.id, b.seller_id, b.title, u.name, u.location_name, b.latitude, b.longitude
+      into v_book_id, v_seller_id, v_book_title, v_seller_name, v_seller_location, v_lat, v_lng
+    from public.books b
+    join public.users u on u.id = b.seller_id
+    where b.id = p_id;
+
+    if found and public.mk_has_coordinates(v_lat, v_lng) then
+      v_body := coalesce(nullif(v_seller_name, ''), 'A seller') || ' listed "'
+        || coalesce(nullif(v_book_title, ''), 'a book') || '" near '
+        || coalesce(nullif(v_seller_location, ''), 'you') || '.';
+
+      -- One statement: the rows notified and the tokens pushed are the same 500 people.
+      with inserted as (
+        insert into public.notifications (user_id, icon, title, message, type, reference_id)
+        select t.id, E'\U0001F4D1', 'New Book Near You', v_body, 'promo', p_id::text
+        from (
+          select u.id
+          from public.users u
+          where u.id <> v_seller_id
+            and coalesce(u.notifications_enabled, 0) = 1
+            and public.mk_has_coordinates(u.latitude, u.longitude)
+            and public.mk_distance_km(v_lat, v_lng, u.latitude, u.longitude) <= 8
+          limit 500
+        ) t
+        returning user_id
+      )
+      select coalesce(jsonb_agg(
+        json_build_object('token', u.push_token, 'userId', inserted.user_id)
+      ), '[]'::jsonb), count(*)::int
+        into v_tokens, v_recipients
+      from inserted
+      join public.users u on u.id = inserted.user_id
+      where coalesce(u.push_token, '') <> '';
+
+      v_title := 'New Book Near You';
+      v_data := jsonb_build_object('type', 'nearby_book', 'bookId', p_id);
+    end if;
+
+  else
+    -- payment_status and any future kind: Realtime already delivers these in-app.
+    return jsonb_build_object('tokens', '[]'::jsonb, 'skip', true);
+  end if;
+
+  return jsonb_build_object(
+    'tokens', coalesce(v_tokens, '[]'::jsonb),
+    'title', v_title,
+    'body', v_body,
+    'data', v_data,
+    'recipients', coalesce(v_recipients, 0)
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 12. Grants
+-- ─────────────────────────────────────────────
+grant execute on function public.mk_resolve_user_id(text) to anon, authenticated;
+grant execute on function public.mk_json_object(text) to service_role;
+grant execute on function public.mk_provider_data(text) to service_role;
+grant execute on function public.mk_payment_event_json(public.payment_events) to service_role;
+
+grant execute on function public.mk_cart_snapshot() to authenticated;
+grant execute on function public.mk_add_to_cart(uuid) to authenticated;
+grant execute on function public.mk_set_cart_quantity(uuid, integer) to authenticated;
+grant execute on function public.mk_remove_from_cart(uuid) to authenticated;
+grant execute on function public.mk_clear_cart() to authenticated;
+grant execute on function public.mk_place_order(text, text) to authenticated;
+grant execute on function public.mk_my_orders(text, text) to authenticated;
+grant execute on function public.mk_order_detail(uuid) to authenticated;
+grant execute on function public.mk_cancel_order(uuid) to authenticated;
+grant execute on function public.mk_validate_coupon(text) to authenticated;
+grant execute on function public.mk_refresh_seller_rating(uuid) to authenticated;
+grant execute on function public.mk_submit_review(text, numeric, text, uuid) to authenticated;
+grant execute on function public.mk_update_review(uuid, numeric, text) to authenticated;
+grant execute on function public.mk_delete_review(uuid) to authenticated;
+grant execute on function public.mk_reviews_for_user(text) to anon, authenticated;
+grant execute on function public.mk_wallet_snapshot() to authenticated;
+grant execute on function public.mk_withdraw_wallet(numeric, text) to authenticated;
+grant execute on function public.mk_payment_events(uuid) to authenticated;
+grant execute on function public.mk_payment_audit(integer) to authenticated;
+grant execute on function public.mk_softcopy_grant(uuid) to authenticated;
+
+grant execute on function public.mk_mark_payment_completed(uuid, text, text, jsonb, text) to service_role;
+grant execute on function public.mk_mark_payment_failed(uuid, text, text, jsonb, text) to service_role;
+grant execute on function public.mk_push_payload(text, uuid) to service_role;
+
+-- anon may resolve an id for a public review list, but may not buy, review or withdraw.
+revoke all on function public.mk_place_order(text, text) from anon;
+revoke all on function public.mk_submit_review(text, numeric, text, uuid) from anon;
+revoke all on function public.mk_withdraw_wallet(numeric, text) from anon;
+
+
+-- ============================================================================
+-- 20261029000010_listing_visibility.sql
+-- ============================================================================
+
+-- ─────────────────────────────────────────────────────────────
+-- 20261029000010 listing visibility parity
+--
+-- Legacy GET /api/books/:id had no status filter, so favourites, order
+-- history and chat previews could always hydrate a listing after it went
+-- 'reserved' or 'sold'. Migration 3 tightened that to active-or-owner, which
+-- silently removed that ability. Only unapproved PDF listings (pending_review)
+-- stay hidden from everyone except the owner and admins.
+-- ─────────────────────────────────────────────────────────────
+
+drop policy if exists "books_select_public_active_or_owner" on public.books;
+create policy "books_select_public_active_or_owner" on public.books
+  for select to anon, authenticated
+  using (status in ('active', 'reserved', 'sold') or seller_id = auth.uid() or public.mk_is_admin());
+
+create or replace function public.mk_book_detail(p_book_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_book public.books;
+  v_seller public.users;
+  v_reviews jsonb := '[]'::jsonb;
+  v_favorited boolean := false;
+  v_lat double precision;
+  v_lng double precision;
+  v_distance numeric;
+begin
+  perform set_config('mk.trusted_rpc', 'mk_book_detail', true);
+
+  select * into v_book from public.books where id = p_book_id;
+  if not found then
+    raise exception 'Book not found';
+  end if;
+
+  -- books_select_public_active_or_owner, restated because definer functions bypass RLS.
+  if v_book.status = 'pending_review'
+     and (v_uid is null or v_uid <> v_book.seller_id)
+     and not public.mk_is_admin()
+  then
+    raise exception 'Book not found' using errcode = '42501';
+  end if;
+
+  select * into v_seller from public.users where id = v_book.seller_id;
+
+  update public.books set views = views + 1 where id = p_book_id;
+  v_book.views := v_book.views + 1;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', x.id,
+    'reviewer_id', x.reviewer_id,
+    'book_id', x.book_id,
+    'rating', x.rating,
+    'comment', x.comment,
+    'reviewer_name', x.name,
+    'reviewer_avatar', x.avatar_url,
+    'created_at', to_jsonb(x.created_at)
+  ) order by x.created_at desc), '[]'::jsonb)
+    into v_reviews
+  from (
+    select r.id, r.reviewer_id, r.book_id, r.rating, r.comment, r.created_at, u.name, u.avatar_url
+    from public.reviews r
+    join public.users u on u.id = r.reviewer_id
+    where r.book_id = p_book_id
+    order by r.created_at desc
+    limit 10
+  ) x;
+
+  if v_uid is not null then
+    select exists (
+      select 1 from public.favorites f where f.user_id = v_uid and f.book_id = p_book_id
+    ) into v_favorited;
+
+    select u.latitude, u.longitude into v_lat, v_lng
+    from public.users u where u.id = v_uid;
+
+    if public.mk_has_coordinates(v_lat, v_lng) then
+      v_distance := public.mk_distance_km(v_lat, v_lng, v_book.latitude, v_book.longitude);
+    end if;
+  end if;
+
+  return public.mk_book_object(v_book, v_seller, v_distance, v_favorited) || jsonb_build_object(
+    'reviews', v_reviews,
+    'seller_rating', v_seller.rating,
+    'seller_review_count', v_seller.review_count,
+    'seller_verified', v_seller.is_verified,
+    'seller_total_sold', v_seller.total_sold,
+    'seller_level', v_seller.seller_level,
+    'seller_bio', v_seller.bio,
+    'seller_instagram', v_seller.instagram_url,
+    'seller_level_info', public.mk_seller_level(v_seller.total_sold)
+  );
+end;
+$$;
+
+grant execute on function public.mk_book_detail(uuid) to anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+
+-- ============================================================================
+-- 20261029000011_account_purge.sql
+-- ============================================================================
+
+-- ─────────────────────────────────────────────────────────────
+-- 20261029000011 account purge
+--
+-- POST /api/privacy/delete used to run one big anonymisation transaction before
+-- dropping the account. Almost every row cascades from public.users, but orders
+-- deliberately have no FK to users (commerce records must outlive an account), and
+-- reviews point at the reviewed user. Those two are handled here so the `account`
+-- Edge Function can delete the auth user without leaving PII behind.
+-- ─────────────────────────────────────────────────────────────
+
+create or replace function public.mk_purge_account(p_user_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_email text;
+  v_orders integer := 0;
+  v_reviews_unlinked integer := 0;
+  v_reviews_deleted integer := 0;
+  v_signups integer := 0;
+begin
+  if not public.mk_is_service_role() then
+    raise exception 'Not authorized' using errcode = '42501';
+  end if;
+
+  if p_user_id is null then
+    raise exception 'User id is required';
+  end if;
+
+  select email into v_email from public.users where id = p_user_id;
+
+  update public.orders
+    set delivery_address = '[REDACTED]',
+        buyer_latitude = null,
+        buyer_longitude = null,
+        payment_reference = '[REDACTED]',
+        payment_provider_data = '{}',
+        updated_at = now()
+    where buyer_id = p_user_id or seller_id = p_user_id;
+  get diagnostics v_orders = row_count;
+
+  update public.reviews
+    set reviewed_user_id = null
+    where reviewed_user_id = p_user_id;
+  get diagnostics v_reviews_unlinked = row_count;
+
+  delete from public.reviews where reviewer_id = p_user_id;
+  get diagnostics v_reviews_deleted = row_count;
+
+  update public.books
+    set pickup_location = '',
+        location_name = '[REDACTED]',
+        latitude = null,
+        longitude = null,
+        updated_at = now()
+    where seller_id = p_user_id;
+
+  delete from public.pending_signups where email = v_email;
+  get diagnostics v_signups = row_count;
+
+  return jsonb_build_object(
+    'ordersRedacted', v_orders,
+    'reviewsUnlinked', v_reviews_unlinked,
+    'reviewsDeleted', v_reviews_deleted,
+    'pendingSignupsRemoved', v_signups
+  );
+end;
+$$;
+
+revoke all on function public.mk_purge_account(uuid) from public, anon, authenticated;
+grant execute on function public.mk_purge_account(uuid) to service_role;
+
+notify pgrst, 'reload schema';
+
+
+-- ============================================================================
+-- 20261029000012_rpc_execute_privileges.sql
+-- ============================================================================
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- MeroKitab — RPC execute privileges (2026-10-29)
+--
+-- Why this migration exists
+-- -------------------------
+-- This project's pg_default_acl grants EXECUTE on every future function in the
+-- public schema to anon, authenticated and service_role:
+--
+--   postgres | f | {postgres=X, anon=X, authenticated=X, service_role=X}
+--
+-- So `grant execute on function … to service_role` never *restricted* anything: the
+-- implicit PUBLIC/anon/authenticated grant stayed in place. Probing the running project
+-- with only the anon key confirmed two reachable holes in functions this migration set
+-- introduced:
+--
+--   * mk_message_json(<uuid>)  SECURITY DEFINER, no caller check → returned another
+--     user's private message content, sender name and avatar. RLS on public.messages
+--     was bypassed entirely.
+--   * mk_queue_push(kind, payload) → 204 for anon. The queued job is hydrated later by
+--     mk_push_payload, which does enforce the service role, so the payload text cannot be
+--     forged — but an anonymous caller could still enqueue work and trigger pushes that
+--     carry a real message body to a real device.
+--
+-- The guard triggers (mk_guard_*), the sync triggers (mk_sync_*), the policy helpers
+-- (mk_is_admin, mk_is_chat_participant, mk_is_service_role) and the shaping helpers used
+-- inside RLS policies keep their caller-facing grants: policies are evaluated as the
+-- querying role, so restricting those would break every read.
+-- ─────────────────────────────────────────────
+
+-- ─────────────────────────────────────────────
+-- 1. Internal-only helpers: no HTTP caller at all.
+--    They are invoked from SECURITY DEFINER functions, which run as the owner (postgres),
+--    so revoking the caller-facing grants does not break those call chains.
+-- ─────────────────────────────────────────────
+do $$
+declare
+  sig text;
+begin
+  for sig in
+    select unnest(array[
+      'public.mk_message_json(uuid)',
+      'public.mk_queue_push(text, jsonb)',
+      'public.mk_push_payload(text, uuid)',
+      'public.mk_mark_payment_completed(uuid, text, text, jsonb, text)',
+      'public.mk_mark_payment_failed(uuid, text, text, jsonb, text)',
+      'public.mk_json_object(text)',
+      'public.mk_provider_data(text)',
+      'public.mk_payment_event_json(public.payment_events)',
+      'public.mk_payment_event_summary(jsonb)',
+      'public.mk_generate_display_user_id()'
+    ])
+  loop
+    execute format('revoke all on function %s from public, anon, authenticated', sig);
+    execute format('grant execute on function %s to service_role', sig);
+  end loop;
+end
+$$;
+
+-- ─────────────────────────────────────────────
+-- 2. Client-facing functions that the legacy API only allowed for a signed-in user.
+--    mk_validate_coupon was a POST /api/coupons/validate behind authMiddleware, and
+--    mk_refresh_seller_rating writes to public.users, so neither belongs to anon.
+--    The explicit `to authenticated` grants from the earlier migrations stay in force;
+--    only the inherited PUBLIC/anon access is being removed. Revoking `from anon` alone is
+--    not enough: the =X/postgres PUBLIC aclitem keeps resolving to anon until it is dropped.
+-- ─────────────────────────────────────────────
+revoke all on function public.mk_validate_coupon(text) from public, anon;
+revoke all on function public.mk_refresh_seller_rating(uuid) from public, anon;
+
+-- ─────────────────────────────────────────────
+-- 3. mk_message_json gets its own participant check.
+--    Step 1 removes the anonymous call path, but this function returns private message
+--    bodies, so it should refuse a caller who is not in the conversation even if a future
+--    migration hands the grant back. The service role bypasses the check because the notify
+--    function hydrates a push from a message row without a user JWT.
+--    Output shape is unchanged: same jsonb keys, same inner join on the sender row.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_message_json(p_message_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_chat_id uuid;
+  v_payload jsonb;
+begin
+  select chat_id into v_chat_id from public.messages where id = p_message_id;
+  if not found then
+    raise exception 'Message not found';
+  end if;
+
+  if not public.mk_is_service_role() and not public.mk_is_chat_participant(v_chat_id) then
+    raise exception 'Message not found' using errcode = '42501';
+  end if;
+
+  select jsonb_strip_nulls(
+    jsonb_build_object(
+      'id', m.id,
+      'chat_id', m.chat_id,
+      'sender_id', m.sender_id,
+      'sender_name', u.name,
+      'sender_avatar', u.avatar_url,
+      'content', m.content,
+      'image_url', case when m.message_type = 'image' then m.content else '' end,
+      'message_type', m.message_type,
+      'is_read', m.is_read,
+      'is_deleted', m.is_deleted,
+      'original_size', case when coalesce(m.original_size, 0) > 0 then m.original_size end,
+      'compressed_size', case when coalesce(m.compressed_size, 0) > 0 then m.compressed_size end,
+      'reply_to_message_id', nullif(m.reply_to_message_id::text, ''),
+      'reply_preview', m.reply_preview,
+      'reaction_json', public.mk_reaction_map(m.reaction_json)::text,
+      'reaction_by_user', public.mk_reaction_map(m.reaction_json),
+      'reactions', public.mk_reaction_summary(public.mk_reaction_map(m.reaction_json)),
+      'edited_at', to_jsonb(m.edited_at),
+      'deleted_at', to_jsonb(m.deleted_at),
+      'created_at', to_jsonb(m.created_at)
+    )
+  )
+    into v_payload
+  from public.messages m
+  join public.users u on u.id = m.sender_id
+  where m.id = p_message_id;
+
+  return v_payload;
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 4. Future functions start closed.
+--    Without this, every `create function` added later is anon-executable again and the
+--    hole this migration closes simply reopens. Anything new that must be callable from
+--    the client needs an explicit grant, which is how the catalog and commerce RPCs are
+--    already written.
+-- ─────────────────────────────────────────────
+alter default privileges for role postgres in schema public revoke all on functions from public, anon, authenticated;
+
+-- ─────────────────────────────────────────────
+-- 5. Prove the restriction took, before telling PostgREST to reload.
+-- ─────────────────────────────────────────────
+do $$
+declare
+  v_bad text;
+  v_missing text;
+begin
+  select string_agg(p.proname, ', ' order by p.proname)
+    into v_bad
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public'
+    and p.proname in ('mk_message_json', 'mk_queue_push', 'mk_push_payload', 'mk_mark_payment_completed',
+                      'mk_mark_payment_failed', 'mk_json_object', 'mk_provider_data',
+                      'mk_payment_event_json', 'mk_payment_event_summary', 'mk_generate_display_user_id')
+    and (has_function_privilege('anon', p.oid, 'execute')
+         or has_function_privilege('authenticated', p.oid, 'execute'));
+
+  if v_bad is not null then
+    raise exception 'internal functions still callable from a client role: %', v_bad;
+  end if;
+
+  if not has_function_privilege('service_role', 'public.mk_message_json(uuid)'::regprocedure, 'execute') then
+    raise exception 'service_role lost execute on mk_message_json';
+  end if;
+
+  -- The client surface must survive: these are the ones the app calls with a user JWT.
+  select string_agg(need.name, ', ' order by need.name)
+    into v_missing
+  from (
+    select 'mk_send_chat_message' as name
+    union all select 'mk_chat_messages'
+    union all select 'mk_chat_list'
+    union all select 'mk_create_chat'
+    union all select 'mk_public_stats'
+    union all select 'mk_search_books'
+    union all select 'mk_validate_coupon'
+    union all select 'mk_refresh_seller_rating'
+  ) need
+  where not has_function_privilege(
+    'authenticated',
+    (select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = need.name limit 1),
+    'execute'
+  );
+
+  if v_missing is not null then
+    raise exception 'client-facing RPC grants were damaged by the revoke pass: %', v_missing;
+  end if;
+
+  if has_function_privilege('anon', (select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname = 'mk_validate_coupon' limit 1), 'execute') then
+    raise exception 'mk_validate_coupon is still reachable by anon';
+  end if;
+end
+$$;
+
+notify pgrst, 'reload schema';
+
+
+-- ============================================================================
+-- 20261029000013_fix_security_definer_view.sql
+-- ============================================================================
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- MeroKitab — Fix Security Definer View on public.user_profiles
+--
+-- Why this migration exists
+-- -------------------------
+-- Supabase Security Advisor flags views defined without security_invoker = true
+-- as a Critical issue (security_definer_view lint).
+-- By default in Postgres, views execute with the creator's permissions and bypass RLS.
+-- Adding security_invoker = true instructs PostgreSQL 15+ to enforce row-level
+-- security (RLS) policies and permissions of the querying user instead.
+-- ─────────────────────────────────────────────────────────────────────────────
+
+alter view if exists public.user_profiles set (security_invoker = true);
+
+
+-- ============================================================================
+-- 20261029000014_softcopy_access.sql
+-- ============================================================================
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261029000014_softcopy_access.sql
+--
+-- Softcopy access rules:
+--
+--   FREE listing (price <= 1)   any signed-in user may read/download/print the full PDF.
+--   PAID listing                the seller and buyers with a completed order get the full PDF;
+--                               everyone else gets a separate 20% preview PDF.
+--
+-- The preview is its own object (generated at upload time by the app with pdf-lib and stored
+-- under softcopies/<sellerId>/preview/…), so a non-buyer never receives the full file at all.
+-- Hiding pages client-side would still ship the whole document.
+--
+-- This migration is additive: mk_create_book / mk_update_book keep their existing signatures
+-- (and their moderation behaviour), and the preview path is attached with mk_set_pdf_preview.
+-- Every statement is re-runnable.
+-- ═══════════════════════════════════════════════════════════════════════════
+
+alter table public.books
+  add column if not exists pdf_preview_url text not null default '';
+
+comment on column public.books.pdf_preview_url is
+  'Storage path of the 20% preview PDF. Empty when no preview was generated.';
+
+-- ─────────────────────────────────────────────
+-- 1. Full-download grant: free listings are open to any signed-in user
+-- ─────────────────────────────────────────────
+create or replace function public.mk_softcopy_grant(p_book_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_book public.books;
+  v_allowed boolean;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  select * into v_book from public.books where id = p_book_id;
+  if not found then
+    raise exception 'Book not found';
+  end if;
+  if coalesce(v_book.is_softcopy, 0) <> 1 or btrim(coalesce(v_book.pdf_url, '')) = '' then
+    raise exception 'This listing has no downloadable copy';
+  end if;
+
+  -- FREE softcopy: any signed-in user, which is the promise made by a free listing.
+  if coalesce(v_book.price, 0) <= 1 then
+    return jsonb_build_object(
+      'path', v_book.pdf_url,
+      'bookId', v_book.id,
+      'title', v_book.title,
+      'sellerId', v_book.seller_id,
+      'expiresIn', 600,
+      'isFree', true
+    );
+  end if;
+
+  select v_book.seller_id = v_uid
+      or public.mk_is_admin()
+      or exists (
+        select 1
+        from public.orders o
+        join public.order_items oi on oi.order_id = o.id
+        where oi.book_id = p_book_id and o.buyer_id = v_uid and o.payment_status = 'completed'
+      )
+    into v_allowed;
+
+  if not coalesce(v_allowed, false) then
+    raise exception 'Purchase this listing to download the PDF' using errcode = '42501';
+  end if;
+
+  return jsonb_build_object(
+    'path', v_book.pdf_url,
+    'bookId', v_book.id,
+    'title', v_book.title,
+    'sellerId', v_book.seller_id,
+    'expiresIn', 600,
+    'isFree', false
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 2. Preview grant: the 20% sample for a paid listing
+-- ─────────────────────────────────────────────
+create or replace function public.mk_softcopy_preview(p_book_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_book public.books;
+  v_path text;
+begin
+  if v_uid is null then
+    raise exception 'Sign in to preview this softcopy' using errcode = '42501';
+  end if;
+
+  select * into v_book from public.books where id = p_book_id;
+  if not found then
+    raise exception 'Book not found';
+  end if;
+  if coalesce(v_book.is_softcopy, 0) <> 1 then
+    raise exception 'This listing is not a softcopy';
+  end if;
+
+  -- Free listings preview as the whole file; there is nothing to upsell.
+  if coalesce(v_book.price, 0) <= 1 then
+    v_path := btrim(coalesce(v_book.pdf_url, ''));
+  else
+    v_path := btrim(coalesce(v_book.pdf_preview_url, ''));
+  end if;
+
+  if v_path = '' then
+    raise exception 'This listing has no preview yet. Purchase the book to read it.' using errcode = '42501';
+  end if;
+
+  return jsonb_build_object(
+    'path', v_path,
+    'bookId', v_book.id,
+    'title', v_book.title,
+    'sellerId', v_book.seller_id,
+    'expiresIn', 600,
+    'isPreview', coalesce(v_book.price, 0) > 1
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 3. Attach the preview path to a listing (called right after create/update)
+-- ─────────────────────────────────────────────
+create or replace function public.mk_set_pdf_preview(p_book_id uuid, p_preview_path text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_owner uuid;
+  v_path text := btrim(coalesce(p_preview_path, ''));
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  select seller_id into v_owner from public.books where id = p_book_id;
+  if not found then
+    raise exception 'Book not found';
+  end if;
+  if v_owner <> v_uid and not public.mk_is_admin() then
+    raise exception 'You can only attach a preview to your own listing' using errcode = '42501';
+  end if;
+
+  -- A preview may only point inside the caller's own folder.
+  if v_path <> '' and strpos(v_path, 'softcopies/' || v_owner::text || '/preview/') <> 1 then
+    raise exception 'Invalid preview path' using errcode = '42501';
+  end if;
+
+  update public.books set pdf_preview_url = v_path where id = p_book_id;
+
+  return jsonb_build_object('id', p_book_id, 'pdf_preview_url', v_path);
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 4. Privileges
+-- ─────────────────────────────────────────────
+revoke all on function public.mk_softcopy_grant(uuid) from public, anon;
+revoke all on function public.mk_softcopy_preview(uuid) from public, anon;
+revoke all on function public.mk_set_pdf_preview(uuid, text) from public, anon;
+
+grant execute on function public.mk_softcopy_grant(uuid) to authenticated;
+grant execute on function public.mk_softcopy_preview(uuid) to authenticated;
+grant execute on function public.mk_set_pdf_preview(uuid, text) to authenticated;
+
+
+-- ============================================================================
+-- 20261029000015_phone_verification.sql
+-- ============================================================================
+
+alter table public.users
+  add column if not exists phone_verified_at timestamptz;
+
+alter table public.users alter column phone_verified_at drop not null;
+
+alter table public.two_factor_codes
+  add column if not exists phone text,
+  add column if not exists attempts integer not null default 0;
+
+create index if not exists idx_two_factor_codes_phone_verification
+  on public.two_factor_codes (user_id, purpose, phone, created_at desc)
+  where used_at is null;
+
+create or replace function public.mk_guard_users_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if public.mk_is_service_role()
+     or public.mk_trusted_rpc() in (
+       'mk_update_avatar', 'mk_submit_review', 'mk_update_review', 'mk_delete_review',
+       'mk_place_order', 'mk_mark_payment_completed', 'mk_mark_payment_failed',
+       'mk_withdraw_wallet'
+     )
+  then
+    return new;
+  end if;
+
+  new.id                  := old.id;
+  new.user_id             := old.user_id;
+  new.email               := old.email;
+  new.password            := old.password;
+  new.auth_provider       := old.auth_provider;
+  new.email_verified      := old.email_verified;
+  new.email_verified_at   := old.email_verified_at;
+  new.role                := old.role;
+  new.is_admin            := old.is_admin;
+  new.is_verified         := old.is_verified;
+  new.phone_verified_at   := case when new.phone is distinct from old.phone then null else old.phone_verified_at end;
+  new.seller_level        := old.seller_level;
+  new.rating              := old.rating;
+  new.review_count        := old.review_count;
+  new.total_sold          := old.total_sold;
+  new.total_bought        := old.total_bought;
+  new.total_earned        := old.total_earned;
+  new.total_spent         := old.total_spent;
+  new.wallet_balance      := old.wallet_balance;
+  new.wallet_pending      := old.wallet_pending;
+  new.token_version       := old.token_version;
+  new.created_at          := old.created_at;
+
+  return new;
+end;
+$$;
+
+create or replace function public.mk_whatsapp_otp_issue(
+  p_user_id uuid,
+  p_phone text,
+  p_code_hash text,
+  p_expires_at timestamptz
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_recent timestamptz;
+begin
+  if not public.mk_is_service_role()
+     or not exists (select 1 from public.users where id = p_user_id)
+     or p_phone is null
+     or p_phone !~ '^[+][1-9][0-9]{7,14}$'
+     or p_code_hash is null
+     or p_code_hash !~ '^[0-9a-f]{64}$'
+     or p_expires_at is null
+     or p_expires_at <= now()
+     or p_expires_at > now() + interval '11 minutes'
+  then
+    return false;
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));
+  select created_at into v_recent
+  from public.two_factor_codes
+  where user_id = p_user_id and purpose = 'whatsapp_verification'
+  order by created_at desc
+  limit 1;
+
+  if v_recent is not null and v_recent > now() - interval '60 seconds' then
+    return false;
+  end if;
+
+  update public.two_factor_codes
+  set used_at = now()
+  where user_id = p_user_id and purpose = 'whatsapp_verification' and used_at is null;
+
+  insert into public.two_factor_codes (user_id, code_hash, purpose, expires_at, phone, attempts)
+  values (p_user_id, p_code_hash, 'whatsapp_verification', p_expires_at, p_phone, 0);
+  return true;
+end;
+$$;
+
+create or replace function public.mk_whatsapp_otp_cancel(p_user_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if not public.mk_is_service_role()
+     or not exists (select 1 from public.users where id = p_user_id)
+  then
+    return false;
+  end if;
+  update public.two_factor_codes
+  set used_at = now()
+  where user_id = p_user_id and purpose = 'whatsapp_verification' and used_at is null;
+  return true;
+end;
+$$;
+
+create or replace function public.mk_whatsapp_otp_verify(
+  p_user_id uuid,
+  p_phone text,
+  p_code_hash text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_code public.two_factor_codes%rowtype;
+begin
+  if not public.mk_is_service_role()
+     or not exists (select 1 from public.users where id = p_user_id)
+     or p_phone is null
+     or p_phone !~ '^[+][1-9][0-9]{7,14}$'
+     or p_code_hash is null
+     or p_code_hash !~ '^[0-9a-f]{64}$'
+  then
+    return false;
+  end if;
+
+  select * into v_code
+  from public.two_factor_codes
+  where user_id = p_user_id and purpose = 'whatsapp_verification'
+    and phone = p_phone and used_at is null
+  order by created_at desc
+  limit 1
+  for update;
+
+  if not found or v_code.expires_at <= now() or v_code.attempts >= 5 then
+    return false;
+  end if;
+
+  if v_code.code_hash <> p_code_hash then
+    update public.two_factor_codes
+    set attempts = attempts + 1,
+        used_at = case when attempts + 1 >= 5 then now() else used_at end
+    where id = v_code.id;
+    return false;
+  end if;
+
+  update public.two_factor_codes set used_at = now() where id = v_code.id;
+  update public.users
+  set phone = p_phone, phone_verified_at = now(), updated_at = now()
+  where id = p_user_id;
+  return found;
+end;
+$$;
+
+revoke all on function public.mk_whatsapp_otp_issue(uuid, text, text, timestamptz) from public, anon, authenticated;
+revoke all on function public.mk_whatsapp_otp_cancel(uuid) from public, anon, authenticated;
+revoke all on function public.mk_whatsapp_otp_verify(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.mk_whatsapp_otp_issue(uuid, text, text, timestamptz) to service_role;
+grant execute on function public.mk_whatsapp_otp_cancel(uuid) to service_role;
+grant execute on function public.mk_whatsapp_otp_verify(uuid, text, text) to service_role;
+
+notify pgrst, 'reload schema';
+
+
+-- ============================================================================
+-- 20261029000016_security_hardening.sql
+-- ============================================================================
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 20261029000016_security_hardening.sql
+--
+-- Closes the findings of the full security audit (Sunfire Review run
+-- 20261206-122448), each one listed with the issue it fixes. Every statement is
+-- re-runnable.
+--
+--   1. Price tampering: the client INSERT policies on orders / order_items let a
+--      buyer write their own amounts and payment state. Orders are created only
+--      by mk_place_order (SECURITY DEFINER), so both policies are dropped.
+--   2. Reputation manipulation: reviews_own_insert allowed a self-review and a
+--      review of any account. It now requires a counterparty order, like the
+--      mk_submit_review RPC always did.
+--   3. Private phone disclosure: mk_chat_peer_profile released the peer's phone
+--      to anyone who could open a chat. The phone is now returned only to a
+--      party of a completed order.
+--   4. Account enumeration: mk_resolve_user_id matched phone numbers and was
+--      granted to anon. The phone branch is removed and anon loses the grant.
+--   5. Reservation exhaustion: a pending order reserved its listings forever, so
+--      one account could freeze the catalog without paying. Pending orders now
+--      expire (releasing their reservations) on a lazy sweep, and a buyer may
+--      hold only a few pending orders at once.
+--   6. Unthrottled chat forwarding / WhatsApp / paid OCR / password re-entry:
+--      one shared server-side rate-limit helper, mk_rate_limit_allow.
+--   7. Chat content policy enforced only in the app: a trigger on messages now
+--      applies the same link / OTP / spam rule to what actually gets stored.
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ─────────────────────────────────────────────
+-- 0. Shared rate limiter
+--
+-- One row per bucket. The edge functions call it with the service role, so no
+-- client role gets a grant: a caller must not be able to reset its own bucket.
+-- ─────────────────────────────────────────────
+create table if not exists public.rate_limits (
+  bucket text primary key,
+  hits integer not null default 0,
+  window_started_at timestamptz not null default now()
+);
+
+alter table public.rate_limits enable row level security;
+revoke all on public.rate_limits from anon, authenticated;
+
+create or replace function public.mk_rate_limit_allow(
+  p_bucket text,
+  p_limit integer,
+  p_window_seconds integer
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_bucket text := left(btrim(coalesce(p_bucket, '')), 200);
+  v_hits integer;
+begin
+  if v_bucket = '' or p_limit is null or p_limit < 1
+     or p_window_seconds is null or p_window_seconds < 1
+  then
+    return false;
+  end if;
+
+  insert into public.rate_limits as rl (bucket, hits, window_started_at)
+  values (v_bucket, 1, now())
+  on conflict (bucket) do update
+    set hits = case
+                 when rl.window_started_at < now() - make_interval(secs => p_window_seconds) then 1
+                 else rl.hits + 1
+               end,
+        window_started_at = case
+                 when rl.window_started_at < now() - make_interval(secs => p_window_seconds) then now()
+                 else rl.window_started_at
+               end
+  returning hits into v_hits;
+
+  return v_hits <= p_limit;
+end;
+$$;
+
+revoke all on function public.mk_rate_limit_allow(text, integer, integer) from public, anon, authenticated;
+grant execute on function public.mk_rate_limit_allow(text, integer, integer) to service_role;
+
+-- ─────────────────────────────────────────────
+-- 1. Orders are written only by mk_place_order
+--
+-- The INSERT policies validated nothing but ownership, so a buyer could POST a
+-- row with total_amount = 1 (payments signs the stored amount) or with
+-- payment_status = 'completed' and payment_verified_at set (a paid order no
+-- provider ever confirmed). Nothing in the app inserts these rows directly:
+-- lib/supabase-data.ts calls mk_place_order for both.
+-- ─────────────────────────────────────────────
+drop policy if exists "orders_buyer_insert" on public.orders;
+drop policy if exists "order_items_buyer_insert" on public.order_items;
+
+-- ─────────────────────────────────────────────
+-- 2. A review needs a counterparty order and cannot be a self-review
+--
+-- mk_submit_review already refused a self-review; the policy did not, and the
+-- rating aggregate is recomputed from every review row by mk_refresh_seller_rating.
+-- ─────────────────────────────────────────────
+drop policy if exists "reviews_own_insert" on public.reviews;
+create policy "reviews_own_insert" on public.reviews
+  for insert to authenticated
+  with check (
+    reviewer_id = auth.uid()
+    and reviewed_user_id is not null
+    and reviewed_user_id <> auth.uid()
+    and exists (
+      select 1
+      from public.orders o
+      where (o.buyer_id = auth.uid() and o.seller_id = reviews.reviewed_user_id)
+         or (o.seller_id = auth.uid() and o.buyer_id = reviews.reviewed_user_id)
+    )
+  );
+
+-- The RPC is SECURITY DEFINER, so the policy above does not constrain it: without the same
+-- check here, review bombing simply moves from a table insert to an RPC call.
+create or replace function public.mk_submit_review(
+  p_user_id text,
+  p_rating numeric,
+  p_comment text default '',
+  p_book_id uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_target uuid;
+  v_rating integer;
+  v_existing uuid;
+  v_created boolean := false;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  if p_rating is null or p_rating < 1 or p_rating > 5 then
+    raise exception 'Rating must be between 1 and 5 stars';
+  end if;
+  v_rating := floor(p_rating)::int;
+
+  if btrim(coalesce(p_user_id, '')) = v_uid::text then
+    raise exception 'You cannot review yourself.';
+  end if;
+
+  v_target := public.mk_resolve_user_id(p_user_id);
+  if v_target is null then
+    raise exception 'User not found';
+  end if;
+  if v_target = v_uid then
+    raise exception 'You cannot review yourself.';
+  end if;
+
+  if not exists (
+    select 1
+    from public.orders o
+    where (o.buyer_id = v_uid and o.seller_id = v_target)
+       or (o.seller_id = v_uid and o.buyer_id = v_target)
+  ) then
+    raise exception 'You can only review someone you have traded with.';
+  end if;
+
+  perform set_config('mk.trusted_rpc', 'mk_submit_review', true);
+
+  select id into v_existing
+  from public.reviews
+  where reviewer_id = v_uid and reviewed_user_id = v_target
+  limit 1;
+
+  if v_existing is not null then
+    update public.reviews
+    set rating = v_rating,
+        comment = left(coalesce(p_comment, ''), 2000),
+        book_id = coalesce(p_book_id, book_id)
+    where id = v_existing and reviewer_id = v_uid;
+  else
+    insert into public.reviews (reviewer_id, reviewed_user_id, book_id, rating, comment)
+    values (v_uid, v_target, p_book_id, v_rating, left(coalesce(p_comment, ''), 2000));
+    v_created := true;
+  end if;
+
+  perform public.mk_refresh_seller_rating(v_target);
+
+  return jsonb_build_object(
+    'message', case when v_created then 'Review posted!' else 'Review updated!' end,
+    'created', v_created
+  );
+end;
+$$;
+
+revoke all on function public.mk_submit_review(text, numeric, text, uuid) from public, anon;
+grant execute on function public.mk_submit_review(text, numeric, text, uuid) to authenticated;
+
+-- ─────────────────────────────────────────────
+-- 3. The peer's phone is released only after a completed order
+--
+-- public.users hides phone from every other row and user_profiles omits it, so
+-- this definer function was the only cross-user path to it. mk_create_chat lets
+-- any signed-in user open a chat with any seller, so chat membership alone was
+-- not a gate.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_chat_peer_profile(p_chat_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'id', u.id,
+    'user_id', u.user_id,
+    'name', u.name,
+    'avatar_url', u.avatar_url,
+    'phone', case when peer.has_completed_order then u.phone else '' end,
+    'rating', u.rating,
+    'review_count', u.review_count,
+    'seller_level', u.seller_level,
+    'is_verified', u.is_verified
+  )
+  from public.chats c
+  join public.users u
+    on u.id = case when c.participant1_id = auth.uid() then c.participant2_id else c.participant1_id end
+  cross join lateral (
+    select exists (
+      select 1
+      from public.orders o
+      where o.payment_status = 'completed'
+        and (
+          (o.buyer_id = auth.uid() and o.seller_id = u.id)
+          or (o.seller_id = auth.uid() and o.buyer_id = u.id)
+        )
+    ) as has_completed_order
+  ) as peer
+  where c.id = p_chat_id
+    and (c.participant1_id = auth.uid() or c.participant2_id = auth.uid());
+$$;
+
+-- ─────────────────────────────────────────────
+-- 4. mk_resolve_user_id stops answering "does this phone have an account?"
+-- ─────────────────────────────────────────────
+create or replace function public.mk_resolve_user_id(p_identifier text)
+returns uuid
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select u.id
+  from public.users u
+  where btrim(coalesce(p_identifier, '')) <> ''
+    and (u.id::text = btrim(p_identifier)
+         or u.user_id = btrim(p_identifier))
+  order by u.created_at
+  limit 1;
+$$;
+
+revoke all on function public.mk_resolve_user_id(text) from public, anon;
+grant execute on function public.mk_resolve_user_id(text) to authenticated;
+
+-- ─────────────────────────────────────────────
+-- 5. Pending orders expire, and a buyer may hold only a few at a time
+--
+-- mk_place_order reserves every cart book while the order is only 'pending', and
+-- nothing released a reservation unless the buyer asked. The sweep below is the
+-- missing reaper; mk_place_order runs it for the caller before taking anything
+-- new, so a replayed order never piles up reservations.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_expire_pending_orders(
+  p_minutes integer default 60,
+  p_buyer uuid default null
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_minutes integer := greatest(5, coalesce(p_minutes, 60));
+  v_order record;
+  v_count integer := 0;
+begin
+  for v_order in
+    select o.id
+    from public.orders o
+    where o.payment_status = 'pending'
+      and coalesce(o.delivery_status, 'pending') <> 'cancelled'
+      and o.created_at < now() - make_interval(mins => v_minutes)
+      and (p_buyer is null or o.buyer_id = p_buyer)
+    order by o.created_at
+    limit 500
+  loop
+    update public.orders
+    set payment_status = 'failed',
+        payment_failed_reason = 'Payment window expired',
+        updated_at = now()
+    where id = v_order.id
+      and payment_status = 'pending';
+
+    if found then
+      update public.books
+      set status = 'active', updated_at = now()
+      where id in (select oi.book_id from public.order_items oi where oi.order_id = v_order.id)
+        and status = 'reserved';
+
+      v_count := v_count + 1;
+    end if;
+  end loop;
+
+  return v_count;
+end;
+$$;
+
+revoke all on function public.mk_expire_pending_orders(integer, uuid) from public, anon, authenticated;
+grant execute on function public.mk_expire_pending_orders(integer, uuid) to service_role;
+
+-- The sweep writes payment_status / payment_failed_reason, which the order guard
+-- resets for anything but a service or trusted call, so the guard learns its name.
+create or replace function public.mk_guard_orders_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if public.mk_is_service_role()
+     or public.mk_trusted_rpc() in (
+       'mk_place_order', 'mk_cancel_order', 'mk_mark_payment_completed', 'mk_mark_payment_failed',
+       'mk_expire_pending_orders'
+     )
+  then
+    return new;
+  end if;
+
+  new.id                    := old.id;
+  new.order_number          := old.order_number;
+  new.buyer_id              := old.buyer_id;
+  new.seller_id             := old.seller_id;
+  new.total_amount          := old.total_amount;
+  new.commission            := old.commission;
+  new.payment_method        := old.payment_method;
+  new.payment_status        := old.payment_status;
+  new.payment_reference     := old.payment_reference;
+  new.payment_provider_data := old.payment_provider_data;
+  new.payment_verified_at   := old.payment_verified_at;
+  new.created_at            := old.created_at;
+
+  return new;
+end;
+$$;
+
+-- Same signature and body as migration 009, plus the sweep and the pending cap.
+create or replace function public.mk_place_order(
+  p_payment_method text,
+  p_delivery_address text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_user public.users;
+  v_method text;
+  v_seller uuid;
+  v_unavailable integer;
+  v_seller_count integer;
+  v_pending integer;
+  v_subtotal numeric := 0;
+  v_commission numeric := 0;
+  v_total numeric := 0;
+  v_order_id uuid := gen_random_uuid();
+  v_order_number text;
+  v_reference text := '';
+  v_item record;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  v_method := lower(btrim(coalesce(p_payment_method, '')));
+  if v_method not in ('esewa', 'khalti') then
+    raise exception 'Unsupported payment method';
+  end if;
+
+  select * into v_user from public.users where id = v_uid;
+  if not found then
+    raise exception 'User not found';
+  end if;
+
+  perform set_config('mk.trusted_rpc', 'mk_place_order', true);
+
+  if not exists (select 1 from public.cart c where c.user_id = v_uid) then
+    raise exception 'Cart is empty';
+  end if;
+
+  -- Release whatever this buyer left unpaid before taking new reservations.
+  perform public.mk_expire_pending_orders(60, v_uid);
+
+  select count(*) into v_pending
+  from public.orders o
+  where o.buyer_id = v_uid
+    and o.payment_status = 'pending'
+    and coalesce(o.delivery_status, 'pending') <> 'cancelled';
+
+  if coalesce(v_pending, 0) >= 3 then
+    raise exception 'You already have 3 unpaid orders. Complete or cancel one before checking out again.';
+  end if;
+
+  select count(*) filter (where b.status <> 'active')
+    into v_unavailable
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  where c.user_id = v_uid;
+
+  if coalesce(v_unavailable, 0) > 0 then
+    raise exception 'One or more books are no longer available';
+  end if;
+
+  select count(distinct b.seller_id) into v_seller_count
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  where c.user_id = v_uid;
+
+  if coalesce(v_seller_count, 0) > 1 then
+    raise exception 'Checkout currently supports one seller at a time. Please place separate orders per seller.';
+  end if;
+
+  -- max(uuid) is not a Postgres aggregate; the cart is already known to be
+  -- single-seller here, so any row yields the seller.
+  select b.seller_id into v_seller
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  where c.user_id = v_uid
+  limit 1;
+
+  select coalesce(sum(
+    case when b.is_softcopy = 1 and b.price <= 1 then 0 else b.price end
+    * greatest(1, c.quantity)
+  ), 0)
+    into v_subtotal
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  where c.user_id = v_uid;
+
+  v_commission := round(v_subtotal * public.mk_commission_rate());
+  v_total := v_subtotal + v_commission;
+  v_order_number := ((extract(epoch from clock_timestamp()) * 1000)::bigint)::text
+    || '-' || (floor(random() * 10000)::int)::text || '-1';
+  if v_method = 'esewa' then
+    v_reference := v_order_id::text;
+  end if;
+
+  insert into public.orders (
+    id, order_number, buyer_id, seller_id, total_amount, commission, payment_method,
+    payment_status, payment_reference, payment_provider_data, delivery_address,
+    buyer_latitude, buyer_longitude
+  )
+  values (
+    v_order_id, v_order_number, v_uid, v_seller, v_total, v_commission, v_method,
+    'pending', v_reference,
+    jsonb_build_object('initiatedAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))::text,
+    coalesce(nullif(btrim(p_delivery_address), ''), v_user.address, ''),
+    v_user.latitude, v_user.longitude
+  );
+
+  for v_item in
+    select c.book_id, c.quantity, b.price, b.title
+    from public.cart c
+    join public.books b on b.id = c.book_id
+    where c.user_id = v_uid
+  loop
+    insert into public.order_items (order_id, book_id, price, quantity)
+    values (v_order_id, v_item.book_id, v_item.price, greatest(1, coalesce(v_item.quantity, 1)));
+
+    update public.books
+    set status = 'reserved', updated_at = now()
+    where id = v_item.book_id and status = 'active';
+
+    if not found then
+      raise exception 'Book "%" is no longer available', v_item.title;
+    end if;
+  end loop;
+
+  insert into public.notifications (user_id, icon, title, message, type, reference_id)
+  values (v_uid, E'\u23F3', 'Payment Pending',
+          'Complete payment for order #' || v_order_number || ' to confirm.',
+          'payment', v_order_id::text);
+
+  delete from public.cart where user_id = v_uid;
+
+  perform public.mk_queue_push('order_placed', jsonb_build_object('orderId', v_order_id));
+
+  return jsonb_build_object(
+    'orders', jsonb_build_array(jsonb_build_object(
+      'id', v_order_id,
+      'orderNumber', v_order_number,
+      'paymentReference', v_reference
+    )),
+    'total', v_total,
+    'paymentRequired', true,
+    'message', 'Order created. Complete payment to confirm.'
+  );
+end;
+$$;
+
+revoke all on function public.mk_place_order(text, text) from public, anon;
+grant execute on function public.mk_place_order(text, text) to authenticated;
+
+-- ─────────────────────────────────────────────
+-- 6. Forwarding gets the same throttle mk_send_chat_message already has
+--
+-- Every forward inserts a notification and queues a push for the peer, so one
+-- account could flood another's device.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_forward_chat_message(
+  p_chat_id uuid,
+  p_message_id uuid,
+  p_target_chat_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_target_peer uuid;
+  v_source jsonb;
+  v_content text;
+  v_type text;
+  v_new_id uuid;
+  v_sender_name text;
+  v_recent integer;
+begin
+  if v_uid is null then
+    raise exception 'authentication required' using errcode = '42501';
+  end if;
+
+  select case when c.participant1_id = v_uid then c.participant2_id else c.participant1_id end
+    into v_target_peer
+  from public.chats c
+  where c.id = p_target_chat_id
+    and (c.participant1_id = v_uid or c.participant2_id = v_uid);
+
+  if v_target_peer is null then
+    raise exception 'Target chat not found';
+  end if;
+
+  if not exists (
+    select 1 from public.chats c
+    where c.id = p_chat_id
+      and (c.participant1_id = v_uid or c.participant2_id = v_uid)
+  ) then
+    raise exception 'Source chat not found';
+  end if;
+
+  -- Same budget as mk_send_chat_message: 15 messages per 10 seconds per sender.
+  select count(*) into v_recent
+  from public.messages
+  where sender_id = v_uid
+    and created_at > now() - interval '10 seconds';
+
+  if v_recent >= 15 then
+    raise exception 'Too many chat messages. Please slow down.';
+  end if;
+
+  select jsonb_build_object(
+           'content', m.content,
+           'type', m.message_type,
+           'deleted', m.is_deleted
+         )
+    into v_source
+  from public.messages m
+  where m.id = p_message_id and m.chat_id = p_chat_id;
+
+  if v_source is null then
+    raise exception 'Message not found';
+  end if;
+  if (v_source ->> 'deleted')::int = 1 then
+    raise exception 'Deleted messages cannot be forwarded';
+  end if;
+
+  v_type := case when coalesce(v_source ->> 'type', 'text') = 'image' then 'image' else 'text' end;
+  v_content := btrim(coalesce(v_source ->> 'content', ''));
+
+  if v_content = '' then
+    raise exception 'Message content unavailable for forwarding';
+  end if;
+
+  select name into v_sender_name from public.users where id = v_uid;
+
+  insert into public.messages (chat_id, sender_id, content, message_type, reply_preview)
+  values (p_target_chat_id, v_uid, v_content, v_type, 'Forwarded')
+  returning id into v_new_id;
+
+  insert into public.notifications (user_id, icon, title, message, type, reference_id)
+  values (v_target_peer, 'MSG', 'New Message', v_sender_name || ': ' || left(v_content, 50),
+          'chat', p_target_chat_id);
+
+  perform public.mk_queue_push('chat_message', jsonb_build_object('messageId', v_new_id));
+
+  return jsonb_build_object(
+    'chatId', p_target_chat_id,
+    'message', public.mk_message_json(v_new_id)
+  );
+end;
+$$;
+
+-- ─────────────────────────────────────────────
+-- 7. WhatsApp codes are throttled per recipient, not only per requester
+--
+-- The 60-second cooldown was keyed on the caller, so one account could post a
+-- message to any number it liked, one minute at a time, forever.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_whatsapp_otp_issue(
+  p_user_id uuid,
+  p_phone text,
+  p_code_hash text,
+  p_expires_at timestamptz
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_recent timestamptz;
+  v_phone_hits integer;
+begin
+  if not public.mk_is_service_role()
+     or not exists (select 1 from public.users where id = p_user_id)
+     or p_phone is null
+     or p_phone !~ '^[+][1-9][0-9]{7,14}$'
+     or p_code_hash is null
+     or p_code_hash !~ '^[0-9a-f]{64}$'
+     or p_expires_at is null
+     or p_expires_at <= now()
+     or p_expires_at > now() + interval '11 minutes'
+  then
+    return false;
+  end if;
+
+  -- At most 3 codes to the same number in 30 minutes, whoever asks for them.
+  if not public.mk_rate_limit_allow('whatsapp:phone:' || p_phone, 3, 1800) then
+    return false;
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));
+  select created_at into v_recent
+  from public.two_factor_codes
+  where user_id = p_user_id and purpose = 'whatsapp_verification'
+  order by created_at desc
+  limit 1;
+
+  if v_recent is not null and v_recent > now() - interval '60 seconds' then
+    return false;
+  end if;
+
+  update public.two_factor_codes
+  set used_at = now()
+  where user_id = p_user_id and purpose = 'whatsapp_verification' and used_at is null;
+
+  insert into public.two_factor_codes (user_id, code_hash, purpose, expires_at, phone, attempts)
+  values (p_user_id, p_code_hash, 'whatsapp_verification', p_expires_at, p_phone, 0);
+
+  select count(*) into v_phone_hits
+  from public.two_factor_codes
+  where phone = p_phone and purpose = 'whatsapp_verification';
+
+  return v_phone_hits > 0;
+end;
+$$;
+
+revoke all on function public.mk_whatsapp_otp_issue(uuid, text, text, timestamptz) from public, anon, authenticated;
+grant execute on function public.mk_whatsapp_otp_issue(uuid, text, text, timestamptz) to service_role;
+
+-- ─────────────────────────────────────────────
+-- 8. The chat content policy is applied where the message is stored
+--
+-- lib/chat-policy.ts was the only gate, and it runs in the app. The rule below
+-- mirrors it: links (plain, obfuscated and spaced-dot), 6-digit codes, 8+
+-- repeated characters or words, and the bulk-message phrases.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_chat_content_blocked(p_content text)
+returns boolean
+language plpgsql
+immutable
+set search_path = public, pg_temp
+as $$
+declare
+  v_text text;
+begin
+  v_text := btrim(regexp_replace(
+    coalesce(p_content, ''),
+    '[' || chr(8203) || '-' || chr(8205) || chr(65279) || ']',
+    '',
+    'g'
+  ));
+
+  if v_text = '' then
+    return false;
+  end if;
+
+  if v_text ~* '\y(https?://|www\.)' then
+    return true;
+  end if;
+
+  if v_text ~* '\y[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)*\.(com|net|org|io|np|co|me|ly|app|xyz|info|online|site|shop|link|in|uk|us|ru|cn|de|ai|dev|store|club|live|tv|biz|pro)\y(/|\y)'
+  then
+    return true;
+  end if;
+
+  if v_text ~* '\y[a-z0-9][a-z0-9-]*\s*(\[dot\]|\(dot\)|\[\.\]|\(\.\))\s*(com|net|org|io|np|co|me|ly|app|xyz|info|online|site|shop|link)\y'
+  then
+    return true;
+  end if;
+
+  if v_text ~* '\y[a-z0-9][a-z0-9-]*\s+\.\s+(com|net|org|io|np|co|me|ly|app|xyz|info|online|site|shop|link|in|uk|us|ru|cn|de|ai|dev|store|club|live|tv|biz|pro)\y'
+  then
+    return true;
+  end if;
+
+  if v_text ~ '(^|[^0-9])[0-9]{6}([^0-9]|$)' then
+    return true;
+  end if;
+
+  if v_text ~ '(^|[^0-9])[0-9]{3}[\s-][0-9]{3}([^0-9]|$)' then
+    return true;
+  end if;
+
+  if v_text ~ '(.)\1{7,}' then
+    return true;
+  end if;
+
+  if v_text ~* '\y([a-z0-9]{2,})\y(\s+\1\y){7,}' then
+    return true;
+  end if;
+
+  if v_text ~* '\y(click\s+here|free\s+recharge|earn\s+money\s+fast|work\s+from\s+home|buy\s+followers|guaranteed\s+profit|lottery\s+winner|loan\s+offer|join\s+my\s+channel|subscribe\s+my\s+channel|dm\s+me|whatsapp\s+me|telegram\s+me)\y'
+  then
+    return true;
+  end if;
+
+  return false;
+end;
+$$;
+
+create or replace function public.mk_guard_message_content()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  -- Image rows carry a storage path in content and are covered by the upload rules.
+  if coalesce(new.message_type, 'text') = 'text'
+     and public.mk_chat_content_blocked(new.content)
+  then
+    raise exception 'That message breaks the MeroKitab chat policy and was not sent.'
+      using errcode = '22023';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists mk_messages_content_guard on public.messages;
+create trigger mk_messages_content_guard
+  before insert or update of content, message_type on public.messages
+  for each row execute function public.mk_guard_message_content();
+
+-- ─────────────────────────────────────────────
+-- 9. Hardening notes
+-- ─────────────────────────────────────────────
+comment on table public.rate_limits is
+  'Server-side counters for mk_rate_limit_allow. No client grant: only the service role uses it.';
+comment on function public.mk_expire_pending_orders(integer, uuid) is
+  'Releases the reservations of unpaid orders older than p_minutes. Called by mk_place_order and by the payments reconcile.';
+
+notify pgrst, 'reload schema';
+
+
+-- ============================================================================
+-- 20261208000017_remove_file_bucket_policies.sql
+-- ============================================================================
+
+-- Retire policies left by the old file bucket deployment. The transfer script moves and
+-- verifies every asset before it removes the now-empty buckets through the provider API.
+do $cleanup_file_policies$
+begin
+  if to_regclass('storage.objects') is not null then
+    execute 'drop policy if exists "book_covers_public_read" on storage.objects';
+    execute 'drop policy if exists "book_covers_owner_write" on storage.objects';
+    execute 'drop policy if exists "book_covers_owner_update" on storage.objects';
+    execute 'drop policy if exists "book_covers_owner_delete" on storage.objects';
+    execute 'drop policy if exists "avatars_public_read" on storage.objects';
+    execute 'drop policy if exists "avatars_owner_write" on storage.objects';
+    execute 'drop policy if exists "avatars_owner_update" on storage.objects';
+    execute 'drop policy if exists "avatars_owner_delete" on storage.objects';
+    execute 'drop policy if exists "softcopies_seller_write" on storage.objects';
+    execute 'drop policy if exists "softcopies_authorized_read" on storage.objects';
+    execute 'drop policy if exists "softcopies_seller_update" on storage.objects';
+    execute 'drop policy if exists "softcopies_seller_delete" on storage.objects';
+    execute 'drop policy if exists "chat_media_participant_read" on storage.objects';
+    execute 'drop policy if exists "chat_media_participant_write" on storage.objects';
+    execute 'drop policy if exists "chat_media_sender_delete" on storage.objects';
+  end if;
+end
+$cleanup_file_policies$;
+
+
+-- ============================================================================
+-- 20261209000018_storage_media_fallback.sql
+-- ============================================================================
+
+-- Storage media fallback: book covers, avatars, softcopy PDFs, and chat
+-- attachments can be uploaded straight into Supabase Storage when Cloudinary
+-- is not configured (edge secrets absent). Cloudinary stays the primary
+-- provider; this migration only re-creates the buckets and RLS policies that
+-- 20261208000017 retired, with the same per-user folder boundaries the
+-- upload path validates server-side.
+
+insert into storage.buckets (id, name, public)
+values
+  ('book-covers', 'book-covers', true),
+  ('avatars', 'avatars', true),
+  ('softcopies', 'softcopies', false),
+  ('chat-media', 'chat-media', false)
+on conflict (id) do update
+  set public = excluded.public,
+      updated_at = now();
+
+-- ── Book covers: any signed-in user may create objects only under books/<their id>/ ──
+drop policy if exists "mk_storage_fallback_book_covers_insert" on storage.objects;
+create policy "mk_storage_fallback_book_covers_insert"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'book-covers'
+    and (storage.foldername(name))[1] = auth.uid()::text
+    and (storage.foldername(name))[1] <> ''
+    and name ~* '\.(jpg|jpeg|png|webp|gif)$'
+  );
+
+-- ── Avatars: avatars/<their id>/<file>.<image> only ──
+drop policy if exists "mk_storage_fallback_avatars_insert" on storage.objects;
+create policy "mk_storage_fallback_avatars_insert"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+    and (storage.foldername(name))[1] <> ''
+    and name ~* '\.(jpg|jpeg|png|webp|gif)$'
+  );
+
+-- ── Softcopy PDFs: softcopies/<their id>/(pending|preview)/<file>.pdf only.
+-- Reads are never granted here: buyers receive short-lived signed URLs from
+-- the softcopy-url edge function after the entitlement RPC passes. ──
+drop policy if exists "mk_storage_fallback_softcopies_insert" on storage.objects;
+create policy "mk_storage_fallback_softcopies_insert"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'softcopies'
+    and (storage.foldername(name))[1] = auth.uid()::text
+    and (storage.foldername(name))[1] <> ''
+    and (storage.foldername(name))[2] in ('pending', 'preview')
+    and name ~* '\.pdf$'
+  );
+
+-- ── Chat media: chats/<chat id>/<sender id>/<file>.<image>. The uploader must
+-- be the sender segment AND a participant of the chat (security-definer RPC
+-- enforces the same membership rule the edge function applies). Reads are
+-- issued as signed URLs by the media-url edge function after the participant
+-- check, so no select policy is created. ──
+drop policy if exists "mk_storage_fallback_chat_media_insert" on storage.objects;
+create policy "mk_storage_fallback_chat_media_insert"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'chat-media'
+    and (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    and (storage.foldername(name))[2] = auth.uid()::text
+    and (storage.foldername(name))[2] <> ''
+    and name ~* '\.(jpg|jpeg|png|webp|gif)$'
+    and public.mk_is_chat_participant((((storage.foldername(name))[1])::uuid))
+  );
+
+
+-- ============================================================================
+-- 20261216000018_seed_categories.sql
+-- ============================================================================
+
+-- Seed the expanded book category list (24 categories).
+-- Idempotent: safe to re-run. `public.categories.name` is UNIQUE, so we upsert.
+-- Books store category/categories as free text (no CHECK constraint), so this table is the
+-- canonical directory the app's Categories screen and Sell dropdown mirror.
+
+create table if not exists public.categories (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  description text not null default '',
+  icon text not null default '',
+  status text not null default 'active',
+  listings_count integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+insert into public.categories (name, description, icon, status)
+values
+  ('Fiction',      'Stories, novels, and classics',        'book-outline',           'active'),
+  ('Science',      'Science and research books',           'flask-outline',          'active'),
+  ('Education',    'Academic and entrance books',          'school-outline',         'active'),
+  ('Technology',   'Programming and IT books',             'laptop-outline',         'active'),
+  ('Literature',   'Poetry and literary works',            'reader-outline',         'active'),
+  ('Children',     'Books for kids and teens',             'happy-outline',          'active'),
+  ('History',      'History and biographies',              'time-outline',           'active'),
+  ('Self-Help',    'Growth and motivation books',          'sparkles-outline',       'active'),
+  ('Biography',    'Life stories and memoirs',             'person-outline',         'active'),
+  ('Comics',       'Comics, manga, and graphic novels',    'albums-outline',         'active'),
+  ('Religion',     'Spiritual and religious books',        'moon-outline',           'active'),
+  ('Philosophy',   'Thinking, ethics, and ideas',          'bulb-outline',           'active'),
+  ('Psychology',   'Mind and behaviour books',             'analytics-outline',      'active'),
+  ('Business',     'Management and entrepreneurship',      'briefcase-outline',      'active'),
+  ('Finance',      'Money, investing, and accounting',     'wallet-outline',         'active'),
+  ('Health',       'Medical, fitness, and wellness',       'medkit-outline',         'active'),
+  ('Travel',       'Guides and travel writing',            'airplane-outline',       'active'),
+  ('Art',          'Art, design, and photography',         'color-palette-outline',  'active'),
+  ('Language',     'Language learning and grammar',        'globe-outline',          'active'),
+  ('Cooking',      'Recipes and cookbooks',                'restaurant-outline',     'active'),
+  ('Sports',       'Sports and games books',               'barbell-outline',        'active'),
+  ('Music',        'Music theory and artists',             'musical-notes-outline',  'active'),
+  ('Law',          'Law, constitution, and exams',         'scale-outline',          'active'),
+  ('Softcopy',     'PDF and digital books',                'cloud-download-outline', 'active')
+on conflict (name) do update
+  set description = excluded.description,
+      icon        = excluded.icon,
+      status      = excluded.status,
+      updated_at  = now();
+
+
+-- ============================================================================
+-- 20261216000019_realtime_publication.sql
+-- ============================================================================
+
+-- Re-assert realtime publication membership + replica identity for the realtime-backed
+-- tables. Supabase project pause/restore can leave the supabase_realtime publication
+-- without these tables, silently degrading chat/notifications/books to poll-only.
+alter table public.messages replica identity full;
+alter table public.chats replica identity full;
+alter table public.notifications replica identity full;
+alter table public.books replica identity full;
+
+do $$
+declare
+  t text;
+begin
+  if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    return;
+  end if;
+
+  foreach t in array array['messages', 'chats', 'notifications', 'books']
+  loop
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = t
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end;
+$$;
+
+
+-- ============================================================================
+-- 20261218000019_retire_storage_fallback_policies.sql
+-- ============================================================================
+
+-- Retire the Supabase Storage fallback write path.
+--
+-- Migration 20261209000018 re-created the media buckets and per-user INSERT
+-- policies as a fallback for when Cloudinary secrets were missing. The client
+-- and edge functions are now Cloudinary-only: the upload-signature function
+-- returns 503 instead of falling back, and lib/cloudinary.ts no longer writes
+-- to a bucket. Those INSERT policies therefore left a live authenticated write
+-- path into buckets the product has retired.
+--
+-- This migration removes ONLY the fallback INSERT policies so no client can
+-- write to Supabase Storage any more. It deliberately does NOT drop the buckets
+-- or their objects: existing files are production data and are moved by the
+-- server-side scripts/migrate-storage-to-cloudinary.js backfill. Removing the
+-- now-empty buckets stays a separate, documented manual step (see AUDIT.md).
+
+do $retire_storage_fallback$
+begin
+  if to_regclass('storage.objects') is not null then
+    execute 'drop policy if exists "mk_storage_fallback_book_covers_insert" on storage.objects';
+    execute 'drop policy if exists "mk_storage_fallback_avatars_insert" on storage.objects';
+    execute 'drop policy if exists "mk_storage_fallback_softcopies_insert" on storage.objects';
+    execute 'drop policy if exists "mk_storage_fallback_chat_media_insert" on storage.objects';
+  end if;
+end
+$retire_storage_fallback$;
+
+
+-- ============================================================================
+-- 20261220000020_harden_anon_book_object.sql
+-- ============================================================================
+
+-- Harden anon-facing catalog payloads.
+--
+-- Public browsing (home / browse) is intentional and correctly gated elsewhere:
+--   * books RLS: anon sees only status = 'active'   (20261029000003_rls_policies.sql:73-76)
+--   * softcopy files are Cloudinary "authenticated" assets, delivered only through the
+--     entitlement-checked mk_softcopy_grant signed URL (20261029000014_softcopy_access.sql)
+--
+-- The remaining leak was mk_book_object, which is security-definer-reachable and granted to anon
+-- through mk_search_books / mk_recommendations / mk_similar_books / mk_book_detail. It returned:
+--   * latitude / longitude  -> exact pickup coordinates of every listing, scrapeable by anyone
+--   * pdf_url               -> the private file path (and, for legacy rows that stored a public
+--                              https URL, a directly downloadable copy that bypasses the paywall)
+--   * seller_name / seller_avatar / seller_location -> the seller's identity, exposed to anyone
+--                              browsing while logged out
+--   * seller_id / seller_user_id -> the seller's stable identifiers (also feed the client's
+--                              sellerPhone used for chat / self-check / view-seller)
+--   * pickup_location / location_name -> the listing's pickup area, exposed while logged out
+-- The app never reads the raw coordinate/pdf fields for browsing (distance is computed server-side
+-- and returned separately; the PDF is fetched via the signed grant), and seller identity plus the
+-- pickup area are only shown on the post-login detail/chat flow, so nulling them for unauthenticated
+-- callers is safe.
+
+create or replace function public.mk_book_object(
+  b public.books,
+  u public.users,
+  p_distance_km numeric default null,
+  p_is_favorited boolean default false
+)
+returns jsonb
+language sql
+stable
+as $$
+  select jsonb_build_object(
+    'id', b.id,
+    -- Seller identifiers are withheld from unauthenticated callers (they also feed the client's
+    -- sellerPhone field, used for chat / self-check / view-seller, all of which require a session).
+    'seller_id', case when auth.uid() is not null then b.seller_id else null end,
+    'title', b.title,
+    'author', b.author,
+    'publisher', b.publisher,
+    'description', b.description,
+    'price', b.price,
+    'original_price', b.original_price,
+    'condition', b.condition,
+    'category', b.category,
+    'categories', b.categories,
+    'is_softcopy', b.is_softcopy,
+    -- Full-file reference is never needed by the client; the PDF is fetched via mk_softcopy_grant.
+    'pdf_url', case when auth.uid() is not null then b.pdf_url else '' end,
+    'language', b.language,
+    'pages', b.pages,
+    'negotiable', b.negotiable,
+    'image_url', b.image_url,
+    'image_compressed', b.image_compressed,
+    -- Book pickup area is withheld from unauthenticated callers along with the seller identity.
+    'pickup_location', case when auth.uid() is not null then b.pickup_location else '' end,
+    'location_name', case when auth.uid() is not null then b.location_name else '' end,
+    -- Precise coordinates are withheld from unauthenticated callers (see pickup_location /
+    -- location_name above, which are hidden for anon too).
+    'latitude', case when auth.uid() is not null then b.latitude else null end,
+    'longitude', case when auth.uid() is not null then b.longitude else null end,
+    'status', b.status,
+    'views', b.views,
+    'favorites_count', b.favorites_count,
+    'ml_detected_title', b.ml_detected_title,
+    'ml_confidence', b.ml_confidence,
+    'created_at', to_jsonb(b.created_at),
+    'updated_at', to_jsonb(b.updated_at),
+    'seller_user_id', case when auth.uid() is not null then u.user_id else null end,
+    -- Seller identity is withheld from unauthenticated callers (shown only after sign-in).
+    'seller_name', case when auth.uid() is not null then u.name else '' end,
+    'seller_avatar', case when auth.uid() is not null then u.avatar_url else '' end,
+    'seller_location', case when auth.uid() is not null then u.location_name else '' end,
+    'distance', case when p_distance_km is null then null else round(p_distance_km, 2) end,
+    'is_favorited', p_is_favorited
+  );
+$$;
+
+-- mk_book_object is an internal helper; it does not need to be callable directly by anon.
+-- The security-definer catalog functions (which run as the owner) can still call it.
+revoke execute on function public.mk_book_object(public.books, public.users, numeric, boolean) from anon;
+grant  execute on function public.mk_book_object(public.books, public.users, numeric, boolean) to authenticated;
+
+
+-- ============================================================================
+-- 20261220000021_grant_telemetry_insert.sql
+-- ============================================================================
+
+-- Grant client telemetry writes.
+--
+-- The RLS policies in 20261029000003_rls_policies.sql already allow anon/authenticated inserts
+-- with check (user_id is null or user_id = auth.uid()), but these tables were created WITHOUT a
+-- table-level GRANT to the anon role. PostgREST therefore rejects the analytics insert with
+-- PostgreSQL error 42501 ("permission denied for table analytics_events"), surfaced as HTTP 401 —
+-- the "Failed to load resource: 401" seen on app boot. Granting INSERT closes that gap so the
+-- auth-free telemetryClient (and authenticated users) can record events.
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['analytics_events', 'analytics_logs', 'app_errors', 'app_performance_metrics']
+  loop
+    -- Skip tables that do not exist in this project (analytics_logs is optional).
+    if to_regclass('public.' || t) is not null then
+      execute format('grant insert on public.%I to anon, authenticated', t);
+    end if;
+  end loop;
+end;
+$$;
+
+
+-- ============================================================================
+-- 20261220000022_place_order_for_seller.sql
+-- ============================================================================
+
+-- ─────────────────────────────────────────────
+-- mk_place_order_for_seller — per-seller checkout that PRESERVES other sellers' cart rows
+--
+-- Motivation: mk_place_order intentionally rejects a multi-seller cart and, on success,
+-- deletes the buyer's ENTIRE cart. That forces the cart screen to drop a shopper's other
+-- sellers' items just to order from one of them. This function is the additive fix: it
+-- places an order for exactly ONE seller's cart rows and leaves every other seller's rows
+-- untouched, so a multi-seller cart can be checked out seller-by-seller without data loss.
+--
+-- It mirrors the hardened mk_place_order (see 20261029000016_security_hardening.sql) —
+-- same commission rate, order-number format, pending-order cap, unpaid-order expiry,
+-- book reservation semantics (function body = one transaction) and push/notification side
+-- effects — differing only in that every cart/books read is scoped to p_seller_id and the
+-- final cart delete is limited to that seller's rows.
+--
+-- DRAFT: not applied. Apply with `supabase db push` only after explicit go-ahead, then wire
+-- the client (lib/supabase-data.ts wrapper + AppContext.placeOrderForSeller + cart.tsx
+-- "Checkout this seller") to call it instead of the destructive remove-others workaround.
+-- ─────────────────────────────────────────────
+create or replace function public.mk_place_order_for_seller(
+  p_payment_method text,
+  p_seller_id uuid,
+  p_delivery_address text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_user public.users;
+  v_method text;
+  v_seller uuid := p_seller_id;
+  v_cart_rows integer;
+  v_unavailable integer;
+  v_pending integer;
+  v_subtotal numeric := 0;
+  v_commission numeric := 0;
+  v_total numeric := 0;
+  v_order_id uuid := gen_random_uuid();
+  v_order_number text;
+  v_reference text := '';
+  v_item record;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  v_method := lower(btrim(coalesce(p_payment_method, '')));
+  if v_method not in ('esewa', 'khalti') then
+    raise exception 'Unsupported payment method';
+  end if;
+
+  if v_seller is null then
+    raise exception 'A seller id is required';
+  end if;
+
+  select * into v_user from public.users where id = v_uid;
+  if not found then
+    raise exception 'User not found';
+  end if;
+
+  perform set_config('mk.trusted_rpc', 'mk_place_order_for_seller', true);
+
+  if not exists (select 1 from public.cart c where c.user_id = v_uid) then
+    raise exception 'Cart is empty';
+  end if;
+
+  -- Only the targeted seller's rows matter here. Fail early if this seller has nothing in the cart.
+  select count(*) into v_cart_rows
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  where c.user_id = v_uid and b.seller_id = v_seller;
+
+  if coalesce(v_cart_rows, 0) = 0 then
+    raise exception 'No items from this seller are in your cart';
+  end if;
+
+  -- Release whatever this buyer left unpaid before taking new reservations (same guard as mk_place_order).
+  perform public.mk_expire_pending_orders(60, v_uid);
+
+  select count(*) into v_pending
+  from public.orders o
+  where o.buyer_id = v_uid
+    and o.payment_status = 'pending'
+    and coalesce(o.delivery_status, 'pending') <> 'cancelled';
+
+  if coalesce(v_pending, 0) >= 3 then
+    raise exception 'You already have 3 unpaid orders. Complete or cancel one before checking out again.';
+  end if;
+
+  -- Availability is checked only across this seller's rows; other sellers' items are irrelevant here.
+  select count(*) filter (where b.status <> 'active')
+    into v_unavailable
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  where c.user_id = v_uid and b.seller_id = v_seller;
+
+  if coalesce(v_unavailable, 0) > 0 then
+    raise exception 'One or more books from this seller are no longer available';
+  end if;
+
+  -- Subtotal over this seller's cart rows only.
+  select coalesce(sum(
+    case when b.is_softcopy = 1 and b.price <= 1 then 0 else b.price end
+    * greatest(1, c.quantity)
+  ), 0)
+    into v_subtotal
+  from public.cart c
+  join public.books b on b.id = c.book_id
+  where c.user_id = v_uid and b.seller_id = v_seller;
+
+  v_commission := round(v_subtotal * public.mk_commission_rate());
+  v_total := v_subtotal + v_commission;
+  v_order_number := ((extract(epoch from clock_timestamp()) * 1000)::bigint)::text
+    || '-' || (floor(random() * 10000)::int)::text || '-1';
+  if v_method = 'esewa' then
+    v_reference := v_order_id::text;
+  end if;
+
+  insert into public.orders (
+    id, order_number, buyer_id, seller_id, total_amount, commission, payment_method,
+    payment_status, payment_reference, payment_provider_data, delivery_address,
+    buyer_latitude, buyer_longitude
+  )
+  values (
+    v_order_id, v_order_number, v_uid, v_seller, v_total, v_commission, v_method,
+    'pending', v_reference,
+    jsonb_build_object('initiatedAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))::text,
+    coalesce(nullif(btrim(p_delivery_address), ''), v_user.address, ''),
+    v_user.latitude, v_user.longitude
+  );
+
+  -- Reserve + snapshot only this seller's cart rows into the order.
+  for v_item in
+    select c.book_id, c.quantity, b.price, b.title
+    from public.cart c
+    join public.books b on b.id = c.book_id
+    where c.user_id = v_uid and b.seller_id = v_seller
+  loop
+    insert into public.order_items (order_id, book_id, price, quantity)
+    values (v_order_id, v_item.book_id, v_item.price, greatest(1, coalesce(v_item.quantity, 1)));
+
+    update public.books
+    set status = 'reserved', updated_at = now()
+    where id = v_item.book_id and status = 'active';
+
+    if not found then
+      raise exception 'Book "%" is no longer available', v_item.title;
+    end if;
+  end loop;
+
+  insert into public.notifications (user_id, icon, title, message, type, reference_id)
+  values (v_uid, E'\u23F3', 'Payment Pending',
+          'Complete payment for order #' || v_order_number || ' to confirm.',
+          'payment', v_order_id::text);
+
+  -- KEY DIFFERENCE: delete only this seller's cart rows. Every other seller's rows stay in the cart.
+  delete from public.cart c
+  using public.books b
+  where c.user_id = v_uid
+    and c.book_id = b.id
+    and b.seller_id = v_seller;
+
+  perform public.mk_queue_push('order_placed', jsonb_build_object('orderId', v_order_id));
+
+  return jsonb_build_object(
+    'orders', jsonb_build_array(jsonb_build_object(
+      'id', v_order_id,
+      'orderNumber', v_order_number,
+      'paymentReference', v_reference
+    )),
+    'sellerId', v_seller,
+    'total', v_total,
+    'paymentRequired', true,
+    'message', 'Order created for this seller. Complete payment to confirm.'
+  );
+end;
+$$;
+
+revoke all on function public.mk_place_order_for_seller(text, uuid, text) from public, anon;
+grant execute on function public.mk_place_order_for_seller(text, uuid, text) to authenticated;

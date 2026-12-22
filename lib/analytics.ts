@@ -2,10 +2,17 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 import {
-  postAnalyticsErrorApi,
-  postAnalyticsEventApi,
-  postPerformanceMetricApi,
-} from "@/lib/mobile-api";
+  postAnalyticsErrorsBatch,
+  postAnalyticsEventsBatch,
+  postPerformanceMetricsBatch,
+  TelemetryDeliveryError,
+} from "@/lib/supabase-data";
+
+// Permanent telemetry rejections (auth/RLS) must NOT be re-queued, or the same 401 storms on every
+// flush. Anything else (offline, 5xx) is worth retrying later.
+function shouldRequeueTelemetry(err: unknown): boolean {
+  return !(err instanceof TelemetryDeliveryError) || err.retryable;
+}
 
 type EventEnvelope = {
   kind: "event";
@@ -63,7 +70,8 @@ const ANALYTICS_ENABLED = process.env.EXPO_PUBLIC_ANALYTICS_ENABLED !== "false";
 // Hot-path controls: AsyncStorage writes are debounced (write-behind) so tracking
 // an event never blocks on storage IO, and flushing posts concurrently.
 const QUEUE_PERSIST_DEBOUNCE_MS = 2000;
-const FLUSH_CONCURRENCY = 5;
+const FLUSH_DEBOUNCE_MS = 6000;
+const BATCH_SIZE_THRESHOLD = 15;
 
 let initDone = false;
 let flushInProgress = false;
@@ -74,6 +82,7 @@ let activeScreenName = "";
 // Lazily-loaded in-memory queue; AsyncStorage is only touched on debounce/flush.
 let queueCache: QueueEnvelope[] | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function runtimeAppVersion() {
   const expoConfigVersion = (Constants.expoConfig?.version || "").trim();
@@ -155,6 +164,14 @@ function schedulePersist() {
   }, QUEUE_PERSIST_DEBOUNCE_MS);
 }
 
+function scheduleFlush(delayMs = FLUSH_DEBOUNCE_MS) {
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    void flushAnalyticsQueue();
+  }, delayMs);
+}
+
 async function enqueue(envelope: QueueEnvelope) {
   const queue = await loadQueue();
   queue.push(envelope);
@@ -163,22 +180,28 @@ async function enqueue(envelope: QueueEnvelope) {
     queue.splice(0, queue.length - MAX_QUEUE_SIZE);
   }
   schedulePersist();
-}
 
-async function sendEnvelope(envelope: QueueEnvelope) {
-  if (envelope.kind === "event") {
-    await postAnalyticsEventApi(envelope.payload);
-    return;
+  // If fatal error or queue reached threshold, flush immediately to conserve memory and catch critical crashes
+  if (
+    (envelope.kind === "error" && envelope.payload.severity === "fatal") ||
+    queue.length >= BATCH_SIZE_THRESHOLD
+  ) {
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    void flushAnalyticsQueue();
+  } else {
+    scheduleFlush();
   }
-  if (envelope.kind === "error") {
-    await postAnalyticsErrorApi(envelope.payload);
-    return;
-  }
-  await postPerformanceMetricApi(envelope.payload);
 }
 
 export async function flushAnalyticsQueue() {
   if (!ANALYTICS_ENABLED) return;
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
   if (flushInProgress) {
     // Another flush is running; make sure events queued since then get drained.
     flushRequestedWhileRunning = true;
@@ -193,25 +216,45 @@ export async function flushAnalyticsQueue() {
     do {
       flushRequestedWhileRunning = false;
 
-      const batch = queue.splice(0, queue.length);
+      // Batch up to 50 envelopes per network roundtrip, grouping by kind
+      const batch = queue.splice(0, Math.min(50, queue.length));
       const failed: QueueEnvelope[] = [];
-      let cursor = 0;
 
-      const workers = Array.from(
-        { length: Math.min(FLUSH_CONCURRENCY, batch.length) },
-        async () => {
-          while (cursor < batch.length) {
-            const envelope = batch[cursor];
-            cursor += 1;
-            try {
-              await sendEnvelope(envelope);
-            } catch {
-              failed.push(envelope);
-            }
-          }
-        },
-      );
-      await Promise.all(workers);
+      const events: { payload: EventEnvelope["payload"]; envelope: QueueEnvelope }[] = [];
+      const errors: { payload: ErrorEnvelope["payload"]; envelope: QueueEnvelope }[] = [];
+      const perfs: { payload: PerformanceEnvelope["payload"]; envelope: QueueEnvelope }[] = [];
+
+      for (const item of batch) {
+        if (item.kind === "event") events.push({ payload: item.payload, envelope: item });
+        else if (item.kind === "error") errors.push({ payload: item.payload, envelope: item });
+        else if (item.kind === "performance") perfs.push({ payload: item.payload, envelope: item });
+      }
+
+      const tasks: Promise<unknown>[] = [];
+
+      if (events.length > 0) {
+        tasks.push(
+          postAnalyticsEventsBatch(events.map((e) => e.payload)).catch((err) => {
+            if (shouldRequeueTelemetry(err)) failed.push(...events.map((e) => e.envelope));
+          }),
+        );
+      }
+      if (errors.length > 0) {
+        tasks.push(
+          postAnalyticsErrorsBatch(errors.map((e) => e.payload)).catch((err) => {
+            if (shouldRequeueTelemetry(err)) failed.push(...errors.map((e) => e.envelope));
+          }),
+        );
+      }
+      if (perfs.length > 0) {
+        tasks.push(
+          postPerformanceMetricsBatch(perfs.map((e) => e.payload)).catch((err) => {
+            if (shouldRequeueTelemetry(err)) failed.push(...perfs.map((e) => e.envelope));
+          }),
+        );
+      }
+
+      await Promise.all(tasks);
 
       if (failed.length) {
         queue.unshift(...failed);
@@ -321,7 +364,6 @@ export async function trackEvent(eventName: string, options?: {
   };
 
   await enqueue(envelope);
-  void flushAnalyticsQueue();
 }
 
 export async function trackScreenVisit(screenName: string, properties?: Record<string, unknown>) {
@@ -370,7 +412,6 @@ export async function trackFunnelStep(funnelName: string, funnelStep: string, pr
   };
 
   await enqueue(envelope);
-  void flushAnalyticsQueue();
 }
 
 export async function trackAppError(
@@ -404,7 +445,6 @@ export async function trackAppError(
   };
 
   await enqueue(envelope);
-  void flushAnalyticsQueue();
 }
 
 export async function trackApiFailure(endpoint: string, error: unknown, context?: Record<string, unknown>) {
@@ -456,7 +496,6 @@ export async function trackPerformanceMetric(
   };
 
   await enqueue(envelope);
-  void flushAnalyticsQueue();
 }
 
 export async function trackMeasuredAsync<T>(

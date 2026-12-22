@@ -1,25 +1,19 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   View, Text, StyleSheet, ScrollView, Pressable, Platform, ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
+import { safeBack } from "@/lib/navigation";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import { LinearGradient } from "expo-linear-gradient";
 import { useBooksState, useCartState, useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
-import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import {
-  initiateEsewaPaymentApi,
-  initiateKhaltiPaymentApi,
-  reconcilePaymentsApi,
-  verifyPaymentApi,
-  validateCouponApi, // Added line
-} from "@/lib/mobile-api";
-import { getApiUrl } from "@/lib/query-client";
+import { initiateEsewaPayment, initiateKhaltiPayment, verifyPayment, getSoftcopyDownloadUrl } from "@/lib/supabase-data";
 import { isFreeSoftcopyPrice } from "@/lib/book-price";
 
 type PayMethod = "esewa" | "khalti" | null;
@@ -27,12 +21,58 @@ type OrderStatus = "pending" | "confirmed" | "delivered";
 
 WebBrowser.maybeCompleteAuthSession();
 
+/**
+ * eSewa ePay v2 needs a signed POST; a plain GET to the form endpoint is rejected.
+ * On web the Edge Function's HTML submit page cannot be used because the Supabase
+ * gateway serves HTML from *.supabase.co as text/plain with a sandboxed CSP, so the
+ * app builds the form itself in the app origin. Top-level form submissions are not
+ * subject to CORS, and the POST carries the signature returned by esewa-initiate.
+ *
+ * The popup must be opened synchronously inside the press gesture (see handlePayNow):
+ * once the order + initiate round-trips have awaited, the browser's transient user
+ * activation has expired and any new window would be blocked as a popup. Here we only
+ * fill and submit the form inside the window that is already open.
+ */
+function postEsewaFormToGateway(
+  gatewayUrl: string,
+  fields: Record<string, string> | undefined | null,
+  targetWindow?: Window | null,
+) {
+  if (typeof document === "undefined" || !gatewayUrl || !fields) return;
+  const doc = targetWindow && targetWindow.document ? targetWindow.document : document;
+  const form = doc.createElement("form");
+  form.method = "POST";
+  form.action = gatewayUrl;
+  // Submitting inside the already-open popup navigates that window; only the fallback
+  // path (popup was blocked) opens a new tab from this document.
+  form.target = targetWindow ? "_self" : "_blank";
+  form.style.display = "none";
+  for (const [name, value] of Object.entries(fields)) {
+    const input = doc.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = String(value ?? "");
+    form.appendChild(input);
+  }
+  doc.body.appendChild(form);
+  form.submit();
+  setTimeout(() => { try { form.remove(); } catch {} }, 2000);
+}
+
 export default function CheckoutScreen() {
   const insets = useSafeAreaInsets();
   const { books } = useBooksState();
-  const { cart, cartTotal, placeOrder } = useCartState();
+  const { cart, cartTotal, placeOrder, placeOrderForSeller } = useCartState();
   const { profile, colors } = useSessionState();
+  const r = useResponsive();
   const { showAlert, showToast } = useMUI();
+  // Per-seller checkout: the cart screen routes here with ?seller=<uuid> to order from one
+  // seller at a time. mk_place_order_for_seller clears only that seller's cart rows, so the
+  // other sellers' items stay in the cart. Without the param this is the whole-cart flow.
+  const params = useLocalSearchParams<{ seller?: string; sellerName?: string }>();
+  const sellerFilter = typeof params.seller === "string" && params.seller ? params.seller : "";
+  const isPerSeller = !!sellerFilter;
+  const sellerLabel = typeof params.sellerName === "string" && params.sellerName ? params.sellerName : "";
   const booksById = useMemo(() => {
     const map = new Map<string, any>();
     for (const book of books) map.set(book.id, book);
@@ -44,8 +84,13 @@ export default function CheckoutScreen() {
         ...item,
         quantity: Math.max(1, Number(item.quantity) || 1),
         book: booksById.get(item.bookId),
-      })).filter((item) => item.book),
-    [cart, booksById],
+      })).filter((item) => item.book)
+        .filter((item) => {
+          if (!isPerSeller) return true;
+          const sid = String(item.book?.seller_id || item.book?.sellerId || "").trim();
+          return sid === sellerFilter;
+        }),
+    [cart, booksById, isPerSeller, sellerFilter],
   );
   const softcopyItems = useMemo(
     () => cartItems.map((item) => item.book).filter((book) => book?.isSoftcopy),
@@ -54,6 +99,30 @@ export default function CheckoutScreen() {
   const hasSoftcopy = softcopyItems.length > 0;
   const [selectedMethod, setSelectedMethod] = useState<PayMethod>(null);
   const [processing, setProcessing] = useState(false);
+  // A state flag alone cannot stop two taps that land in the same frame; the ref is the lock.
+  const paymentInFlightRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  function waitForPoll(ms: number) {
+    return new Promise<void>((resolve) => {
+      pollTimerRef.current = setTimeout(() => {
+        pollTimerRef.current = null;
+        resolve();
+      }, ms);
+    });
+  }
   const [step, setStep] = useState<"review" | "payment" | "processing" | "success">("review");
   const [orderId, setOrderId] = useState("");
   const [orderStatus, setOrderStatus] = useState<"pending" | "confirmed" | "delivered">("pending");
@@ -66,10 +135,22 @@ export default function CheckoutScreen() {
       cartItems.every(({ book }) => (book ? isFreeSoftcopyPrice(book.price, book.isSoftcopy) : false)),
     [cartItems],
   );
-  const displayCartTotal = isAllFreeSoftcopyCart ? "Free" : `Rs. ${cartTotal}`;
+  // The context cartTotal is the whole cart; for a per-seller order we must show only the
+  // selected seller's subtotal (same payable-unit rule as the context cartTotal).
+  const sellerSubtotal = useMemo(
+    () =>
+      cartItems.reduce((sum, { book, quantity }) => {
+        if (!book) return sum;
+        const payableUnit = book.isSoftcopy && Number(book.price) <= 1 ? 0 : book.price;
+        return sum + payableUnit * quantity;
+      }, 0),
+    [cartItems],
+  );
+  const effectiveTotal = isPerSeller ? sellerSubtotal : cartTotal;
+  const displayCartTotal = isAllFreeSoftcopyCart ? "Free" : `Rs. ${effectiveTotal}`;
 
   async function fetchOrderStatus(orderId: string): Promise<OrderStatus> {
-    const response = await verifyPaymentApi({ orderId });
+    const response = await verifyPayment({ orderId }) as any;
     const paymentStatus = String(response.order?.payment_status || "").toLowerCase();
     const deliveryStatus = String(response.order?.delivery_status || "").toLowerCase();
 
@@ -94,12 +175,24 @@ export default function CheckoutScreen() {
   async function processPayment() {
     const method = selectedMethod;
     if (!method) return;
+    if (paymentInFlightRef.current) return;
+    paymentInFlightRef.current = true;
+
+    // Open the gateway window synchronously inside the press gesture. The order and
+    // initiate round-trips below can outlast the browser's transient activation, and
+    // any window opened after that would be silently blocked as a popup (web only).
+    let gatewayWindow: Window | null = null;
+    if (Platform.OS === "web" && typeof window !== "undefined" && typeof window.open === "function") {
+      gatewayWindow = window.open("", "mk_checkout");
+    }
 
     setProcessing(true);
     setStep("processing");
     try {
       // 1. Create the pending order(s) from the cart (context refreshes orders/cart).
-      const placed = await placeOrder(method);
+      const placed = isPerSeller
+        ? await placeOrderForSeller(method, sellerFilter)
+        : await placeOrder(method);
       if (!placed?.id) throw new Error("Order could not be created.");
       setOrderId(placed.id);
 
@@ -113,40 +206,60 @@ export default function CheckoutScreen() {
       }
 
       // 3. Initiate payment with the chosen gateway.
-      const base = getApiUrl().replace(/\/+$/, "");
-      let paymentUrl = "";
-      if (method === "esewa") {
-        const init = await initiateEsewaPaymentApi(
-          placed.id,
-          `${base}/api/payments/esewa/callback`,
-          `${base}/api/payments/esewa/callback`,
-        );
-        paymentUrl = init.paymentUrl || init.checkoutUrl;
-      } else {
-        const init = await initiateKhaltiPaymentApi(placed.id, `${base}/app`, base);
-        paymentUrl = init.paymentUrl;
-      }
-      if (!paymentUrl) throw new Error("Payment could not be initiated.");
-
-      // 4. Hand off to the gateway in an in-app browser session.
       setStep("payment");
-      try {
-        await WebBrowser.openBrowserAsync(paymentUrl);
-      } catch {}
+      let browserUrl = "";
+      if (method === "esewa") {
+        const init = await initiateEsewaPayment(placed.id);
+        if (Platform.OS === "web") {
+          // Web: POST the signed form from the app origin (edge HTML page is not
+          // renderable on *.supabase.co — the gateway forces text/plain).
+          if (!(init as any).gatewayUrl || !(init as any).fields) {
+            throw new Error("Payment could not be initiated.");
+          }
+          postEsewaFormToGateway((init as any).gatewayUrl, (init as any).fields, gatewayWindow);
+        } else {
+          browserUrl = (init as any).paymentUrl || (init as any).checkoutUrl;
+          if (!browserUrl) throw new Error("Payment could not be initiated.");
+        }
+      } else {
+        const init = await initiateKhaltiPayment(placed.id);
+        browserUrl = (init as any).paymentUrl;
+        if (!browserUrl) throw new Error("Payment could not be initiated.");
+      }
 
-      // 5. Poll for server-side verification once the browser returns.
+      // 4. Hand off to the gateway in an in-app browser session (native / Khalti).
+      if (browserUrl) {
+        if (gatewayWindow) {
+          // Reuse the popup opened during the gesture; navigate it to the gateway URL.
+          gatewayWindow.location.href = browserUrl;
+        } else {
+          try {
+            await WebBrowser.openBrowserAsync(browserUrl);
+          } catch {}
+        }
+      }
+
+      // 5. Poll for server-side verification once the browser returns. On web the user
+      // finishes paying in another tab while this screen keeps polling, so the window
+      // has to survive a realistic checkout (~1 min).
       setStep("processing");
       let finalStatus: OrderStatus = "pending";
-      for (let attempt = 0; attempt < 8; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 3000));
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        await waitForPoll(3000);
+        // The user may have left the screen while the gateway was open; stop polling instead of
+        // writing state into an unmounted tree.
+        if (!isMountedRef.current) return;
         try {
           finalStatus = await fetchOrderStatus(placed.id);
           if (finalStatus !== "pending") break;
         } catch {}
       }
+      if (!isMountedRef.current) return;
       setOrderStatus(finalStatus);
       setStep("success");
     } catch (error) {
+      // The gesture popup never reached the gateway — do not leave a blank window open.
+      if (gatewayWindow) { try { gatewayWindow.close(); } catch {} }
       showAlert({
         title: "Payment Failed",
         message: error instanceof Error ? error.message : "Something went wrong while placing your order.",
@@ -155,6 +268,7 @@ export default function CheckoutScreen() {
       });
       setStep("review");
     } finally {
+      paymentInFlightRef.current = false;
       setProcessing(false);
     }
   }
@@ -229,17 +343,10 @@ export default function CheckoutScreen() {
                   try {
                     showToast(`Downloading "${book.title}"...`, "info");
                     setProcessing(true);
-                    let pdfUrl = book.pdfUri || book.pdf_url;
-                    if (!pdfUrl) {
-                      showToast("No digital file available for this book.", "error");
-                      return;
-                    }
-                    if (pdfUrl.startsWith('/api/')) {
-                       pdfUrl = getApiUrl() + pdfUrl;
-                    }
+                    const { url: pdfUrl, fileName } = await getSoftcopyDownloadUrl(book.id);
                     const downloadRes = await FileSystem.downloadAsync(
                       pdfUrl,
-                      (FileSystem as any).documentDirectory + `book_${book.id}.pdf`
+                      (FileSystem as any).documentDirectory + fileName
                     );
                     if (await Sharing.isAvailableAsync()) {
                       await Sharing.shareAsync(downloadRes.uri);
@@ -266,14 +373,23 @@ export default function CheckoutScreen() {
   return (
     <View style={[styles.container, { paddingTop: topInset, backgroundColor: colors.background }]}>
       <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        <Pressable style={styles.backPress} onPress={() => router.back()}>
+        <Pressable style={styles.backPress} onPress={() => safeBack()}>
           <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
         </Pressable>
         <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>Checkout</Text>
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 160 + bottomInset, paddingTop: 12 }} showsVerticalScrollIndicator={false}>
+      {isPerSeller && (
+        <View style={[styles.sellerBanner, { backgroundColor: colors.primary + "15" }]}>
+          <Ionicons name="storefront-outline" size={15} color={colors.primary} />
+          <Text style={[styles.sellerBannerText, { color: colors.primary }]} numberOfLines={1}>
+            Ordering from {sellerLabel || "this seller"} — other sellers' items stay in your cart.
+          </Text>
+        </View>
+      )}
+
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 160 + bottomInset, paddingTop: 12, ...centeredContent(r.width) }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Order Summary</Text>
         <View style={[styles.orderCard, { backgroundColor: colors.surface, shadowColor: colors.cardShadow }]}>
           {cartItems.map(({ book, bookId, quantity }, idx) => (
@@ -368,6 +484,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingBottom: 12, paddingTop: 8, borderBottomWidth: 1 },
   backPress: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   headerTitle: { fontSize: 18, fontFamily: "Poppins_700Bold" },
+  sellerBanner: { flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: 16, marginTop: 12, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12 },
+  sellerBannerText: { flex: 1, fontSize: 12, fontFamily: "Poppins_500Medium", minWidth: 0 },
   sectionTitle: { fontSize: 16, fontFamily: "Poppins_700Bold", marginBottom: 12 },
   orderCard: { borderRadius: 16, padding: 16, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 1, shadowRadius: 6, elevation: 3 },
   orderItem: { flexDirection: "row", alignItems: "flex-start", marginBottom: 12, gap: 10 },

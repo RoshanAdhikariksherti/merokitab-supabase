@@ -3,7 +3,7 @@ import { render, waitFor } from '@testing-library/react-native';
 import { useBooksState, useCartState, useChatsState, useSessionState } from '@/context/AppContext';
 import { useMUI } from '@/components/MaterialUI';
 import { useLocalSearchParams } from 'expo-router';
-import { getSimilarBooksApi } from '@/lib/mobile-api';
+import { getSimilarBooks } from '@/lib/supabase-data';
 
 jest.mock('@/context/AppContext', () => ({
   useBooksState: jest.fn(),
@@ -45,12 +45,9 @@ jest.mock('expo-document-picker', () => ({
   getDocumentAsync: jest.fn(),
 }));
 
-jest.mock('@/lib/mobile-api', () => ({
-  getSimilarBooksApi: jest.fn().mockResolvedValue({ books: [] }),
-}));
-
-jest.mock('@/lib/query-client', () => ({
-  getApiUrl: jest.fn(() => 'https://example.test'),
+jest.mock('@/lib/supabase-data', () => ({
+  getSimilarBooks: jest.fn().mockResolvedValue({ books: [] }),
+  getSoftcopyDownloadUrl: jest.fn(),
 }));
 
 jest.mock('@/lib/media-optimizer', () => ({
@@ -102,7 +99,7 @@ describe('BookDetailScreen', () => {
   it('renders not found state when book is missing', async () => {
     const { getByText } = render(<BookDetailScreen />);
     await waitFor(() => {
-      expect(getSimilarBooksApi).toHaveBeenCalled();
+      expect(getSimilarBooks).toHaveBeenCalled();
     });
     expect(getByText('Book not found')).toBeTruthy();
     expect(getByText('Go Back')).toBeTruthy();

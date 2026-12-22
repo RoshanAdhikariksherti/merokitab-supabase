@@ -25,14 +25,8 @@ jobs:
       - name: Typecheck (client)
         run: npx tsc --noEmit
 
-      - name: Typecheck (server)
-        run: npm run typecheck:server
-
-      - name: Tests (node:test)
+      - name: Tests (jest)
         run: npm run test
 
-      - name: Server build
-        run: npm run server:build
-
-      # Mobile jest suites are excluded for now: they require native deps
-      # (e.g. expo-asset) that fail in bare CI environments.
+      # Backend is Supabase (Postgres + Auth + Storage + Edge Functions);
+      # there is no self-hosted server to build or typecheck anymore.

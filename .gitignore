@@ -26,7 +26,6 @@ GoogleService-Info.plist
 # Build/runtime artifacts
 node_modules/
 .expo/
-server_dist/
 static-build/
 uploads/
 attached_assets/
@@ -61,3 +60,6 @@ latest.html
 appinfo.txt
 opencode.json
 eas
+
+/android
+/ios

@@ -1,16 +1,18 @@
-import React, { useMemo, useState, useRef, useEffect } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import {
   View, Text, StyleSheet, ScrollView, Pressable, Modal, Animated, ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { router } from "expo-router";
+import { safeBack } from "@/lib/navigation";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import { useCartState, useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { formatBookPriceLabel } from "@/lib/book-price";
+import { useAnimatedValue } from "@/hooks/useAnimatedValue";
 
 const NATIVE_DRIVER = true;
 
@@ -18,19 +20,26 @@ export default function TransactionHistoryScreen() {
   const insets = useSafeAreaInsets();
   const { orders } = useCartState();
   const { colors, profile } = useSessionState();
+  const r = useResponsive();
   const { showToast } = useMUI();
   const topInset = insets.top;
   const [statementVisible, setStatementVisible] = useState(false);
   const [statementAction, setStatementAction] = useState<"print" | "download" | null>(null);
-  const statementScale = useRef(new Animated.Value(0.9)).current;
-  const statementOpacity = useRef(new Animated.Value(0)).current;
+  const statementScale = useAnimatedValue(0.9);
+  const statementOpacity = useAnimatedValue(0);
 
   const totalSpent = useMemo(() =>
     orders.reduce((sum, o) => sum + o.totalAmount, 0), [orders]
   );
 
-  const completedOrders = orders.filter(o => o.status === "delivered");
-  const pendingOrders = orders.filter(o => o.status !== "delivered");
+  const completedOrders = useMemo(
+    () => orders.filter((o) => o.status === "delivered"),
+    [orders],
+  );
+  const pendingOrders = useMemo(
+    () => orders.filter((o) => o.status !== "delivered"),
+    [orders],
+  );
 
   useEffect(() => {
     if (!statementVisible) return;
@@ -186,14 +195,14 @@ export default function TransactionHistoryScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100, ...centeredContent(r.width) }}>
         {/* Header */}
         <LinearGradient
           colors={[colors.gradient1, colors.gradient2]}
           style={[styles.header, { paddingTop: topInset + 12 }]}
         >
           <View style={styles.headerRow}>
-            <Pressable style={styles.backBtn} onPress={() => router.back()}>
+            <Pressable style={styles.backBtn} onPress={() => safeBack()}>
               <Ionicons name="arrow-back" size={22} color="#fff" />
             </Pressable>
             <Text style={styles.headerTitle}>Transaction History</Text>
@@ -264,7 +273,10 @@ export default function TransactionHistoryScreen() {
 
                   {/* Items */}
                   {order.items.map((item, idx) => (
-                    <View key={idx} style={[styles.itemRow, { borderTopColor: colors.border }]}>
+                    <View
+                      key={`${order.id}-${item.book?.id || "item"}-${idx}`}
+                      style={[styles.itemRow, { borderTopColor: colors.border }]}
+                    >
                       <Ionicons name="book-outline" size={14} color={colors.primary} />
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.itemTitle, { color: colors.textPrimary }]} numberOfLines={1}>
@@ -399,7 +411,7 @@ const styles = StyleSheet.create({
   paymentBadge: { flexDirection: "row", alignItems: "center", gap: 4 },
   paymentText: { fontSize: 11, fontFamily: "Poppins_500Medium" },
   totalAmount: { fontSize: 14, fontFamily: "Poppins_600SemiBold" },
-  statementOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center", padding: 20 },
+  statementOverlay: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center", padding: 20 },
   statementCard: { width: "100%", maxWidth: 370, borderRadius: 22, overflow: "hidden", elevation: 12, shadowColor: "#000", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.25, shadowRadius: 20 },
   statementHeader: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 16, alignItems: "center", gap: 4 },
   statementCloseBtn: { position: "absolute", top: 10, right: 10, width: 30, height: 30, borderRadius: 15, backgroundColor: "rgba(255,255,255,0.2)", alignItems: "center", justifyContent: "center" },

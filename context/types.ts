@@ -1,5 +1,5 @@
 export type BookCondition = "Like New" | "Good" | "Fair" | "Used";
-export type BookCategory = "Fiction" | "Science" | "Education" | "Technology" | "Literature" | "Children" | "History" | "Self-Help" | "Softcopy";
+export type BookCategory = "Fiction" | "Science" | "Education" | "Technology" | "Literature" | "Children" | "History" | "Self-Help" | "Biography" | "Comics" | "Religion" | "Philosophy" | "Psychology" | "Business" | "Finance" | "Health" | "Travel" | "Art" | "Language" | "Cooking" | "Sports" | "Music" | "Law" | "Softcopy";
 
 export interface Book {
   id: string;

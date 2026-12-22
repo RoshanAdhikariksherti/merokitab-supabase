@@ -1,16 +1,20 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, TextInput, Pressable, FlatList, Platform, useWindowDimensions,
+  View, Text, StyleSheet, ScrollView, TextInput, Pressable, FlatList, Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useFocusEffect } from "expo-router";
 import { useBooksState, useSessionState } from "@/context/AppContext";
 import { BookCard } from "@/components/BookCard";
+import { QuickChat } from "@/components/QuickChat";
+import { ShimmerBookGrid, Shimmer } from "@/components/Shimmer";
+import { rankBooks } from "@/lib/discovery";
+import { useResponsive } from "@/lib/responsive";
 import { AdBanner } from "@/components/AdBanner";
 import type { BookCategory, BookCondition } from "@/context/AppContext";
 
-const CATEGORIES: BookCategory[] = ["Fiction", "Science", "Education", "Technology", "Literature", "Children", "History", "Self-Help", "Softcopy"];
+const CATEGORIES: BookCategory[] = ["Fiction", "Science", "Education", "Technology", "Literature", "Children", "History", "Self-Help", "Biography", "Comics", "Religion", "Philosophy", "Psychology", "Business", "Finance", "Health", "Travel", "Art", "Language", "Cooking", "Sports", "Music", "Law", "Softcopy"];
 const CONDITIONS: BookCondition[] = ["Like New", "Good", "Fair", "Used"];
 const SORT_OPTIONS = ["Newest", "Near Me", "Price: Low to High", "Price: High to Low"];
 const FILTER_TOKENS = [
@@ -42,10 +46,19 @@ const FILTER_TOKEN_PATTERNS = FILTER_TOKENS.map(
 export default function BrowseScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ q?: string; category?: string; sort?: string; filter?: string }>();
-  const { books, markBrowseSeen } = useBooksState();
+  const {
+    books,
+    booksLoading,
+    markBrowseSeen,
+    setCatalogActive,
+    loadMoreBooks,
+    booksHasMore,
+    booksLoadingMore,
+  } = useBooksState();
   const { colors, profile } = useSessionState();
-  const { width } = useWindowDimensions();
-  
+  const r = useResponsive();
+  const { width } = r;
+
   const [search, setSearch] = useState(params.q || "");
   const [selectedCategory, setSelectedCategory] = useState<BookCategory | null>(
     (params.category as BookCategory) || null
@@ -56,18 +69,27 @@ export default function BrowseScreen() {
   const [showFilters, setShowFilters] = useState(false);
   const deferredSearch = useDeferredValue(search);
 
-  function isOwnListingBook(book: { sellerPhone: string }) {
-    return (
+  // A stable identity keeps the filtering memo from re-running on every unrelated re-render.
+  const isOwnListingBook = useCallback(
+    (book: { sellerPhone: string }) =>
       book.sellerPhone === profile.id ||
       book.sellerPhone === profile.userId ||
-      book.sellerPhone === profile.phone
-    );
-  }
+      book.sellerPhone === profile.phone,
+    [profile.id, profile.userId, profile.phone],
+  );
 
   useEffect(() => {
     // Mark browse badge as seen when user opens browse
     if (markBrowseSeen) markBrowseSeen();
   }, [markBrowseSeen]);
+
+  // Only poll the catalog while this screen is focused; other screens rely on realtime events.
+  useFocusEffect(
+    useCallback(() => {
+      setCatalogActive?.(true);
+      return () => setCatalogActive?.(false);
+    }, [setCatalogActive])
+  );
 
   useEffect(() => {
     if (params.q) setSearch(params.q);
@@ -76,7 +98,7 @@ export default function BrowseScreen() {
     if (params.filter === "softcopy") setIsSoftcopy(true);
   }, [params.q, params.category, params.sort, params.filter]);
 
-  const numColumns = width > 1000 ? 5 : width > 768 ? 4 : width > 480 ? 3 : 2;
+  const numColumns = r.gridColumns;
   const gap = 12;
   const padding = 16;
   const cardWidth = (width - (padding * 2) - (gap * (numColumns - 1))) / numColumns;
@@ -142,10 +164,13 @@ export default function BrowseScreen() {
     }
 
     if (effectiveSortBy === "Near Me") {
-      result = result
-        .filter((b) => !isOwnListingBook(b))
-        .filter((b) => Number.isFinite(b.distance as number) && (b.distance as number) <= 20)
-        .sort((a, b) => (a.distance || 999) - (b.distance || 999));
+      // Same banding as the Home "Near You" rail: 2 km, then 5 km, then 10 km, then the rest.
+      result = rankBooks(
+        result
+          .filter((b) => !isOwnListingBook(b))
+          .filter((b) => Number.isFinite(b.distance as number) && (b.distance as number) <= 20),
+        "near",
+      );
     } else {
       if (effectiveSortBy === "Newest") result = [...result].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       if (effectiveSortBy === "Price: Low to High") result = [...result].sort((a, b) => a.price - b.price);
@@ -186,6 +211,22 @@ export default function BrowseScreen() {
   );
 
   const keyExtractor = useCallback((item: (typeof filtered)[number]) => item.id, []);
+
+  const handleEndReached = useCallback(() => {
+    // The provider owns the in-flight guard, so repeated scroll events collapse into one request.
+    if (!loadMoreBooks || !booksHasMore || booksLoadingMore) return;
+    void loadMoreBooks();
+  }, [loadMoreBooks, booksHasMore, booksLoadingMore]);
+
+  const listFooter = useMemo(() => {
+    if (!booksLoadingMore) return null;
+    return (
+      <View style={styles.listFooter}>
+        <Shimmer width={132} height={12} borderRadius={6} />
+        <Shimmer width={88} height={10} borderRadius={5} style={{ marginTop: 8 }} />
+      </View>
+    );
+  }, [booksLoadingMore]);
 
   const listHeader = useMemo(
     () => (
@@ -235,7 +276,7 @@ export default function BrowseScreen() {
           </Pressable>
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} keyboardShouldPersistTaps="handled">
           <Pressable 
             style={[styles.chip, !selectedCategory && { backgroundColor: colors.primary, borderColor: colors.primary }]}
             onPress={() => { setSelectedCategory(null); setShowFilters(false); }}
@@ -313,8 +354,15 @@ export default function BrowseScreen() {
         columnWrapperStyle={styles.columnWrapper}
         showsVerticalScrollIndicator={false}
         renderItem={renderBookItem}
-        ListEmptyComponent={renderEmptyState}
+        ListEmptyComponent={
+          booksLoading ? (
+            <ShimmerBookGrid columns={numColumns} rows={4} />
+          ) : renderEmptyState
+        }
         ListHeaderComponent={listHeader}
+        ListFooterComponent={listFooter}
+        onEndReached={handleEndReached}
+        onEndReachedThreshold={0.4}
         removeClippedSubviews={Platform.OS === "android"}
         initialNumToRender={8}
         maxToRenderPerBatch={8}
@@ -322,6 +370,9 @@ export default function BrowseScreen() {
         windowSize={9}
         keyboardShouldPersistTaps="handled"
       />
+
+      {/* Floating messages: connected chats first, nearby sellers when there are none. */}
+      <QuickChat />
     </View>
   );
 }
@@ -348,6 +399,7 @@ const styles = StyleSheet.create({
   optText: { fontSize: 12, fontFamily: "Poppins_600SemiBold" },
   list: { padding: 16 },
   listHeader: { marginBottom: 8 },
+  listFooter: { paddingVertical: 18, alignItems: "center" },
   columnWrapper: { justifyContent: "flex-start", gap: 12 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 100, paddingHorizontal: 40 },
   emptyText: { textAlign: "center", fontSize: 15, fontFamily: "Poppins_400Regular", marginTop: 15, marginBottom: 20 },

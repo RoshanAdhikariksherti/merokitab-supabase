@@ -1,0 +1,54 @@
+{
+  "results": [
+    {
+      "name": "seller-login",
+      "ok": true,
+      "note": "http://localhost:8090/"
+    },
+    {
+      "name": "sell-screen-open",
+      "ok": true
+    },
+    {
+      "name": "sell-condition-selected",
+      "ok": true
+    },
+    {
+      "name": "sell-category-dropdown-open",
+      "ok": true,
+      "note": "rows visible: true"
+    },
+    {
+      "name": "sell-category-selected",
+      "ok": true
+    },
+    {
+      "name": "sell-submit-clicked",
+      "ok": true
+    },
+    {
+      "name": "sell-dialog-shown",
+      "ok": true,
+      "note": "dialog: before-upload "
+    },
+    {
+      "name": "sell-confirm-continue",
+      "ok": true
+    },
+    {
+      "name": "sell-listing-created",
+      "ok": true,
+      "note": "Sell | Turn your old books into someone's new story. | Live Preview |  | QA Hardy Boys Hardcover 86551 | by QA Author | Rs. 250 | Goo"
+    },
+    {
+      "name": "sell-listing-in-catalog",
+      "ok": true,
+      "note": "[{\"t\":\"QA Hardy Boys Hardcover 86551\",\"p\":250}]"
+    }
+  ],
+  "pageErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()"
+  ]
+}

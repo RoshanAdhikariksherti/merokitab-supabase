@@ -4,7 +4,7 @@ import SellerProfileScreen from '../seller/[id]';
 import { useBooksState, useChatsState, useSessionState } from '@/context/AppContext';
 import { useMUI } from '@/components/MaterialUI';
 import { useLocalSearchParams } from 'expo-router';
-import { getSellerReviewsApi } from '@/lib/mobile-api';
+import { getSellerReviews } from '@/lib/supabase-data';
 
 jest.mock('@/context/AppContext', () => ({
   useBooksState: jest.fn(),
@@ -23,12 +23,16 @@ jest.mock('expo-router', () => ({
     back: jest.fn(),
   },
   useLocalSearchParams: jest.fn(),
+  useFocusEffect: (callback: () => void) => {
+    const React = require("react");
+    React.useEffect(() => callback(), [callback]);
+  },
 }));
 
-jest.mock('@/lib/mobile-api', () => ({
-  getSellerReviewsApi: jest.fn().mockResolvedValue({ reviews: [] }),
-  submitReportApi: jest.fn(),
-  submitSellerReviewApi: jest.fn(),
+jest.mock('@/lib/supabase-data', () => ({
+  getSellerReviews: jest.fn().mockResolvedValue({ reviews: [] }),
+  submitReport: jest.fn(),
+  submitSellerReview: jest.fn(),
 }));
 
 jest.mock('@/components/BookCard', () => ({
@@ -68,7 +72,7 @@ describe('SellerProfileScreen', () => {
   it('renders not found state when seller is missing', async () => {
     const { getByText } = render(<SellerProfileScreen />);
     await waitFor(() => {
-      expect(getSellerReviewsApi).toHaveBeenCalled();
+      expect(getSellerReviews).toHaveBeenCalled();
     });
     expect(getByText('Seller not found')).toBeTruthy();
     expect(getByText('Go Back')).toBeTruthy();

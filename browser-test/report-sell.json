@@ -1,0 +1,78 @@
+{
+  "results": [
+    {
+      "name": "login-screen-reached",
+      "ok": true,
+      "note": "http://localhost:8090/login"
+    },
+    {
+      "name": "seller-login",
+      "ok": true
+    },
+    {
+      "name": "sell-screen-open",
+      "ok": true
+    },
+    {
+      "name": "sell-chooser-dialog",
+      "ok": true
+    },
+    {
+      "name": "sell-cover-uploaded",
+      "ok": true
+    },
+    {
+      "name": "sell-cover-processed",
+      "ok": true,
+      "note": "Sell | Turn your old books into someone's new story. | Live Preview |  | Untitled book | Rs. — | Cond"
+    },
+    {
+      "name": "sell-softcopy-toggle",
+      "ok": true,
+      "note": "PDF section: true"
+    },
+    {
+      "name": "sell-pdf-button-click",
+      "ok": true
+    },
+    {
+      "name": "sell-pdf-selected",
+      "ok": true
+    },
+    {
+      "name": "sell-pdf-processed",
+      "ok": true,
+      "note": "Sell | Turn your old books into someone's new story. | Live Preview |  | QA Test Softcopy Book | Fr"
+    },
+    {
+      "name": "sell-submit-clicked",
+      "ok": true
+    },
+    {
+      "name": "sell-confirm-continue",
+      "ok": false
+    },
+    {
+      "name": "sell-listing-submitted",
+      "ok": false,
+      "note": "Sell | Turn your old books into someone's new story. | Live Preview |  | QA Test Softcopy Book | Free | Softcopy | Book Photo |  | Upload PDF File"
+    },
+    {
+      "name": "sell-listing-in-catalog",
+      "ok": false,
+      "note": "[]"
+    }
+  ],
+  "pageErrors": [
+    "TransformError: SyntaxError: C:\\xampp\\htdocs\\AI_Project\\project2027\\merokitab\\lib\\cloudinary.ts: Identifier 'readUploadBody' has already been declared. (36:15)\n\n  34 | }\n  35 |\n> 36 | async function readUploadBody(uri: string): Promise<Blob | Uint8Array> {\n     |                ^\n  37 |   if (Platform.OS === \"web\") {\n  38 |     const response = await fetch(uri);\n  39 |     if (!response.ok) throw new Error(\"Unable to read the selected file\");",
+    "TransformError: SyntaxError: C:\\xampp\\htdocs\\AI_Project\\project2027\\merokitab\\lib\\cloudinary.ts: Identifier 'readUploadBody' has already been declared. (36:15)\n\n  34 | }\n  35 |\n> 36 | async function readUploadBody(uri: string): Promise<Blob | Uint8Array> {\n     |                ^\n  37 |   if (Platform.OS === \"web\") {\n  38 |     const response = await fetch(uri);\n  39 |     if (!response.ok) throw new Error(\"Unable to read the selected file\");",
+    "TransformError: SyntaxError: C:\\xampp\\htdocs\\AI_Project\\project2027\\merokitab\\lib\\cloudinary.ts: Identifier 'readUploadBody' has already been declared. (36:15)\n\n  34 | }\n  35 |\n> 36 | async function readUploadBody(uri: string): Promise<Blob | Uint8Array> {\n     |                ^\n  37 |   if (Platform.OS === \"web\") {\n  38 |     const response = await fetch(uri);\n  39 |     if (!response.ok) throw new Error(\"Unable to read the selected file\");"
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()"
+  ]
+}

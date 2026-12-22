@@ -6,6 +6,7 @@ import { router } from "expo-router";
 import type { Book } from "@/context/AppContext";
 import type { ThemeColors } from "@/constants/colors";
 import { formatBookPriceLabel, isFreeSoftcopyPrice } from "@/lib/book-price";
+import { getOptimizedImageUrl } from "@/lib/media";
 
 interface BookCardProps {
   book: Book;
@@ -51,6 +52,14 @@ export const BookCard = React.memo(function BookCard({ book, horizontal, fullWid
       ? book.distance
       : undefined;
 
+  // Listing thumbnails are small; ask Cloudinary for a downscaled/auto-format variant to cut bytes.
+  // Non-Cloudinary sources (local file/data/blob, already-resolved others) pass through unchanged.
+  const coverUri = getOptimizedImageUrl(book.imageUri || "", {
+    width: horizontal ? 220 : 320,
+    quality: 75,
+    resize: "cover",
+  });
+
   const handlePress = () => {
     router.push({ pathname: "/book/[id]", params: { id: book.id } });
   };
@@ -72,7 +81,7 @@ export const BookCard = React.memo(function BookCard({ book, horizontal, fullWid
         <View style={styles.imagePlaceholder}>
           {book.imageUri ? (
             <Image
-              source={{ uri: book.imageUri }}
+              source={{ uri: coverUri }}
               style={styles.image}
               contentFit="cover"
               cachePolicy="memory-disk"
@@ -141,7 +150,7 @@ export const BookCard = React.memo(function BookCard({ book, horizontal, fullWid
       <View style={styles.cardImageWrap}>
         {book.imageUri ? (
           <Image
-            source={{ uri: book.imageUri }}
+            source={{ uri: coverUri }}
             style={styles.cardImage}
             contentFit="cover"
             cachePolicy="memory-disk"
@@ -206,7 +215,6 @@ const styles = StyleSheet.create({
   conditionBadge: { position: "absolute", top: 10, left: 10, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
   conditionText: { fontSize: 9, fontFamily: "Poppins_700Bold", color: "#fff" },
   softcopyBadge: { position: "absolute", top: 10, right: 10, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
-  softcopyText: { fontSize: 8, fontFamily: "Poppins_700Bold", color: "#fff" },
   cardDiscount: { position: "absolute", bottom: 10, right: 10, width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
   discountTextWhite: { fontSize: 9, fontFamily: "Poppins_700Bold", color: "#fff" },
   soldOverlay: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" },

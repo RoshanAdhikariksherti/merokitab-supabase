@@ -1,7 +1,7 @@
 import React from "react";
 import { render, waitFor } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { getRecommendationsApi } from "@/lib/mobile-api";
+import { getRecommendations } from "@/lib/supabase-data";
 import {
   useBooksState,
   useNotificationsState,
@@ -29,10 +29,16 @@ jest.mock("expo-router", () => ({
     replace: jest.fn(),
     back: jest.fn(),
   },
+  // The screen refreshes its profile-completion nudge on focus.
+  useFocusEffect: (callback: () => void) => {
+    const React = require("react");
+    React.useEffect(() => callback(), [callback]);
+  },
+  useLocalSearchParams: () => ({}),
 }));
 
-jest.mock("@/lib/mobile-api", () => ({
-  getRecommendationsApi: jest.fn().mockResolvedValue({ books: [] }),
+jest.mock("@/lib/supabase-data", () => ({
+  getRecommendations: jest.fn().mockResolvedValue({ books: [] }),
 }));
 
 jest.mock("@react-native-async-storage/async-storage", () => ({
@@ -93,7 +99,7 @@ describe("Home/Index screen", () => {
     const { getByText, getByPlaceholderText } = render(<HomeScreen />);
 
     await waitFor(() => {
-      expect(getRecommendationsApi).toHaveBeenCalled();
+      expect(getRecommendations).toHaveBeenCalled();
     });
 
     expect(getByText("Browse by Category")).toBeTruthy();

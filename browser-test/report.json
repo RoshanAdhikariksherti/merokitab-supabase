@@ -1,0 +1,140 @@
+{
+  "startedAt": "2026-12-16T01:36:56.555Z",
+  "results": [
+    {
+      "name": "app-loads",
+      "ok": true,
+      "note": "landed on:  | Discover Rare Gems |  | Eco-Friendly |  | Secure & Simple | Next |  | Skip"
+    },
+    {
+      "name": "onboarding-slides",
+      "ok": true,
+      "note": "slide 1 ok"
+    },
+    {
+      "name": "onboarding-skip",
+      "ok": true
+    },
+    {
+      "name": "login-screen",
+      "ok": true
+    },
+    {
+      "name": "login-email-field",
+      "ok": true
+    },
+    {
+      "name": "login-google-button",
+      "ok": true
+    },
+    {
+      "name": "signup-screen",
+      "ok": true
+    },
+    {
+      "name": "reset-password-screen",
+      "ok": true
+    },
+    {
+      "name": "home-guest",
+      "ok": true,
+      "note": "Namaste, | User 👋 |  |  |  |  | Complete your profile update | Add interests, university, and location to get better book recomme"
+    },
+    {
+      "name": "tab-bar",
+      "ok": true,
+      "note": "[true,true,true,true,true]"
+    },
+    {
+      "name": "browse-opens",
+      "ok": true
+    },
+    {
+      "name": "cart-guest",
+      "ok": false
+    },
+    {
+      "name": "categories-screen",
+      "ok": true,
+      "note": "7/7 categories visible"
+    },
+    {
+      "name": "wallet-screen",
+      "ok": true
+    },
+    {
+      "name": "earn-point-screen",
+      "ok": true,
+      "note": "5/5 modules visible"
+    },
+    {
+      "name": "settings-screen",
+      "ok": true
+    },
+    {
+      "name": "notifications-screen",
+      "ok": false
+    },
+    {
+      "name": "not-found-screen",
+      "ok": false
+    },
+    {
+      "name": "signup-submit-clicked",
+      "ok": true
+    },
+    {
+      "name": "signup-otp-screen",
+      "ok": false,
+      "note": "no OTP required — account created"
+    },
+    {
+      "name": "login-flow",
+      "ok": true,
+      "note": "Mero Kitab | Buy & Sell Books | Welcome Back | Log in to access your books | Email |  | Password |  |  | Forgot Password? | Login | or continue with |  | Google | D"
+    },
+    {
+      "name": "home-section: Recommended For You",
+      "ok": true
+    },
+    {
+      "name": "home-section: Softcopy Category",
+      "ok": true
+    },
+    {
+      "name": "home-section: Offers for You",
+      "ok": false
+    },
+    {
+      "name": "home-section: Top Sellers",
+      "ok": false
+    },
+    {
+      "name": "home-section: New Arrivals",
+      "ok": true
+    },
+    {
+      "name": "home-section: Browse by Category",
+      "ok": true
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: net::ERR_QUIC_PROTOCOL_ERROR.QUIC_NETWORK_IDLE_TIMEOUT",
+    "Failed to load resource: net::ERR_QUIC_PROTOCOL_ERROR.QUIC_NETWORK_IDLE_TIMEOUT",
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 400 ()",
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()"
+  ],
+  "pageErrors": [],
+  "failedRequests": [
+    "POST https://lxsfzqcicsqkucavkbjr.supabase.co/rest/v1/analytics_events?columns=%22user_id%22%2C%22session_id%22%2C%22event_name%22%2C%22screen_name%22%2C%22button_name%22%2C%22funnel_name%22%2C%22funnel_step%22%2C%22properties_json%22%2C%22platform%22%2C%22app_version%22%2C%22device_os%22%2C%22network_state%22 :: net::ERR_QUIC_PROTOCOL_ERROR.QUIC_NETWORK_IDLE_TIMEOUT",
+    "POST https://lxsfzqcicsqkucavkbjr.supabase.co/rest/v1/rpc/mk_search_books :: net::ERR_QUIC_PROTOCOL_ERROR.QUIC_NETWORK_IDLE_TIMEOUT",
+    "OPTIONS https://lxsfzqcicsqkucavkbjr.supabase.co/auth/v1/signup?redirect_to=http%3A%2F%2Flocalhost%3A8090%2Foauthredirect :: net::ERR_ABORTED"
+  ]
+}

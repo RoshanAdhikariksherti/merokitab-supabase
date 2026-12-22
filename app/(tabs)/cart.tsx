@@ -1,12 +1,15 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Platform, Image, Animated, useWindowDimensions,
+  View, Text, StyleSheet, ScrollView, Pressable, Platform, Animated, useWindowDimensions,
 } from "react-native";
+import { Image } from "expo-image";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
+import { getOptimizedImageUrl } from "@/lib/media";
 import {
   useBooksState,
   useCartState,
@@ -15,13 +18,55 @@ import {
 import { useMUI } from "@/components/MaterialUI";
 import { formatBookPriceLabel, isFreeSoftcopyPrice } from "@/lib/book-price";
 import { AdBanner } from "@/components/AdBanner";
+import { ShimmerCard, ShimmerRows } from "@/components/Shimmer";
+import { useAnimatedValue } from "@/hooks/useAnimatedValue";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
+const MAX_QTY = 10;
 
-function AnimatedCartItem({ book, bookId, quantity, onRemove, onPress, colors, index }: any) {
-  const slideX = useRef(new Animated.Value(60)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-  const scale = useRef(new Animated.Value(0.95)).current;
+interface ResolvedCartItem {
+  bookId: string;
+  quantity: number;
+  book: any | undefined;
+}
+
+function QuantityStepper({ quantity, onDecrease, onIncrease, colors, disabled, testIdSuffix }: {
+  quantity: number;
+  onDecrease: () => void;
+  onIncrease: () => void;
+  colors: any;
+  disabled?: boolean;
+  testIdSuffix: string;
+}) {
+  return (
+    <View style={[styles.stepper, { borderColor: colors.border }]}>
+      <Pressable onPress={onDecrease} disabled={disabled || quantity <= 1} hitSlop={8} style={styles.stepBtn} testID={`qty-decrease-${testIdSuffix}`}>
+        <Ionicons name="remove" size={18} color={disabled || quantity <= 1 ? "#9CA3AF" : colors.primary} />
+      </Pressable>
+      <Text style={[styles.stepValue, { color: colors.textPrimary }]}>{quantity}</Text>
+      <Pressable onPress={onIncrease} disabled={disabled || quantity >= MAX_QTY} hitSlop={8} style={styles.stepBtn} testID={`qty-increase-${testIdSuffix}`}>
+        <Ionicons name="add" size={18} color={disabled || quantity >= MAX_QTY ? "#9CA3AF" : colors.primary} />
+      </Pressable>
+    </View>
+  );
+}
+
+function AnimatedCartItem({ item, onRemove, onPress, onIncrease, onDecrease, onSelect, selected, colors, index, unavailable }: {
+  item: ResolvedCartItem;
+  onRemove: () => void;
+  onPress: () => void;
+  onIncrease: () => void;
+  onDecrease: () => void;
+  onSelect: () => void;
+  selected: boolean;
+  colors: any;
+  index: number;
+  unavailable?: boolean;
+}) {
+  const { book, quantity, bookId } = item;
+  const slideX = useAnimatedValue(60);
+  const opacity = useAnimatedValue(0);
+  const scale = useAnimatedValue(0.95);
 
   useEffect(() => {
     Animated.parallel([
@@ -31,65 +76,103 @@ function AnimatedCartItem({ book, bookId, quantity, onRemove, onPress, colors, i
     ]).start();
   }, [index, opacity, scale, slideX]);
 
-  const isFreeSoftcopy = isFreeSoftcopyPrice(book.price, book.isSoftcopy);
-  const displayPrice = formatBookPriceLabel(book.price, book.isSoftcopy);
+  const isFreeSoftcopy = book ? isFreeSoftcopyPrice(book.price, book.isSoftcopy) : false;
+  const displayPrice = book ? formatBookPriceLabel(book.price, book.isSoftcopy) : "—";
 
   return (
     <Animated.View style={{ transform: [{ translateX: slideX }, { scale }], opacity, marginBottom: 12 }}>
-      <Pressable
-        style={[styles.cartItem, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}
-        onPress={onPress}
+      <View
+        style={[
+          styles.cartItem,
+          { backgroundColor: colors.card, shadowColor: colors.cardShadow },
+          unavailable && { opacity: 0.6 },
+        ]}
       >
-        <View style={[styles.itemImageWrap, { backgroundColor: colors.gradientLight }]}>
-          {book?.imageUri ? (
-            <Image source={{ uri: book.imageUri }} style={styles.itemImage} resizeMode="cover" />
-          ) : (
-            <Ionicons name="book" size={28} color={colors.primary} />
-          )}
-        </View>
-        <View style={styles.itemInfo}>
-          <Text style={[styles.itemTitle, { color: colors.textPrimary }]} numberOfLines={2}>{book.title}</Text>
-          <Text style={[styles.itemAuthor, { color: colors.textSecondary }]}>by {book.author}</Text>
-          {book.isSoftcopy ? (
-            <View style={styles.softBadge}>
-              <Ionicons name="document-attach" size={12} color="#7C3AED" />
-              <Text style={styles.softBadgeText}>PDF / Softcopy</Text>
+        {!unavailable && (
+          <Pressable onPress={onSelect} hitSlop={8} style={styles.selectWrap}>
+            <View style={[styles.checkbox, selected ? { backgroundColor: colors.primary, borderColor: colors.primary } : { borderColor: colors.border }]}>
+              {selected && <Ionicons name="checkmark" size={14} color="#fff" />}
             </View>
-          ) : (
-            <View style={[styles.conditionBadge, { backgroundColor: colors.gradientLight }]}>
-              <Text style={[styles.conditionText, { color: colors.primary }]}>{book.condition}</Text>
-            </View>
-          )}
-          <View style={styles.priceRow}>
-            <Text style={[styles.itemPrice, { color: colors.primary }]}>{displayPrice}</Text>
-            {!isFreeSoftcopy && book.originalPrice > book.price && (
-              <Text style={styles.strikePrice}>Rs. {book.originalPrice}</Text>
+          </Pressable>
+        )}
+        <Pressable style={styles.itemBody} onPress={unavailable ? undefined : onPress}>
+          <View style={[styles.itemImageWrap, { backgroundColor: colors.gradientLight }]}>
+            {book?.imageUri ? (
+              <Image
+                source={{ uri: getOptimizedImageUrl(book.imageUri, { width: 160, quality: 70, resize: "cover" }) }}
+                style={styles.itemImage}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={120}
+              />
+            ) : (
+              <Ionicons name="book" size={28} color={colors.primary} />
             )}
-            {quantity > 1 && <Text style={[styles.itemQty, { color: colors.textSecondary }]}>x{quantity}</Text>}
           </View>
-        </View>
-        <Pressable style={styles.removeBtn} onPress={onRemove}>
-          <Ionicons name="trash-outline" size={18} color="#EF4444" />
+          <View style={styles.itemInfo}>
+            <Text style={[styles.itemTitle, { color: colors.textPrimary }]} numberOfLines={2}>{book?.title || "Item no longer available"}</Text>
+            <Text style={[styles.itemAuthor, { color: colors.textSecondary }]}>by {book?.author || "Unknown"}</Text>
+            {unavailable ? (
+              <View style={styles.unavailableBadge}>
+                <Ionicons name="close-circle" size={12} color="#DC2626" />
+                <Text style={styles.unavailableBadgeText}>{book?.isSold ? "Sold out" : "Unavailable"}</Text>
+              </View>
+            ) : book.isSoftcopy ? (
+              <View style={styles.softBadge}>
+                <Ionicons name="document-attach" size={12} color="#7C3AED" />
+                <Text style={styles.softBadgeText}>PDF / Softcopy</Text>
+              </View>
+            ) : (
+              <View style={[styles.conditionBadge, { backgroundColor: colors.gradientLight }]}>
+                <Text style={[styles.conditionText, { color: colors.primary }]}>{book.condition}</Text>
+              </View>
+            )}
+            <View style={styles.priceRow}>
+              <Text style={[styles.itemPrice, { color: colors.primary }]}>{displayPrice}</Text>
+              {!isFreeSoftcopy && book?.originalPrice > book?.price && (
+                <Text style={styles.strikePrice}>Rs. {book.originalPrice}</Text>
+              )}
+            </View>
+          </View>
         </Pressable>
-      </Pressable>
+        <View style={styles.itemActions}>
+          {!unavailable && (
+            <QuantityStepper
+              quantity={quantity}
+              onDecrease={onDecrease}
+              onIncrease={onIncrease}
+              colors={colors}
+              testIdSuffix={bookId || String(index)}
+            />
+          )}
+          <Pressable style={styles.removeBtn} onPress={onRemove} hitSlop={6}>
+            <Ionicons name="trash-outline" size={18} color="#EF4444" />
+          </Pressable>
+        </View>
+      </View>
     </Animated.View>
   );
 }
 
 export default function CartScreen() {
   const insets = useSafeAreaInsets();
-  const { books } = useBooksState();
-  const { cart, cartTotal, cartCount, removeFromCart, setHasSeenCart } = useCartState();
+  const { books, booksLoading } = useBooksState();
+  const {
+    cart, cartTotal, cartCount, removeFromCart, updateCartQuantity, clearCart, setHasSeenCart,
+  } = useCartState();
   const { colors } = useSessionState();
   const { width } = useWindowDimensions();
+  const r = useResponsive();
   const { showAlert, showToast } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const tabBarHeight = 84;
   const bottomInset = Platform.OS === "web" ? 34 : insets.bottom;
   const isCompact = width < 390;
 
-  const headerY = useRef(new Animated.Value(-30)).current;
-  const headerOp = useRef(new Animated.Value(0)).current;
+  const [deselectedIds, setDeselectedIds] = useState<Set<string>>(new Set());
+
+  const headerY = useAnimatedValue(-30);
+  const headerOp = useAnimatedValue(0);
 
   useEffect(() => {
     setHasSeenCart(true);
@@ -105,56 +188,94 @@ export default function CartScreen() {
     return map;
   }, [books]);
 
-  const cartItems = useMemo(
+  const rawItems = useMemo<ResolvedCartItem[]>(
     () =>
-      cart
-        .map((item) => ({
-          ...item,
-          quantity: Math.max(1, Number(item.quantity) || 1),
-          book: booksById.get(item.bookId),
-        }))
-        .filter((item) => item.book),
+      cart.map((item) => ({
+        bookId: item.bookId,
+        quantity: Math.max(1, Number(item.quantity) || 1),
+        book: booksById.get(item.bookId),
+      })),
     [cart, booksById],
   );
+
+  const availableItems = useMemo(
+    () => rawItems.filter((i) => i.book && !i.book.isSold),
+    [rawItems],
+  );
+  const unavailableItems = useMemo(
+    () => rawItems.filter((i) => !i.book || i.book.isSold),
+    [rawItems],
+  );
+
   const isAllFreeSoftcopyCart = useMemo(
     () =>
-      cartItems.length > 0 &&
-      cartItems.every(({ book }) => (book ? isFreeSoftcopyPrice(book.price, book.isSoftcopy) : false)),
-    [cartItems],
+      availableItems.length > 0 &&
+      availableItems.every(({ book }) => isFreeSoftcopyPrice(book.price, book.isSoftcopy)),
+    [availableItems],
   );
   const displayCartTotal = isAllFreeSoftcopyCart ? "Free" : `Rs. ${cartTotal}`;
 
-  // Multi-seller detection: group cart items by seller
-  const sellerInfo = useMemo(() => {
-    const sellerMap = new Map<string, { name: string; count: number; bookIds: string[] }>();
-    for (const { book, bookId } of cartItems) {
-      if (!book) continue;
-      const sellerId = String(book.seller_id || book.sellerId || "").trim();
-      if (!sellerId) continue;
-      const existing = sellerMap.get(sellerId);
+  // Group available items by seller so a multi-seller cart can be checked out one seller at a
+  // time (mk_place_order only accepts a single seller and clears the whole cart server-side).
+  const sellerGroups = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; items: ResolvedCartItem[]; total: number }>();
+    for (const item of availableItems) {
+      const b = item.book;
+      const sid = String(b.seller_id || b.sellerId || "").trim() || "__unknown__";
+      const existing = map.get(sid);
+      const linePrice = isFreeSoftcopyPrice(b.price, b.isSoftcopy) ? 0 : b.price * item.quantity;
       if (existing) {
-        existing.count++;
-        existing.bookIds.push(bookId);
+        existing.items.push(item);
+        existing.total += linePrice;
       } else {
-        sellerMap.set(sellerId, {
-          name: String(book.seller_name || book.sellerName || "Seller"),
-          count: 1,
-          bookIds: [bookId],
+        map.set(sid, {
+          id: sid,
+          name: String(b.seller_name || b.sellerName || "Seller"),
+          items: [item],
+          total: linePrice,
         });
       }
     }
-    return {
-      sellers: Array.from(sellerMap.entries()).map(([id, info]) => ({ id, ...info })),
-      isMultiSeller: sellerMap.size > 1,
-      sellerCount: sellerMap.size,
-    };
-  }, [cartItems]);
-  const { isMultiSeller, sellers: uniqueSellers } = sellerInfo;
+    return Array.from(map.values());
+  }, [availableItems]);
+  const isMultiSeller = sellerGroups.length > 1;
+
+  const selectedAvailable = useMemo(
+    () => availableItems.filter((i) => !deselectedIds.has(i.bookId)),
+    [availableItems, deselectedIds],
+  );
+  const allSelected = availableItems.length > 0 && selectedAvailable.length === availableItems.length;
+
+  const totalSavings = useMemo(
+    () => availableItems.reduce((sum, { book, quantity }) => sum + ((book.originalPrice - book.price) * quantity), 0),
+    [availableItems],
+  );
+
+  const toggleSelect = useCallback((bookId: string) => {
+    setDeselectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(bookId)) next.delete(bookId); else next.add(bookId);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectAll = useCallback(() => {
+    setDeselectedIds((prev) => {
+      const anyDeselected = availableItems.some((i) => prev.has(i.bookId));
+      return anyDeselected ? new Set<string>() : new Set(availableItems.map((i) => i.bookId));
+    });
+  }, [availableItems]);
 
   async function handleRemove(bookId: string) {
     if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
       await removeFromCart(bookId);
+      setDeselectedIds((prev) => {
+        if (!prev.has(bookId)) return prev;
+        const next = new Set(prev);
+        next.delete(bookId);
+        return next;
+      });
       showToast("Item removed from cart", "info", 2000);
     } catch (error) {
       console.error("Failed to remove item from cart", error);
@@ -162,26 +283,102 @@ export default function CartScreen() {
     }
   }
 
+  async function handleChangeQty(bookId: string, nextQty: number) {
+    try {
+      await updateCartQuantity(bookId, nextQty);
+    } catch (error) {
+      console.error("Failed to update quantity", error);
+      showToast("Couldn't update quantity. Please try again.", "error", 2500);
+    }
+  }
+
+  function handleClearCart() {
+    if (rawItems.length === 0) return;
+    showAlert({
+      title: "Clear cart",
+      message: "Remove all items from your cart? This cannot be undone.",
+      type: "warning",
+      confirmText: "Clear cart",
+      cancelText: "Cancel",
+      onConfirm: async () => {
+        try {
+          await clearCart();
+          setDeselectedIds(new Set());
+          showToast("Cart cleared", "info", 2000);
+        } catch (error) {
+          console.error("Failed to clear cart", error);
+          showToast("Couldn't clear cart. Please try again.", "error", 2500);
+        }
+      },
+    });
+  }
+
+  function handleRemoveSelected() {
+    const ids = selectedAvailable.map((i) => i.bookId);
+    if (ids.length === 0) return;
+    showAlert({
+      title: "Remove selected",
+      message: `Remove ${ids.length} ${ids.length === 1 ? "item" : "items"} from your cart?`,
+      type: "warning",
+      confirmText: "Remove",
+      cancelText: "Cancel",
+      onConfirm: async () => {
+        if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        const results = await Promise.allSettled(ids.map((id) => removeFromCart(id)));
+        const failed = results.filter((r) => r.status === "rejected").length;
+        setDeselectedIds(new Set());
+        if (failed > 0) showToast(`${ids.length - failed} removed, ${failed} failed`, "error", 2500);
+        else showToast("Selected items removed", "info", 2000);
+      },
+    });
+  }
+
+  function goCheckout() {
+    router.push("/checkout");
+  }
+
   function handleCheckout() {
     // Login check disabled — allow guest checkout.
     if (isMultiSeller) {
       showAlert({
         title: "Multiple Sellers",
-        message: "Your cart has items from different sellers. Please keep items from only one seller to proceed.",
+        message: "Your cart has items from different sellers. Use “Checkout this seller” below to order from one seller at a time.",
         type: "warning",
         confirmText: "OK",
       });
       return;
     }
-    router.push("/checkout");
+    goCheckout();
   }
 
-  const totalSavings = useMemo(
-    () => cartItems.reduce((sum, { book, quantity }) => sum + ((book!.originalPrice - book!.price) * quantity), 0),
-    [cartItems],
-  );
+  function handleCheckoutSeller(group: { id: string; name: string; items: ResolvedCartItem[] }) {
+    if (!isMultiSeller) {
+      goCheckout();
+      return;
+    }
+    // Per-seller checkout: hand the target seller to the checkout screen, which calls
+    // mk_place_order_for_seller. That RPC clears only this seller's cart rows, so the other
+    // sellers' items stay in the cart — no destructive remove-others step. Requires a real
+    // seller uuid; if the id is hidden/unknown we fall back to the whole-cart checkout.
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(group.id);
+    if (!isUuid) {
+      goCheckout();
+      return;
+    }
+    router.push({ pathname: "/checkout", params: { seller: group.id, sellerName: group.name } });
+  }
 
-  if (cartItems.length === 0) {
+  if (cart.length > 0 && availableItems.length === 0 && unavailableItems.length === 0 && booksLoading) {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background, paddingTop: topInset + 18, paddingHorizontal: 16, gap: 14 }]}>
+        <ShimmerCard height={74} />
+        <ShimmerRows count={3} avatarSize={52} />
+        <ShimmerCard height={150} />
+      </View>
+    );
+  }
+
+  if (rawItems.length === 0) {
     return (
       <View style={[styles.emptyWrap, { paddingTop: topInset + 20, backgroundColor: colors.background }]}>
         <View style={[styles.emptyIconWrap, { backgroundColor: colors.gradientLight }]}>
@@ -201,7 +398,7 @@ export default function CartScreen() {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <LinearGradient
         colors={[colors.background, colors.gradientLight]}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
       <Animated.View style={[
         styles.header,
@@ -212,49 +409,107 @@ export default function CartScreen() {
           <Text style={[styles.title, { color: colors.textPrimary }]}>Cart</Text>
           <Text style={[styles.itemCount, { color: colors.textSecondary }]}>{cartCount} {cartCount === 1 ? "item" : "items"}</Text>
         </View>
-        <View style={[styles.totalChip, { backgroundColor: colors.primary + "18" }]}>
-          <Text style={[styles.totalChipText, { color: colors.primary }]}>{displayCartTotal}</Text>
+        <View style={styles.headerRight}>
+          <View style={[styles.totalChip, { backgroundColor: colors.primary + "18" }]}>
+            <Text style={[styles.totalChipText, { color: colors.primary }]}>{displayCartTotal}</Text>
+          </View>
+          <Pressable onPress={handleClearCart} hitSlop={8} style={styles.clearBtn} testID="clear-cart">
+            <Ionicons name="trash-outline" size={20} color={colors.textSecondary} />
+          </Pressable>
         </View>
       </Animated.View>
 
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: isCompact ? 12 : 16, paddingBottom: 120 + tabBarHeight + bottomInset, paddingTop: 14 }}
+        contentContainerStyle={{ paddingHorizontal: isCompact ? 12 : 16, paddingBottom: 120 + tabBarHeight + bottomInset, paddingTop: 14, ...centeredContent(r.width) }}
         showsVerticalScrollIndicator={false}
       >
-        {cartItems.map(({ book, bookId, quantity }, idx) => {
-          const rowKey = `cart-${bookId || book?.id || "item"}-${idx}`;
-          const targetBookId = bookId || book?.id || "";
-          return (
-          <AnimatedCartItem
-            key={rowKey}
-            book={book}
-            bookId={bookId}
-            quantity={quantity}
-            index={idx}
-            colors={colors}
-            onPress={() => targetBookId && router.push({ pathname: "/book/[id]", params: { id: targetBookId } })}
-            onRemove={() => targetBookId && handleRemove(targetBookId)}
-          />
-        )})}
+        {availableItems.length > 0 && (
+          <View style={styles.toolbar}>
+            <Pressable onPress={toggleSelectAll} style={styles.selectAll} hitSlop={6}>
+              <View style={[styles.checkbox, allSelected ? { backgroundColor: colors.primary, borderColor: colors.primary } : { borderColor: colors.border }]}>
+                {allSelected && <Ionicons name="checkmark" size={14} color="#fff" />}
+              </View>
+              <Text style={[styles.selectAllText, { color: colors.textSecondary }]}>
+                {allSelected ? "Deselect all" : "Select all"}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={handleRemoveSelected}
+              disabled={selectedAvailable.length === 0}
+              style={({ pressed }) => [
+                styles.removeSelectedBtn,
+                { borderColor: colors.border, opacity: selectedAvailable.length === 0 ? 0.4 : pressed ? 0.85 : 1 },
+              ]}
+            >
+              <Ionicons name="trash-outline" size={15} color={selectedAvailable.length === 0 ? colors.textTertiary : "#EF4444"} />
+              <Text style={[styles.removeSelectedText, { color: selectedAvailable.length === 0 ? colors.textTertiary : "#EF4444" }]}>
+                Remove{selectedAvailable.length > 0 ? ` (${selectedAvailable.length})` : ""}
+              </Text>
+            </Pressable>
+          </View>
+        )}
 
-        {isMultiSeller && (
-          <View style={styles.multiSellerWarning}>
-            <View style={styles.multiSellerHeader}>
-              <Ionicons name="warning" size={20} color="#DC2626" />
-              <Text style={styles.multiSellerTitle}>Multiple Sellers Detected</Text>
-            </View>
-            <Text style={styles.multiSellerDesc}>
-              You can only checkout items from one seller at a time. Remove items so all remaining items are from the same seller.
-            </Text>
-            <View style={styles.multiSellerList}>
-              {uniqueSellers.map((seller) => (
-                <View key={seller.id} style={styles.multiSellerRow}>
-                  <View style={styles.multiSellerDot} />
-                  <Text style={styles.multiSellerName}>{seller.name}</Text>
-                  <Text style={styles.multiSellerCount}>{seller.count} {seller.count === 1 ? "item" : "items"}</Text>
-                </View>
-              ))}
-            </View>
+        {sellerGroups.map((group) => (
+          <View key={`group-${group.id}`} style={{ marginBottom: 6 }}>
+            {isMultiSeller && (
+              <View style={styles.sellerHeader}>
+                <Ionicons name="storefront-outline" size={16} color={colors.primary} />
+                <Text style={[styles.sellerHeaderName, { color: colors.textPrimary }]} numberOfLines={1}>{group.name}</Text>
+                <Text style={[styles.sellerHeaderCount, { color: colors.textSecondary }]}>
+                  {group.items.length} {group.items.length === 1 ? "item" : "items"}
+                </Text>
+              </View>
+            )}
+            {group.items.map((item, idx) => {
+              const targetBookId = item.bookId || item.book?.id || "";
+              return (
+                <AnimatedCartItem
+                  key={`cart-${targetBookId}-${idx}`}
+                  item={item}
+                  index={idx}
+                  colors={colors}
+                  selected={!deselectedIds.has(item.bookId)}
+                  onSelect={() => toggleSelect(item.bookId)}
+                  onPress={() => targetBookId && router.push({ pathname: "/book/[id]", params: { id: targetBookId } })}
+                  onRemove={() => targetBookId && handleRemove(targetBookId)}
+                  onIncrease={() => targetBookId && handleChangeQty(targetBookId, item.quantity + 1)}
+                  onDecrease={() => targetBookId && handleChangeQty(targetBookId, item.quantity - 1)}
+                />
+              );
+            })}
+            {isMultiSeller && (
+              <Pressable
+                style={({ pressed }) => [styles.sellerCheckoutBtn, { backgroundColor: colors.primary, opacity: pressed ? 0.9 : 1 }]}
+                onPress={() => handleCheckoutSeller(group)}
+              >
+                <Text style={styles.sellerCheckoutText}>Checkout this seller · Rs. {group.total}</Text>
+                <Ionicons name="chevron-forward" size={18} color="#fff" />
+              </Pressable>
+            )}
+          </View>
+        ))}
+
+        {unavailableItems.length > 0 && (
+          <View style={{ marginTop: 6 }}>
+            <Text style={[styles.unavailableTitle, { color: colors.textSecondary }]}>Unavailable ({unavailableItems.length})</Text>
+            {unavailableItems.map((item, idx) => {
+              const targetBookId = item.bookId || item.book?.id || "";
+              return (
+                <AnimatedCartItem
+                  key={`unav-${targetBookId}-${idx}`}
+                  item={item}
+                  index={idx}
+                  colors={colors}
+                  unavailable
+                  selected={false}
+                  onSelect={() => {}}
+                  onPress={() => {}}
+                  onRemove={() => targetBookId && handleRemove(targetBookId)}
+                  onIncrease={() => {}}
+                  onDecrease={() => {}}
+                />
+              );
+            })}
           </View>
         )}
 
@@ -270,11 +525,11 @@ export default function CartScreen() {
             <Ionicons name="receipt-outline" size={18} color={colors.primary} />
             <Text style={[styles.summaryTitle, { color: colors.textPrimary }]}>Order Summary</Text>
           </View>
-          {cartItems.map(({ book, bookId, quantity }, idx) => (
+          {availableItems.map(({ book, bookId, quantity }, idx) => (
             <View key={`summary-${bookId || book?.id || "item"}-${idx}`} style={styles.summaryRow}>
-              <Text style={[styles.summaryBookName, { color: colors.textSecondary }]} numberOfLines={1}>{book!.title}</Text>
+              <Text style={[styles.summaryBookName, { color: colors.textSecondary }]} numberOfLines={1}>{book.title}</Text>
               <Text style={[styles.summaryBookPrice, { color: colors.textPrimary }]}>
-                {isFreeSoftcopyPrice(book!.price, book!.isSoftcopy) ? "Free" : `Rs. ${book!.price * quantity}`}
+                {isFreeSoftcopyPrice(book.price, book.isSoftcopy) ? "Free" : `Rs. ${book.price * quantity}`}
               </Text>
             </View>
           ))}
@@ -298,7 +553,7 @@ export default function CartScreen() {
           onPress={handleCheckout}
           disabled={isMultiSeller}
         >
-          <Text style={styles.checkoutBtnText}>{isMultiSeller ? "Remove items to checkout" : "Proceed to checkout"}</Text>
+          <Text style={styles.checkoutBtnText}>{isMultiSeller ? "Checkout one seller at a time" : "Proceed to checkout"}</Text>
         </Pressable>
       </View>
     </View>
@@ -313,35 +568,47 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 22, fontFamily: "Poppins_700Bold" },
   itemCount: { fontSize: 12, fontFamily: "Poppins_400Regular", marginTop: 2 },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 10 },
   totalChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14 },
   totalChipText: { fontSize: 16, fontFamily: "Poppins_700Bold" },
+  clearBtn: { padding: 6 },
+  toolbar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
+  selectAll: { flexDirection: "row", alignItems: "center", gap: 8 },
+  selectAllText: { fontSize: 13, fontFamily: "Poppins_500Medium" },
+  removeSelectedBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 12, borderWidth: 1 },
+  removeSelectedText: { fontSize: 13, fontFamily: "Poppins_600SemiBold" },
+  checkbox: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   cartItem: {
-    flexDirection: "row", borderRadius: 22, padding: 14, shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.14, shadowRadius: 10, elevation: 5, alignItems: "flex-start",
+    flexDirection: "row", alignItems: "center", borderRadius: 22, paddingVertical: 14, paddingLeft: 12, paddingRight: 14, shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.14, shadowRadius: 10, elevation: 5,
     borderWidth: 1, borderColor: "rgba(255,255,255,0.28)",
   },
+  selectWrap: { paddingRight: 8 },
+  itemBody: { flex: 1, flexDirection: "row", alignItems: "flex-start", minWidth: 0 },
   itemImageWrap: { width: 68, height: 90, borderRadius: 12, alignItems: "center", justifyContent: "center", marginRight: 14, overflow: "hidden" },
   itemImage: { width: "100%", height: "100%" },
-  itemInfo: { flex: 1, gap: 4 },
+  itemInfo: { flex: 1, gap: 4, minWidth: 0 },
   itemTitle: { fontSize: 14, fontFamily: "Poppins_600SemiBold", lineHeight: 20 },
   itemAuthor: { fontSize: 12, fontFamily: "Poppins_400Regular" },
   softBadge: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", backgroundColor: "#F3E8FF", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
   softBadgeText: { fontSize: 10, fontFamily: "Poppins_600SemiBold", color: "#7C3AED" },
+  unavailableBadge: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", backgroundColor: "#FEE2E2", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  unavailableBadgeText: { fontSize: 10, fontFamily: "Poppins_600SemiBold", color: "#DC2626" },
   conditionBadge: { alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
   conditionText: { fontSize: 11, fontFamily: "Poppins_600SemiBold" },
   priceRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 2 },
   itemPrice: { fontSize: 16, fontFamily: "Poppins_700Bold" },
   strikePrice: { fontSize: 11, color: "#9CA3AF", textDecorationLine: "line-through" },
-  itemQty: { fontSize: 12, fontFamily: "Poppins_500Medium" },
-  removeBtn: { padding: 6, marginLeft: 4 },
-  multiSellerWarning: { backgroundColor: "#FEF2F2", borderWidth: 1.5, borderColor: "#FCA5A5", borderRadius: 16, padding: 16, marginBottom: 14, gap: 10 },
-  multiSellerHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  multiSellerTitle: { fontSize: 15, fontFamily: "Poppins_700Bold", color: "#DC2626" },
-  multiSellerDesc: { fontSize: 12, fontFamily: "Poppins_400Regular", color: "#7F1D1D", lineHeight: 18 },
-  multiSellerList: { gap: 6, marginTop: 4 },
-  multiSellerRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  multiSellerDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#EF4444" },
-  multiSellerName: { flex: 1, fontSize: 13, fontFamily: "Poppins_600SemiBold", color: "#991B1B" },
-  multiSellerCount: { fontSize: 12, fontFamily: "Poppins_400Regular", color: "#B91C1C" },
+  itemActions: { alignItems: "center", gap: 8, marginLeft: 6 },
+  stepper: { flexDirection: "row", alignItems: "center", borderRadius: 12, borderWidth: 1, paddingHorizontal: 2 },
+  stepBtn: { paddingHorizontal: 8, paddingVertical: 4 },
+  stepValue: { fontSize: 14, fontFamily: "Poppins_600SemiBold", minWidth: 20, textAlign: "center" },
+  removeBtn: { padding: 6 },
+  sellerHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8, marginTop: 4 },
+  sellerHeaderName: { flex: 1, fontSize: 14, fontFamily: "Poppins_600SemiBold", minWidth: 0 },
+  sellerHeaderCount: { fontSize: 12, fontFamily: "Poppins_400Regular" },
+  sellerCheckoutBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 14, paddingVertical: 12, marginBottom: 12 },
+  sellerCheckoutText: { fontSize: 13, fontFamily: "Poppins_700Bold", color: "#fff" },
+  unavailableTitle: { fontSize: 13, fontFamily: "Poppins_600SemiBold", marginBottom: 8, marginTop: 4 },
   warningBox: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderRadius: 14, marginBottom: 12, backgroundColor: "#FEF3C7", borderWidth: 1, borderColor: "#FCD34D" },
   warningText: { flex: 1, fontSize: 12, fontFamily: "Poppins_500Medium", color: "#92400E", lineHeight: 17 },
   summaryCard: {
@@ -371,4 +638,3 @@ const styles = StyleSheet.create({
   browseBtn: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 28, paddingVertical: 14, borderRadius: 16, elevation: 4 },
   browseBtnText: { fontSize: 14, fontFamily: "Poppins_700Bold", color: "#fff" },
 });
-

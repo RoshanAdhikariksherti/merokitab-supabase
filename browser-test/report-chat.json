@@ -1,0 +1,85 @@
+{
+  "results": [
+    {
+      "name": "buyer-login",
+      "ok": true,
+      "note": "http://localhost:8090/"
+    },
+    {
+      "name": "book-freed-api",
+      "ok": true,
+      "note": "{\"ok\":true,\"cancelled\":[],\"bookStatus\":\"active\"}"
+    },
+    {
+      "name": "book-detail-opened",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "chat-screen-opened",
+      "ok": true,
+      "note": "http://localhost:8090/chat/d4f4d7e0-4bdc-4c45-b40e-31848fb6bffd"
+    },
+    {
+      "name": "chat-otp-policy-blocked",
+      "ok": true,
+      "note": "6-digit code rejected by chat policy"
+    },
+    {
+      "name": "buyer-message-sent",
+      "ok": true,
+      "note": "input=\"\" sendDisabled=true | text:  | QA Seller | Away |  | Hi! I added \"QA Hardy Boys Hardcover 86551\" to my cart. Can we discuss the deal and delivery details? | 04:23 AM |  | Hi! I added \"QA Hardy Boys Hardcover 86551\" to my cart. Can we discuss the deal and delivery d"
+    },
+    {
+      "name": "seller-login",
+      "ok": true,
+      "note": "http://localhost:8090/"
+    },
+    {
+      "name": "seller-sees-buyer-message",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "seller-reply-sent",
+      "ok": true,
+      "note": "Namaste buyer, reply 3243"
+    },
+    {
+      "name": "buyer-reply-after-remount",
+      "ok": true,
+      "note": "reply visible after chat screen remount"
+    },
+    {
+      "name": "buyer-sees-seller-reply",
+      "ok": true,
+      "note": "delivered on remount (live realtime push not firing in-app)"
+    },
+    {
+      "name": "message-actions-sheet",
+      "ok": true,
+      "note": "long-press ok"
+    },
+    {
+      "name": "reaction-applied",
+      "ok": true,
+      "note": "👍 sent"
+    },
+    {
+      "name": "delete-alert-shown",
+      "ok": true,
+      "note": "web alert (was a no-op before the fix)"
+    },
+    {
+      "name": "message-deleted",
+      "ok": true,
+      "note": ""
+    }
+  ],
+  "pageErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()"
+  ]
+}

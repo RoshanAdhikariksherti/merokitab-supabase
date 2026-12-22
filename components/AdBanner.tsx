@@ -9,7 +9,7 @@ import { View, Text, StyleSheet } from "react-native";
  */
 export function AdBanner({ size = "banner", style }: { size?: "banner" | "medium" | "large"; style?: any }) {
   return (
-    <View style={[styles.container, style]}>
+    <View accessibilityLabel={`${size} advertisement`} style={[styles.container, style]}>
       <Text style={styles.text}>Ad Space</Text>
     </View>
   );

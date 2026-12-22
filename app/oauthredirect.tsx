@@ -9,7 +9,7 @@ function firstParam(value: string | string[] | undefined) {
 }
 
 export default function OauthRedirectScreen() {
-  const { colors, completeGoogleOAuthCallback } = useSessionState();
+  const { colors, isLoggedIn, completeGoogleOAuthCallback } = useSessionState();
   const params = useLocalSearchParams<{
     code?: string | string[];
     id_token?: string | string[];
@@ -21,6 +21,13 @@ export default function OauthRedirectScreen() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (isLoggedIn) {
+      router.replace("/(tabs)");
+    }
+  }, [isLoggedIn]);
+
+  useEffect(() => {
+    if (isLoggedIn) return;
     if (hasStartedRef.current) return;
     hasStartedRef.current = true;
 
@@ -83,6 +90,7 @@ export default function OauthRedirectScreen() {
     })();
   }, [
     completeGoogleOAuthCallback,
+    isLoggedIn,
     params.code,
     params.id_token,
     params.access_token,

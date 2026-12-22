@@ -17,10 +17,9 @@ cat <<'HEADER'
 -- On a project that already applied some migrations, apply the individual files under
 -- supabase/migrations/ instead, so each step stays recorded.
 --
--- Nothing needs to exist beforehand: the script creates the public schema objects, the
--- auth.users bootstrap trigger, the RLS policies, the realtime publication and the four
--- Storage buckets. The Storage section runs as supabase_storage_admin because
--- storage.objects is owned by that role.
+-- Nothing needs to exist beforehand: the script creates the public schema objects,
+-- auth.users bootstrap trigger, RLS policies, Realtime publication, and RPCs. File media
+-- uses Cloudinary and stays outside this database schema.
 HEADER
 
 for file in "$REPO_ROOT"/supabase/migrations/20*.sql; do

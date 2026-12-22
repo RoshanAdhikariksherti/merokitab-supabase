@@ -1,5 +1,7 @@
-import '@testing-library/jest-native/extend-expect';
+import * as matchers from '@testing-library/react-native/matchers';
 import { Keyboard } from 'react-native';
+
+expect.extend(matchers);
 
 // Manual mock for expo-modules-core/src/Refs which often fails to resolve in jest-expo
 jest.mock('expo-modules-core/src/Refs', () => ({
@@ -32,7 +34,7 @@ jest.mock('expo-asset', () => ({
       localUri: 'mocked-local-uri',
     }),
   },
-}));
+}), { virtual: true });
 
 jest.mock('expo-constants', () => ({
   manifest: {},
@@ -50,6 +52,10 @@ jest.mock('expo-router', () => ({
     back: jest.fn(),
   },
   useSegments: () => [],
+  useFocusEffect: (callback: () => void) => {
+    const React = require('react');
+    React.useEffect(() => callback(), [callback]);
+  },
   useGlobalSearchParams: () => ({}),
   useLocalSearchParams: () => ({}),
   Stack: {
@@ -68,7 +74,7 @@ jest.mock('react-native-reanimated', () => {
 jest.mock('react-native/Libraries/EventEmitter/NativeEventEmitter');
 jest.mock('react-native-keyboard-controller', () => ({
   KeyboardProvider: ({ children }: { children: React.ReactNode }) => children,
-}));
+}), { virtual: true });
 
 // Mock Ionicons (to avoid font issues in tests)
 jest.mock('@expo/vector-icons', () => ({

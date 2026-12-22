@@ -1,0 +1,280 @@
+{
+  "results": [
+    {
+      "name": "qa-accounts-ready",
+      "ok": true,
+      "note": "{\"buyer\":{\"created\":false,\"ok\":true},\"seller\":{\"created\":false,\"ok\":true}}"
+    },
+    {
+      "name": "ui-login",
+      "ok": true,
+      "note": "Namaste, | QA Buyer 👋 |  |  |  |  | Complete your profile update | Add interests, university, and location to get better book recommendatio"
+    },
+    {
+      "name": "auth-home",
+      "ok": true,
+      "note": "Namaste, | QA Buyer 👋 |  |  |  |  | Complete your profile update | Add interests, university, and location to get better book recommendations. |  | Browse by Cate"
+    },
+    {
+      "name": "home-section: Recommended For You",
+      "ok": false
+    },
+    {
+      "name": "home-section: Softcopy Category",
+      "ok": true
+    },
+    {
+      "name": "home-section: Offers for You",
+      "ok": false
+    },
+    {
+      "name": "home-section: Top Sellers",
+      "ok": false
+    },
+    {
+      "name": "home-section: New Arrivals",
+      "ok": false
+    },
+    {
+      "name": "home-section: Browse by Category",
+      "ok": true
+    },
+    {
+      "name": "home-section: Near You",
+      "ok": false
+    },
+    {
+      "name": "auth-browse",
+      "ok": true,
+      "note": "Browse | 0 items |  |  | All | Fiction | Science | Education | Technology | Literature | Children | History | Self-Help | Softcopy | Ad Space |  | No books found | Clear filters |  | "
+    },
+    {
+      "name": "auth-browse-search",
+      "ok": true,
+      "note": "Browse | 0 items |  |  |  | All | Fiction | Science | Education | Technology | Literature | Children | History | Self-Help | Softcopy | Ad Space |  | No books found | Clear filters | "
+    },
+    {
+      "name": "auth-categories",
+      "ok": true,
+      "note": " | Browse by Category | Explore all categories and jump directly to results. |  |  | Fiction | 0 |  | Science | 0 |  | Education | 0 |  | Technology | 0 |  | Literature | 0 |  | Chil"
+    },
+    {
+      "name": "auth-profile",
+      "ok": true,
+      "note": " |  | Q | QA Buyer | qa.merokitab+buyer@gmail.com |  | Edit Profile | 0 | Listed | 0 | Orders | 0 | Chats | My Listings | Wishlist | Orders | Messages | No books listed yet. |  |  | Hom"
+    },
+    {
+      "name": "profile-tab: My Listings",
+      "ok": true
+    },
+    {
+      "name": "profile-tab: Wishlist",
+      "ok": true
+    },
+    {
+      "name": "profile-tab: Orders",
+      "ok": true
+    },
+    {
+      "name": "profile-tab: Messages",
+      "ok": true
+    },
+    {
+      "name": "profile-tab-click: Wishlist",
+      "ok": true
+    },
+    {
+      "name": "profile-tab-click: Orders",
+      "ok": true
+    },
+    {
+      "name": "profile-tab-click: Messages",
+      "ok": true
+    },
+    {
+      "name": "auth-wallet",
+      "ok": true,
+      "note": " | Wallet | Track earned points and donate to support students. | Available Points | 0 | Total Earning Points | 0 | Total Donated Points | 0 | Donation Entries | 0 | Donat"
+    },
+    {
+      "name": "wallet-section: Total Earning Points",
+      "ok": true
+    },
+    {
+      "name": "wallet-section: Total Donated Points",
+      "ok": true
+    },
+    {
+      "name": "wallet-section: Donation History",
+      "ok": true
+    },
+    {
+      "name": "wallet-section: Earning Point History",
+      "ok": true
+    },
+    {
+      "name": "auth-features",
+      "ok": true,
+      "note": "Earn Point | Collect points | 8 | Total Modules | 0 | Active Features | Earn Point or Collect points | Watch ad to earn or collect points | Ad Space |  | Video Ads | Video"
+    },
+    {
+      "name": "earn-module: Video Ads",
+      "ok": true
+    },
+    {
+      "name": "earn-module: Marketing Ads",
+      "ok": true
+    },
+    {
+      "name": "earn-module: Google Ads",
+      "ok": true
+    },
+    {
+      "name": "earn-module: Custom Ads",
+      "ok": true
+    },
+    {
+      "name": "earn-module: Affiliate Links",
+      "ok": true
+    },
+    {
+      "name": "earn-module: Referral Program",
+      "ok": true
+    },
+    {
+      "name": "earn-module: Sponsored Listing",
+      "ok": true
+    },
+    {
+      "name": "earn-module: Commission Support",
+      "ok": true
+    },
+    {
+      "name": "auth-notifications",
+      "ok": true,
+      "note": " | Notifications |  | No notifications | You'll be notified about orders, messages, and more"
+    },
+    {
+      "name": "auth-transactions",
+      "ok": true,
+      "note": " | Transaction History |  | 0 | Total | 0 | Completed | Rs. 0 | Total Spent |  | Print / Download Statement |  |  | No transactions yet | Your "
+    },
+    {
+      "name": "auth-settings",
+      "ok": true,
+      "note": " | Settings | Q | QA Buyer | qa.merokitab+buyer@gmail.com |  |  | APPEARANCE | Standard Themes |  | System |  | Light |  | Dark |  | Green |  | Blue |  | Purple |  | Pink |  | Red | Premium"
+    },
+    {
+      "name": "settings-section: Standard Themes",
+      "ok": true
+    },
+    {
+      "name": "settings-section: Premium Aether Themes",
+      "ok": true
+    },
+    {
+      "name": "settings-section: Account & Activity",
+      "ok": false
+    },
+    {
+      "name": "settings-section: About Mero Kitab",
+      "ok": true
+    },
+    {
+      "name": "settings-theme-switch",
+      "ok": true
+    },
+    {
+      "name": "settings-support-bot",
+      "ok": false,
+      "note": "input not found: Type your question..."
+    },
+    {
+      "name": "auth-edit-profile",
+      "ok": true,
+      "note": " | Edit Profile | Save | Q |  | Tap to change photo |  | BASIC INFORMATION | Full Name * |  | Email Address (read-only) |  | Phone Number * |  |  | Unverified Phone |  | Verify"
+    },
+    {
+      "name": "edit-profile-field: Full Name *",
+      "ok": true
+    },
+    {
+      "name": "edit-profile-field: Phone Number *",
+      "ok": true
+    },
+    {
+      "name": "edit-profile-field: About You",
+      "ok": true
+    },
+    {
+      "name": "edit-profile-field: Education",
+      "ok": true
+    },
+    {
+      "name": "edit-profile-field: Book Interests",
+      "ok": false
+    },
+    {
+      "name": "edit-profile-field: Gender",
+      "ok": false
+    },
+    {
+      "name": "edit-profile-field: Address / City",
+      "ok": true
+    },
+    {
+      "name": "verify-phone-screen",
+      "ok": true,
+      "note": " | Phone & WhatsApp Verification |  | Secure your MeroKitab account | Verified phone numbers get verified "
+    },
+    {
+      "name": "auth-sell-form",
+      "ok": true,
+      "note": "Sell | Turn your old books into someone's new story. | Book Photo |  | Tap to upload book cover | JPG, JPEG, PNG, WebP (Max 10MB) | Book Details | Book Title * | Aut"
+    },
+    {
+      "name": "sell-form-part: Book Photo",
+      "ok": true
+    },
+    {
+      "name": "sell-form-part: Book Details",
+      "ok": true
+    },
+    {
+      "name": "sell-form-part: Seller Location",
+      "ok": true
+    },
+    {
+      "name": "sell-form-part: Negotiable",
+      "ok": true
+    },
+    {
+      "name": "sell-form-part: Softcopy",
+      "ok": true
+    },
+    {
+      "name": "sell-form-part: Upload PDF File",
+      "ok": false
+    },
+    {
+      "name": "sell-form-part: Detect Exact Location",
+      "ok": true
+    },
+    {
+      "name": "auth-cart",
+      "ok": true,
+      "note": " | Your cart is empty | Browse books and add them to your cart |  | Browse |  |  | Home |  |  | Browse |  |  |  |  | Car"
+    },
+    {
+      "name": "auth-checkout-guard",
+      "ok": true,
+      "note": " | Checkout | Order Summary | Total | Rs. 0 |  | Delivery arrangements will be made between you and the seller. Contact number wil"
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()"
+  ],
+  "pageErrors": [],
+  "failedRequests": []
+}

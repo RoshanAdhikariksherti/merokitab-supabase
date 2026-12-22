@@ -42,7 +42,14 @@ export async function runRewardedAd(): Promise<boolean | "SDK_MISSING" | "TIMEOU
         let unsubError: () => void;
 
         const cleanup = () => {
-            clearTimeout(timeout);
+            if (loadTimer) {
+                clearTimeout(loadTimer);
+                loadTimer = null;
+            }
+            if (showTimer) {
+                clearTimeout(showTimer);
+                showTimer = null;
+            }
             try {
                 if (unsubLoaded) unsubLoaded();
                 if (unsubReward) unsubReward();
@@ -53,7 +60,10 @@ export async function runRewardedAd(): Promise<boolean | "SDK_MISSING" | "TIMEOU
             }
         };
 
-        const timeout = setTimeout(() => {
+        // This timer guards the *load* phase only. It used to stay armed while the ad played, so
+        // any rewarded ad watched for more than 15 s resolved as TIMEOUT and cleanup() removed the
+        // EARNED_REWARD listener before the reward arrived — the user watched the ad for nothing.
+        let loadTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
             if (!isResolved) {
                 console.warn("Rewarded ad load timed out after 15s");
                 cleanup();
@@ -61,6 +71,7 @@ export async function runRewardedAd(): Promise<boolean | "SDK_MISSING" | "TIMEOU
                 resolve("TIMEOUT");
             }
         }, 15000);
+        let showTimer: ReturnType<typeof setTimeout> | null = null;
 
         try {
             const ad = RewardedAd.createForAdRequest(adUnitId, {
@@ -70,6 +81,20 @@ export async function runRewardedAd(): Promise<boolean | "SDK_MISSING" | "TIMEOU
             unsubLoaded = ad.addAdEventListener(RewardedAdEventType.LOADED, async () => {
                 if (isResolved) return;
                 if (__DEV__) console.log("Rewarded ad loaded, showing now...");
+                if (loadTimer) {
+                    clearTimeout(loadTimer);
+                    loadTimer = null;
+                }
+                // Separate, generous safety net for a presentation that never resolves. It
+                // resolves with the reward flag instead of discarding it.
+                showTimer = setTimeout(() => {
+                    if (!isResolved) {
+                        console.warn("Rewarded ad presentation did not close, resolving with reward state");
+                        cleanup();
+                        isResolved = true;
+                        resolve(rewarded);
+                    }
+                }, 120000);
                 try {
                     await ad.show();
                 } catch (e) {

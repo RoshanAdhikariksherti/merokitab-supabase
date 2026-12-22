@@ -1,0 +1,64 @@
+{
+  "results": [
+    {
+      "name": "buyer-login",
+      "ok": true,
+      "note": "http://localhost:8090/"
+    },
+    {
+      "name": "transactions-screen",
+      "ok": true,
+      "note": "http://localhost:8090/transactions"
+    },
+    {
+      "name": "summary-total-card",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "summary-completed-card",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "summary-total-spent",
+      "ok": true,
+      "note": "present"
+    },
+    {
+      "name": "order-cards-listed",
+      "ok": true,
+      "note": "8 order cards"
+    },
+    {
+      "name": "order-status-badge",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "payment-method-shown",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "statement-modal-opened",
+      "ok": true,
+      "note": "Print / Download Statement | modal: open"
+    },
+    {
+      "name": "print-statement-handled",
+      "ok": true,
+      "note": "clicked: true | no visible toast"
+    },
+    {
+      "name": "download-statement-handled",
+      "ok": true,
+      "note": "clicked: true | no visible toast"
+    }
+  ],
+  "pageErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 401 ()"
+  ]
+}

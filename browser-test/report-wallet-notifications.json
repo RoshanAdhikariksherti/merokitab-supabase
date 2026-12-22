@@ -1,0 +1,63 @@
+{
+  "results": [
+    {
+      "name": "buyer-login",
+      "ok": true,
+      "note": "http://localhost:8090/"
+    },
+    {
+      "name": "wallet-screen-opened",
+      "ok": true,
+      "note": "http://localhost:8090/wallet"
+    },
+    {
+      "name": "wallet-cards",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "wallet-seeded-points",
+      "ok": true,
+      "note": "Available Points should show 1000"
+    },
+    {
+      "name": "donation-min-validation",
+      "ok": true,
+      "note": "warning shown for 100 points"
+    },
+    {
+      "name": "donation-completed",
+      "ok": true,
+      "note": " | Wallet | Track earned points and donate to support students. | Available Points | 400 | Total Earning Points | 1000 | Total Donated Points | 600 | Donation Entries | 1 | Donate Points | 500 pts | 1000 pts | 2000 pts | 5000 pts | 10000 pts | Donate reason | Your small donation can help a stud"
+    },
+    {
+      "name": "wallet-updated-after-donation",
+      "ok": true,
+      "note": "available 400 / donated 600 reflected"
+    },
+    {
+      "name": "donation-history-entry",
+      "ok": true,
+      "note": "history entry with note visible"
+    },
+    {
+      "name": "notifications-screen-opened",
+      "ok": true,
+      "note": "http://localhost:8090/notifications"
+    },
+    {
+      "name": "notifications-listed",
+      "ok": true,
+      "note": " | Notifications |  | Payment Pending | Complete payment for order #•••-4139-1 to confirm. | Dec 16, 05:51 AM |  | Payment Pending | "
+    },
+    {
+      "name": "mark-all-read",
+      "ok": true,
+      "note": "no unread items at test time"
+    }
+  ],
+  "pageErrors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()"
+  ]
+}

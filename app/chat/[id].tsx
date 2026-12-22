@@ -4,7 +4,9 @@ import {
   Platform, Pressable, StyleSheet,
   Text, TextInput, View, Modal, Alert, Keyboard, Share
 } from "react-native";
-import { useLocalSearchParams, router } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
+import { safeBack } from "@/lib/navigation";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
@@ -17,6 +19,10 @@ import {
 } from "@/context/AppContext";
 import type { ThemeColors, ThemeName } from "@/constants/colors";
 import { optimizeImageForUpload } from "@/lib/media-optimizer";
+import { redactSensitiveText } from "@/lib/redact";
+import { checkChatMessagePolicy } from "@/lib/chat-policy";
+import { Shimmer, ShimmerAvatar, ShimmerRows } from "@/components/Shimmer";
+import { useAnimatedValue } from "@/hooks/useAnimatedValue";
 
 const IMAGE_MEDIA_TYPE = ["images"] as ImagePicker.MediaType[];
 const ALLOWED_IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
@@ -50,6 +56,127 @@ function shareTextForMessage(message: ChatMessage, otherUserName: string) {
   }
   return message.text || "Message";
 }
+
+/** Timestamp formatting is memoized per row — toLocaleTimeString is costly on Android. */
+function formatMessageClock(timestamp: string) {
+  const parsed = new Date(timestamp);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/**
+ * Animated "typing..." dots with their own ticker.
+ * The dots used to live in the screen state, so every 350 ms tick re-rendered the header, the
+ * composer and the entire message list. Isolating the ticker keeps the list untouched.
+ */
+const TypingDotsText = React.memo(function TypingDotsText({ style }: { style?: object }) {
+  const [dotCount, setDotCount] = useState(1);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setDotCount((prev) => (prev >= 3 ? 1 : prev + 1));
+    }, 350);
+    return () => clearInterval(timer);
+  }, []);
+  return <Text style={style}>{"typing" + ".".repeat(dotCount)}</Text>;
+});
+
+type ChatMessageRowProps = {
+  item: ChatMessage;
+  chatUi: ChatUiTokens;
+  otherUserAvatar?: string;
+  myUserId?: string;
+  onSelect: (message: ChatMessage) => void;
+};
+
+const ChatMessageRow = React.memo(
+  function ChatMessageRow({ item, chatUi, otherUserAvatar, myUserId, onSelect }: ChatMessageRowProps) {
+    const isMe = item.senderId === "me";
+    const isTemp = item.id.startsWith("temp-");
+    const statusIcon = item.isRead ? "checkmark-done" : isTemp ? "checkmark" : "checkmark-done";
+    const statusColor = item.isRead ? chatUi.primary : chatUi.textSub;
+    const myReaction = myUserId && item.reactionByUser ? item.reactionByUser[myUserId] : undefined;
+    const clock = formatMessageClock(item.timestamp);
+
+    return (
+      <View style={[styles.msgRow, isMe ? styles.rowMe : styles.rowOther]}>
+        {!isMe && (
+          <View style={[styles.msgAvatarWrap, { borderColor: chatUi.avatarRing }]}>
+            <Image source={{ uri: otherUserAvatar }} style={styles.msgAvatar} />
+            <View style={[styles.avatarMiniDot, { backgroundColor: chatUi.online }]} />
+          </View>
+        )}
+        <Pressable
+          onLongPress={() => onSelect(item)}
+          delayLongPress={250}
+          style={[
+            styles.bubble,
+            isMe ? styles.bubbleMe : styles.bubbleOther,
+            { shadowColor: chatUi.shadow, backgroundColor: isMe ? chatUi.userBubble : chatUi.otherBubble },
+            item.type === "image" && { padding: 6, borderRadius: 20 },
+            item.isDeleted && styles.deletedBubble,
+          ]}
+        >
+          {item.replyPreview ? (
+            <View style={[styles.replyPreview, { borderLeftColor: chatUi.primaryLight }]}>
+              <Ionicons name="return-up-back-outline" size={13} color={chatUi.textSub} />
+              <Text numberOfLines={1} style={[styles.replyPreviewText, { color: chatUi.textSub }]}>
+                {item.replyPreview}
+              </Text>
+            </View>
+          ) : null}
+          {item.type === "image" && item.imageUrl ? (
+            <Image source={{ uri: item.imageUrl }} style={styles.chatImage} resizeMode="cover" />
+          ) : null}
+          {item.text && item.text !== "Photo" && item.text !== "[Image]" ? (
+            <Text style={[
+              styles.bubbleText,
+              { color: chatUi.textMain, paddingHorizontal: item.type === "image" ? 6 : 0 },
+              item.isDeleted && styles.deletedText,
+            ]}>
+              {item.text}
+            </Text>
+          ) : null}
+          {item.editedAt && !item.isDeleted ? (
+            <Text style={[styles.editedTag, { color: chatUi.textSub }]}>edited</Text>
+          ) : null}
+          {item.type === "image" && (item.originalSize || item.compressedSize) ? (
+            <Text style={[styles.imageMeta, { color: chatUi.textSub }]}>
+              {formatFileSize(item.originalSize)} {"->"} {formatFileSize(item.compressedSize)}
+            </Text>
+          ) : null}
+          {item.reactions && item.reactions.length > 0 ? (
+            <View style={styles.reactionRow}>
+              {item.reactions.map((reaction) => (
+                <View
+                  key={item.id + "-" + reaction.emoji}
+                  style={[
+                    styles.reactionChip,
+                    myReaction === reaction.emoji && {
+                      borderColor: chatUi.primaryLight,
+                      backgroundColor: chatUi.primary + "22",
+                    },
+                  ]}
+                >
+                  <Text style={styles.reactionChipText}>{reaction.emoji} {reaction.count}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          <View style={styles.bubbleFooter}>
+            <Text style={[styles.bubbleTime, { color: chatUi.textSub }]}>{clock}</Text>
+            {isMe && <Ionicons name={statusIcon} size={14} color={statusColor} style={{ marginLeft: 4 }} />}
+          </View>
+        </Pressable>
+      </View>
+    );
+  },
+  (prev, next) =>
+    prev.item === next.item &&
+    prev.chatUi === next.chatUi &&
+    prev.otherUserAvatar === next.otherUserAvatar &&
+    prev.myUserId === next.myUserId &&
+    prev.onSelect === next.onSelect,
+);
 
 type ChatUiTokens = {
   bgGradient: [string, string, string];
@@ -111,12 +238,13 @@ export default function ChatDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const {
-    chats, sendMessage, sendImageMessage, editMessage,
+    chats, refreshChats, sendMessage, sendImageMessage, editMessage,
     deleteMessage, reactToMessage, forwardMessage,
     markChatAsRead, setChatTyping,
   } = useChatsState();
   const { colors, theme, profile } = useSessionState();
-  const { showToast } = useMUI();
+  const r = useResponsive();
+  const { showToast, showAlert } = useMUI();
   const chatUi = useMemo(() => buildChatTokens(colors, theme), [colors, theme]);
 
   const [text, setText] = useState("");
@@ -127,7 +255,6 @@ export default function ChatDetailScreen() {
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   const [showForwardPicker, setShowForwardPicker] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
-  const [typingDotCount, setTypingDotCount] = useState(1);
 
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const markedChatRef = useRef<string | null>(null);
@@ -137,7 +264,20 @@ export default function ChatDetailScreen() {
   const typingStartedRef = useRef(false);
 
   const chat = useMemo(() => chats.find((c) => c.id === id), [chats, id]);
-  const typingName = useChatTyping(chat?.id);
+
+  // A notification tap (or any deep link) can target a thread the list has not loaded yet.
+  // Without this the screen would sit on a spinner forever; one refresh resolves it.
+  const threadLookupRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!id || chat) return;
+    if (threadLookupRef.current === id) return;
+    threadLookupRef.current = id;
+    void refreshChats?.().catch(() => {});
+  }, [chat, id, refreshChats]);
+  // Destructured so hook dependency arrays reference a stable primitive instead of an optional
+  // chain. That keeps the React Compiler from bailing out of this screen.
+  const chatId = chat?.id;
+  const typingName = useChatTyping(chatId);
 
   // Pagination: Show only the most recent "scrollable" data initially
   const [displayLimit, setDisplayLimit] = useState(25);
@@ -151,30 +291,23 @@ export default function ChatDetailScreen() {
     [chats, chat?.id],
   );
 
-  useEffect(() => {
-    if (!typingName) return;
-    const timer = setInterval(() => {
-      setTypingDotCount((prev) => (prev >= 3 ? 1 : prev + 1));
-    }, 350);
-    return () => clearInterval(timer);
-  }, [typingName]);
-
   // Mark as read
   useEffect(() => {
-    if (!chat?.id) return;
-    if (markedChatRef.current === chat.id) return;
-    markedChatRef.current = chat.id;
+    if (!chatId) return;
+    if (markedChatRef.current === chatId) return;
+    markedChatRef.current = chatId;
     void (async () => {
-      try { await markChatAsRead(chat.id, { limit: displayLimit }); } catch { /* ignore */ }
+      try { await markChatAsRead(chatId, { limit: displayLimit }); } catch { /* ignore */ }
     })();
-  }, [chat?.id, markChatAsRead, displayLimit]);
+  }, [chatId, markChatAsRead, displayLimit]);
 
   // Initialize popup dedupe ref only when opening a different chat thread.
   useEffect(() => {
-    if (!chat?.id) return;
-    popupMessageIdRef.current = chat.messages[chat.messages.length - 1]?.id || null;
+    const messages = chat?.messages || [];
+    popupMessageIdRef.current = messages[messages.length - 1]?.id || null;
+    // Intentionally keyed on the thread only: reopening the same thread must not re-announce.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chat?.id]);
+  }, [chatId]);
 
   useEffect(() => {
     const messages = chat?.messages || [];
@@ -183,7 +316,7 @@ export default function ChatDetailScreen() {
     if (popupMessageIdRef.current === latest.id) return;
     popupMessageIdRef.current = latest.id;
     showToast(
-      latest.type === "image" ? "Photo received" : latest.text || "New message",
+      latest.type === "image" ? "Photo received" : redactSensitiveText(latest.text) || "New message",
       "info",
       2800,
       `New message from ${chat?.otherUserName || "User"}`,
@@ -201,36 +334,42 @@ export default function ChatDetailScreen() {
   }, [displayMessages]);
 
   const stopTypingSignal = useCallback(() => {
-    if (!chat?.id) return;
+    if (!chatId) return;
     if (typingTimeoutRef.current) { clearTimeout(typingTimeoutRef.current); typingTimeoutRef.current = null; }
-    if (typingStartedRef.current) { setChatTyping(chat.id, false); typingStartedRef.current = false; }
-  }, [chat?.id, setChatTyping]);
+    if (typingStartedRef.current) { setChatTyping(chatId, false); typingStartedRef.current = false; }
+  }, [chatId, setChatTyping]);
 
   useEffect(() => {
     return () => {
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-      if (chat?.id && typingStartedRef.current) {
-        setChatTyping(chat.id, false);
+      if (chatId && typingStartedRef.current) {
+        setChatTyping(chatId, false);
         typingStartedRef.current = false;
       }
     };
-  }, [chat?.id, setChatTyping]);
+  }, [chatId, setChatTyping]);
 
   const onTextChanged = useCallback((next: string) => {
     setText(next);
-    if (!chat?.id) return;
+    if (!chatId) return;
     if (!next.trim()) { stopTypingSignal(); return; }
-    if (!typingStartedRef.current) { setChatTyping(chat.id, true); typingStartedRef.current = true; }
+    if (!typingStartedRef.current) { setChatTyping(chatId, true); typingStartedRef.current = true; }
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => {
-      if (chat?.id && typingStartedRef.current) { setChatTyping(chat.id, false); typingStartedRef.current = false; }
+      if (typingStartedRef.current) { setChatTyping(chatId, false); typingStartedRef.current = false; }
     }, 1500);
-  }, [chat?.id, setChatTyping, stopTypingSignal]);
+  }, [chatId, setChatTyping, stopTypingSignal]);
 
   async function onSend() {
     if (!chat?.id || !text.trim() || sending) return;
     const content = text.trim();
-    stopTypingSignal(); setSending(true);
+    stopTypingSignal();
+    const policy = checkChatMessagePolicy(content);
+    if (!policy.allowed) {
+      showToast(policy.message, "error", 3800);
+      return;
+    }
+    setSending(true);
     try {
       if (editingMessage) {
         await editMessage(chat.id, editingMessage.id, content);
@@ -243,8 +382,8 @@ export default function ChatDetailScreen() {
       setText("");
       // Force scroll to bottom after sending
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
-    } catch {
-      showToast("Message could not be sent.", "error");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Message could not be sent.", "error");
     } finally { setSending(false); }
   }
 
@@ -415,33 +554,40 @@ export default function ChatDetailScreen() {
       setShowForwardPicker(false);
       setSelectedMessage(null);
       showToast("Message forwarded", "success", 2200);
-    } catch {
-      showToast("Forward failed.", "error");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Forward failed.", "error");
     } finally {
       setActionBusy(false);
     }
   }
 
-  const keyboardAnim = useRef(new Animated.Value(0)).current;
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  const keyboardAnim = useAnimatedValue(0);
 
   useEffect(() => {
     const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
     const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
 
     const showSub = Keyboard.addListener(showEvent, (e) => {
-      const kbHeight = e.endCoordinates.height;
-      Animated.timing(keyboardAnim, {
-        toValue: kbHeight,
-        duration: Platform.OS === "ios" ? 250 : 200,
-        useNativeDriver: false,
-      }).start();
+      setIsKeyboardVisible(true);
+      if (Platform.OS === "ios") {
+        const kbHeight = e.endCoordinates.height;
+        Animated.timing(keyboardAnim, {
+          toValue: kbHeight,
+          duration: 250,
+          useNativeDriver: false,
+        }).start();
+      }
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
-      Animated.timing(keyboardAnim, {
-        toValue: 0,
-        duration: Platform.OS === "ios" ? 250 : 150,
-        useNativeDriver: false,
-      }).start();
+      setIsKeyboardVisible(false);
+      if (Platform.OS === "ios") {
+        Animated.timing(keyboardAnim, {
+          toValue: 0,
+          duration: 250,
+          useNativeDriver: false,
+        }).start();
+      }
     });
     return () => {
       showSub.remove();
@@ -455,7 +601,38 @@ export default function ChatDetailScreen() {
     }
   };
 
-  if (!chat) return <View style={styles.centered}><ActivityIndicator color={chatUi.primary} /></View>;
+  const handleSelectMessage = useCallback((message: ChatMessage) => {
+    setSelectedMessage(message);
+    setShowForwardPicker(false);
+  }, []);
+
+  const renderMessage = useCallback(
+    ({ item }: { item: ChatMessage }) => (
+      <ChatMessageRow
+        item={item}
+        chatUi={chatUi}
+        otherUserAvatar={chat?.otherUserAvatar}
+        myUserId={profile.id}
+        onSelect={handleSelectMessage}
+      />
+    ),
+    [chat?.otherUserAvatar, chatUi, handleSelectMessage, profile.id],
+  );
+
+  if (!chat) {
+    return (
+      <View style={[styles.centered, { padding: 20, justifyContent: "flex-start", paddingTop: insets.top + 60 }]}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 22 }}>
+          <ShimmerAvatar size={44} />
+          <View style={{ flex: 1, gap: 8 }}>
+            <Shimmer width="55%" height={14} borderRadius={6} />
+            <Shimmer width="30%" height={10} borderRadius={6} />
+          </View>
+        </View>
+        <ShimmerRows count={6} avatarSize={36} />
+      </View>
+    );
+  }
 
   // Calculate input bar total height for FlatList bottom padding
   const INPUT_BAR_HEIGHT = 76;
@@ -472,7 +649,7 @@ export default function ChatDetailScreen() {
           tint="light"
           style={[styles.headerGlass, { borderColor: chatUi.glassBorder, backgroundColor: chatUi.headerBg }]}
         >
-          <Pressable onPress={() => router.back()} style={styles.backBtn}>
+          <Pressable onPress={() => safeBack()} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={24} color={chatUi.textMain} />
           </Pressable>
           <View style={styles.headerUser}>
@@ -483,7 +660,9 @@ export default function ChatDetailScreen() {
             <View style={styles.headerText}>
               <Text style={[styles.headerName, { color: chatUi.textMain }]}>{chat.otherUserName}</Text>
               <Text style={[styles.headerStatus, { color: chatUi.textSub }]}>
-                {typingName ? `typing${".".repeat(typingDotCount)}` : (chat.otherUserOnline ? "Online" : "Away")}
+                {typingName
+                  ? <TypingDotsText style={[styles.headerStatus, { color: chatUi.textSub }]} />
+                  : (chat.otherUserOnline ? "Online" : "Away")}
               </Text>
             </View>
           </View>
@@ -503,7 +682,7 @@ export default function ChatDetailScreen() {
         data={displayMessages}
         keyExtractor={(m) => m.id}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: INPUT_BAR_HEIGHT + bottomSafe + 10 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: INPUT_BAR_HEIGHT + bottomSafe + 10, ...centeredContent(r.width) }}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         removeClippedSubviews={true}
@@ -520,102 +699,14 @@ export default function ChatDetailScreen() {
             </View>
           ) : null
         }
-        renderItem={({ item }) => {
-          const isMe = item.senderId === "me";
-          const isTemp = item.id.startsWith("temp-");
-          const statusIcon = item.isRead
-            ? "checkmark-done"
-            : isTemp
-              ? "checkmark"
-              : "checkmark-done";
-          const statusColor = item.isRead ? chatUi.primary : chatUi.textSub;
-          const myReaction = profile.id && item.reactionByUser
-            ? item.reactionByUser[profile.id]
-            : undefined;
-
-          return (
-            <View style={[styles.msgRow, isMe ? styles.rowMe : styles.rowOther]}>
-              {!isMe && (
-                <View style={[styles.msgAvatarWrap, { borderColor: chatUi.avatarRing }]}>
-                  <Image source={{ uri: chat.otherUserAvatar }} style={styles.msgAvatar} />
-                  <View style={[styles.avatarMiniDot, { backgroundColor: chatUi.online }]} />
-                </View>
-              )}
-              <Pressable
-                onLongPress={() => {
-                  setSelectedMessage(item);
-                  setShowForwardPicker(false);
-                }}
-                delayLongPress={250}
-                style={[
-                  styles.bubble,
-                  isMe ? styles.bubbleMe : styles.bubbleOther,
-                  { shadowColor: chatUi.shadow, backgroundColor: isMe ? chatUi.userBubble : chatUi.otherBubble },
-                  item.type === "image" && { padding: 6, borderRadius: 20 },
-                  item.isDeleted && styles.deletedBubble,
-                ]}
-              >
-                {item.replyPreview ? (
-                  <View style={[styles.replyPreview, { borderLeftColor: chatUi.primaryLight }]}>
-                    <Ionicons name="return-up-back-outline" size={13} color={chatUi.textSub} />
-                    <Text numberOfLines={1} style={[styles.replyPreviewText, { color: chatUi.textSub }]}>
-                      {item.replyPreview}
-                    </Text>
-                  </View>
-                ) : null}
-                {item.type === "image" && item.imageUrl ? (
-                  <Image source={{ uri: item.imageUrl }} style={styles.chatImage} resizeMode="cover" />
-                ) : null}
-                {item.text && item.text !== "Photo" && item.text !== "[Image]" ? (
-                  <Text style={[
-                    styles.bubbleText,
-                    { color: chatUi.textMain, paddingHorizontal: item.type === "image" ? 6 : 0 },
-                    item.isDeleted && styles.deletedText,
-                  ]}>
-                    {item.text}
-                  </Text>
-                ) : null}
-                {item.editedAt && !item.isDeleted ? (
-                  <Text style={[styles.editedTag, { color: chatUi.textSub }]}>edited</Text>
-                ) : null}
-                {item.type === "image" && (item.originalSize || item.compressedSize) ? (
-                  <Text style={[styles.imageMeta, { color: chatUi.textSub }]}>
-                    {formatFileSize(item.originalSize)} {"->"} {formatFileSize(item.compressedSize)}
-                  </Text>
-                ) : null}
-                {item.reactions && item.reactions.length > 0 ? (
-                  <View style={styles.reactionRow}>
-                    {item.reactions.map((reaction) => (
-                      <View
-                        key={`${item.id}-${reaction.emoji}`}
-                        style={[
-                          styles.reactionChip,
-                          myReaction === reaction.emoji && { borderColor: chatUi.primaryLight, backgroundColor: `${chatUi.primary}22` },
-                        ]}
-                      >
-                        <Text style={styles.reactionChipText}>{reaction.emoji} {reaction.count}</Text>
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
-                <View style={styles.bubbleFooter}>
-                  <Text style={[styles.bubbleTime, { color: chatUi.textSub }]}>
-                    {new Date(item.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                  </Text>
-                  {isMe && <Ionicons name={statusIcon} size={14} color={statusColor} style={{ marginLeft: 4 }} />}
-                </View>
-              </Pressable>
-            </View>
-          );
-        }}
+        renderItem={renderMessage}
         showsVerticalScrollIndicator={false}
-        onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
       />
 
       {typingName ? (
         <View style={styles.typingWrap}>
           <View style={[styles.typingBubble, { backgroundColor: chatUi.otherBubble, borderColor: chatUi.glassBorder }]}>
-            <Text style={[styles.typingText, { color: chatUi.textSub }]}>typing{".".repeat(typingDotCount)}</Text>
+            <TypingDotsText style={[styles.typingText, { color: chatUi.textSub }]} />
           </View>
         </View>
       ) : null}
@@ -648,7 +739,7 @@ export default function ChatDetailScreen() {
       */}
       <Animated.View style={[
         styles.inputContainer,
-        { bottom: keyboardAnim, paddingBottom: bottomSafe }
+        { bottom: Platform.OS === "ios" ? keyboardAnim : 0, paddingBottom: isKeyboardVisible ? 8 : bottomSafe }
       ]}>
         <BlurView intensity={30} tint="light" style={[styles.inputGlass, { borderColor: chatUi.glassBorder, backgroundColor: chatUi.inputBg }]}>
           <Pressable onPress={onPickImage} style={styles.inputUtil} disabled={uploadingImage || sending}>
@@ -671,7 +762,7 @@ export default function ChatDetailScreen() {
             editable={!sending && !uploadingImage}
           />
 
-          <Pressable onPress={onSend} style={styles.sendBtnWrap} disabled={!text.trim() || sending || uploadingImage}>
+          <Pressable testID="chat-send-button" onPress={onSend} style={styles.sendBtnWrap} disabled={!text.trim() || sending || uploadingImage}>
             <LinearGradient colors={[chatUi.primaryLight, chatUi.primaryDark]} style={[styles.sendBtnGlow, { shadowColor: chatUi.primary }]}>
               {sending ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="send" size={20} color="#FFF" />}
             </LinearGradient>
@@ -735,10 +826,15 @@ export default function ChatDetailScreen() {
               <Pressable
                 style={[styles.actionRow, styles.actionDangerRow]}
                 onPress={() => {
-                  Alert.alert("Delete message", "Delete this message?", [
-                    { text: "Cancel", style: "cancel" },
-                    { text: "Delete", style: "destructive", onPress: () => { void deleteSelectedMessage(); } },
-                  ]);
+                  // react-native-web's Alert is a no-op; the in-app dialog works everywhere.
+                  showAlert({
+                    title: "Delete message",
+                    message: "Delete this message?",
+                    type: "warning",
+                    confirmText: "Delete",
+                    destructive: true,
+                    onConfirm: () => { void deleteSelectedMessage(); },
+                  });
                 }}
                 disabled={actionBusy}
               >

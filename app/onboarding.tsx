@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useCallback, useEffect, useState, useRef } from "react";
 import {
   View, Text, StyleSheet, FlatList, Pressable, Dimensions,
 } from "react-native";
@@ -23,7 +23,7 @@ export default function OnboardingScreen() {
     {
       id: "1",
       title: "Discover Rare Gems",
-      // desc: "Find unique pre-loved books from sellers near you.",
+      desc: "Find unique pre-loved books from sellers near you.",
       icon: "library",
       color1: colors.primary,
       color2: colors.primaryDark,
@@ -31,7 +31,7 @@ export default function OnboardingScreen() {
     {
       id: "2",
       title: "Eco-Friendly",
-      // desc: "Give books a second life and help the environment.",
+      desc: "Give books a second life and help the environment.",
       icon: "leaf",
       color1: colors.success,
       color2: colors.primaryDark,
@@ -39,7 +39,7 @@ export default function OnboardingScreen() {
     {
       id: "3",
       title: "Secure & Simple",
-      // desc: "Safe transactions with verified sellers and easy payments.",
+      desc: "Safe transactions with verified sellers and easy payments.",
       icon: "shield-checkmark",
       color1: colors.accent,
       color2: colors.primary,
@@ -88,15 +88,22 @@ export default function OnboardingScreen() {
       properties: { stepIndex: activeIndex + 1 },
     });
     if (activeIndex < slides.length - 1) {
-      flatListRef.current?.scrollToIndex({ index: activeIndex + 1 });
+      const nextIndex = activeIndex + 1;
+      // scrollToIndex is unreliable on react-native-web (VirtualizedList needs the offset),
+      // so scroll by an explicit page offset and advance state directly so the button/dots
+      // update even if onViewableItemsChanged is delayed on web.
+      flatListRef.current?.scrollToOffset({ offset: nextIndex * width, animated: true });
+      setActiveIndex(nextIndex);
     } else {
       void handleComplete("next");
     }
   }
 
-  const onViewableItemsChanged = useRef(({ viewableItems }: any) => {
+  // FlatList requires a stable identity for this prop, and useCallback with no changing
+  // dependencies gives exactly that without reading a ref during render.
+  const onViewableItemsChanged = useCallback(({ viewableItems }: any) => {
     if (viewableItems[0]) setActiveIndex(viewableItems[0].index);
-  }).current;
+  }, []);
 
   return (
     <View testID="onboarding-screen" style={[styles.container, { backgroundColor: colors.background }]}>
@@ -109,6 +116,7 @@ export default function OnboardingScreen() {
         onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={{ itemVisiblePercentThreshold: 50 }}
         keyExtractor={item => item.id}
+        getItemLayout={(_, index) => ({ length: width, offset: width * index, index })}
         renderItem={({ item }) => (
           <View style={styles.slide}>
             <LinearGradient
@@ -171,8 +179,8 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   slide: { width, alignItems: "center" },
   imageContainer: {
-    width: width * 0.9,
-    height: height * 0.45,
+    width: Math.min(width * 0.9, 520),
+    height: Math.min(height * 0.45, 420),
     borderRadius: 40,
     marginTop: height * 0.08,
     alignItems: "center",

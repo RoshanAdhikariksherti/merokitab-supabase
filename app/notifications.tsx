@@ -4,7 +4,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
+import { safeBack } from "@/lib/navigation";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import { useNotificationsState, useSessionState } from "@/context/AppContext";
+import { redactSensitiveText } from "@/lib/redact";
 import type { AppNotification } from "@/context/AppContext";
 
 const ICON_MAP: Record<AppNotification["type"], string> = {
@@ -25,6 +28,7 @@ export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
   const { notifications, markNotificationRead, markNotificationsReadAll } = useNotificationsState();
   const { colors } = useSessionState();
+  const r = useResponsive();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
 
   // Auto-mark all notifications as read (server-synced) when page is opened
@@ -59,7 +63,7 @@ export default function NotificationsScreen() {
         style={[styles.header, { paddingTop: topInset + 12 }]}
       >
         <View style={styles.headerRow}>
-          <Pressable style={styles.backBtn} onPress={() => router.back()}>
+          <Pressable style={styles.backBtn} onPress={() => safeBack()}>
             <Ionicons name="arrow-back" size={22} color="#fff" />
           </Pressable>
           <Text style={styles.headerTitle}>Notifications</Text>
@@ -77,7 +81,7 @@ export default function NotificationsScreen() {
       </LinearGradient>
 
       <ScrollView
-        contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 100 }}
+          contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 100, ...centeredContent(r.width) }}
         showsVerticalScrollIndicator={false}
       >
         {notifications.length === 0 ? (
@@ -104,12 +108,12 @@ export default function NotificationsScreen() {
               <View style={styles.notifContent}>
                 <View style={styles.notifTitleRow}>
                   <Text style={[styles.notifTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-                    {notif.title}
+                    {redactSensitiveText(notif.title)}
                   </Text>
                   {!notif.read && <View style={[styles.unreadDot, { backgroundColor: colors.primary }]} />}
                 </View>
                 <Text style={[styles.notifBody, { color: colors.textSecondary }]} numberOfLines={2}>
-                  {notif.body}
+                  {redactSensitiveText(notif.body)}
                 </Text>
                 <Text style={[styles.notifTime, { color: colors.textTertiary }]}>
                   {new Date(notif.createdAt).toLocaleDateString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}

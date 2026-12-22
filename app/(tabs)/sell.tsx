@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -11,6 +11,8 @@ import {
   ActivityIndicator,
   Switch,
   KeyboardTypeOptions,
+  KeyboardAvoidingView,
+  Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,12 +20,16 @@ import * as ImagePicker from "expo-image-picker";
 import * as Haptics from "expo-haptics";
 import * as DocumentPicker from "expo-document-picker";
 import * as ExpoLocation from "expo-location";
+import { router } from "expo-router";
 import { useBooksState, useSessionState } from "@/context/AppContext";
 import type { BookCategory, BookCondition } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
-import { optimizeImageForUpload, optimizePdfForUpload } from "@/lib/media-optimizer";
-import { detectBookImageApi, updateLocationApi } from "@/lib/mobile-api";
+import { createPdfPreview, optimizeImageForUpload, optimizePdfForUpload } from "@/lib/media-optimizer";
+import { assessCoverAuthenticity } from "@/lib/cover-authenticity";
+import { detectBookImage, updateLocation } from "@/lib/supabase-data";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import { requestPreciseLocation } from "@/lib/location-permission";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const CATEGORIES: BookCategory[] = [
   "Fiction",
@@ -34,6 +40,21 @@ const CATEGORIES: BookCategory[] = [
   "Children",
   "History",
   "Self-Help",
+  "Biography",
+  "Comics",
+  "Religion",
+  "Philosophy",
+  "Psychology",
+  "Business",
+  "Finance",
+  "Health",
+  "Travel",
+  "Art",
+  "Language",
+  "Cooking",
+  "Sports",
+  "Music",
+  "Law",
   "Softcopy",
 ];
 
@@ -47,7 +68,16 @@ const CONDITIONS: { value: BookCondition; desc: string }[] = [
 const SOFTCOPY_FREE_PRICE = 1;
 const SOFTCOPY_MIN_PRICE = 9;
 const SOFTCOPY_MAX_PRICE = 29;
+// Kept in sync with lib/media-optimizer (MAX_IMAGE_SIZE_BYTES, MAX_PDF_UPLOAD_BYTES,
+// PDF_HARD_LIMIT_BYTES) so the UI never promises a size the upload pipeline will reject.
+const MAX_IMAGE_UPLOAD_MB = 3;
+const MAX_PDF_INPUT_MB = 60;
+const MAX_PDF_UPLOAD_MB = 5;
 const IMAGE_UPLOAD_LOCK_MESSAGE = "When you once upload image you cannot re-upload or edit option.";
+// Autosave key for the in-progress listing draft. Only text + selections are persisted (never the
+// picked image/PDF, whose cache files can be purged by the OS) — media must be re-attached.
+const SELL_DRAFT_KEY = "mk_sell_draft_v1";
+const SELL_DRAFT_DEBOUNCE_MS = 700;
 
 function countWords(str: string): number {
   return str.trim().split(/\s+/).filter(Boolean).length;
@@ -93,8 +123,11 @@ function formatLocationForDisplay(locationName: string): string {
 export default function SellScreen() {
   const insets = useSafeAreaInsets();
   const { addBook } = useBooksState();
-  const { profile, colors } = useSessionState();
+  const { profile, colors, isLoggedIn } = useSessionState();
+  const r = useResponsive();
   const { showSuccess, showToast, showWarning, showAlert } = useMUI();
+  // Cancel must be visible even if the user is scrolled to the bottom of the form.
+  const scrollRef = useRef<ScrollView>(null);
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const tabBarHeight = 56 + insets.bottom;
   const actionBarBottomOffset = tabBarHeight + 8;
@@ -102,6 +135,8 @@ export default function SellScreen() {
   const scrollBottomPadding = actionBarBottomOffset + 128;
 
   const abortControllerRef = React.useRef<AbortController | null>(null);
+  // Reflected state updates land a frame later, so a fast double tap could start two uploads.
+  const submitInFlightRef = React.useRef(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [imageUri, setImageUri] = useState<string | null>(null);
@@ -109,6 +144,8 @@ export default function SellScreen() {
   const [isSoftcopy, setIsSoftcopy] = useState(false);
   const [verifyingImage, setVerifyingImage] = useState(false);
   const [pdfFile, setPdfFile] = useState<{ name: string; uri: string; size: number; originalSize: number; compressedSize: number } | null>(null);
+  // 20% sample PDF generated at pick time (paid softcopies only).
+  const [pdfPreviewUri, setPdfPreviewUri] = useState<string | null>(null);
   const [pickingPdf, setPickingPdf] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState<BookCategory[]>([]);
   const [imageStats, setImageStats] = useState<{ originalKb: number; compressedKb: number } | null>(null);
@@ -117,6 +154,10 @@ export default function SellScreen() {
   const [secondaryAddress, setSecondaryAddress] = useState("");
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [categorySearchText, setCategorySearchText] = useState("");
+  // Drives inline required-field hints once the user has tried to submit, so the form stops feeling
+  // like a dead button between the first tap and the warning toast.
+  const [showErrors, setShowErrors] = useState(false);
+  const draftHydratedRef = useRef(false);
 
   const [form, setForm] = useState({
     title: "",
@@ -131,16 +172,86 @@ export default function SellScreen() {
   });
 
   useEffect(() => {
-    setForm((f) => ({
-      ...f,
-      sellerName: profile.name,
-      sellerPhone: profile.phone,
-      sellerLocation: profile.location,
-    }));
-    if (profile.location?.trim()) {
-      setDetectedExactLocation(profile.location.trim());
+    // The form initializer already seeds these from the current profile, so on the first mount
+    // this is usually a no-op. Return the same state reference when nothing changed so React
+    // bails out instead of reconciling the whole (large) form tree on every profile tick.
+    setForm((f) =>
+      f.sellerName === profile.name &&
+      f.sellerPhone === profile.phone &&
+      f.sellerLocation === profile.location
+        ? f
+        : { ...f, sellerName: profile.name, sellerPhone: profile.phone, sellerLocation: profile.location },
+    );
+    const trimmed = profile.location?.trim();
+    if (trimmed) {
+      setDetectedExactLocation((prev) => (prev ? prev : trimmed));
     }
   }, [profile]);
+
+  // Restore an interrupted draft once, on mount, before the autosave effect is allowed to write.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(SELL_DRAFT_KEY);
+        if (cancelled || !raw) return;
+        const draft = JSON.parse(raw) as Partial<{
+          title: string; author: string; price: string; originalPrice: string;
+          condition: BookCondition | ""; description: string;
+          categories: BookCategory[]; negotiable: boolean; isSoftcopy: boolean; secondaryAddress: string;
+        }>;
+        setForm((f) => ({
+          ...f,
+          title: typeof draft.title === "string" ? draft.title : f.title,
+          author: typeof draft.author === "string" ? draft.author : f.author,
+          price: typeof draft.price === "string" ? draft.price : f.price,
+          originalPrice: typeof draft.originalPrice === "string" ? draft.originalPrice : f.originalPrice,
+          condition: typeof draft.condition === "string" ? (draft.condition as BookCondition | "") : f.condition,
+          description: typeof draft.description === "string" ? draft.description : f.description,
+        }));
+        if (Array.isArray(draft.categories)) setSelectedCategories(draft.categories);
+        if (typeof draft.negotiable === "boolean") setNegotiable(draft.negotiable);
+        if (typeof draft.isSoftcopy === "boolean") setIsSoftcopy(draft.isSoftcopy);
+        if (typeof draft.secondaryAddress === "string") setSecondaryAddress(draft.secondaryAddress);
+      } catch (e) {
+        // A corrupt draft is ignored rather than blocking the form, but surfaced so it is not silent.
+        console.error("Failed to restore sell draft", e);
+      } finally {
+        if (!cancelled) draftHydratedRef.current = true;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Debounced autosave of the text + selections (never media). Skipped until the draft is hydrated
+  // so the restore never races a half-filled state back to storage.
+  useEffect(() => {
+    if (!draftHydratedRef.current) return;
+    const timer = setTimeout(() => {
+      const hasContent = Boolean(
+        form.title.trim() || form.author.trim() || form.price.trim() ||
+        form.description.trim() || selectedCategories.length || secondaryAddress.trim(),
+      );
+      const write = hasContent
+        ? AsyncStorage.setItem(
+            SELL_DRAFT_KEY,
+            JSON.stringify({
+              title: form.title, author: form.author, price: form.price,
+              originalPrice: form.originalPrice, condition: form.condition,
+              description: form.description, categories: selectedCategories,
+              negotiable, isSoftcopy, secondaryAddress,
+            }),
+          )
+        : AsyncStorage.removeItem(SELL_DRAFT_KEY);
+      void write.catch((e) => console.error("Failed to autosave sell draft", e));
+    }, SELL_DRAFT_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [
+    form.title, form.author, form.price, form.originalPrice, form.condition, form.description,
+    selectedCategories, negotiable, isSoftcopy, secondaryAddress,
+  ]);
 
   async function detectExactLocation(showStatus = false): Promise<{ latitude: number; longitude: number; locationName: string } | null> {
     setDetectingLocation(true);
@@ -163,8 +274,9 @@ export default function SellScreen() {
       try {
         const places = await ExpoLocation.reverseGeocodeAsync({ latitude, longitude });
         locationName = formatPreciseLocation(places[0]);
-      } catch {
-        // Keep coordinate fallback.
+      } catch (e) {
+        // Keep coordinate fallback, but log so a broken geocode is not invisible.
+        console.error("Reverse geocode failed, falling back to coordinates", e);
       }
       const displayLocation = formatLocationForDisplay(locationName);
       const finalLocation = (displayLocation || locationName || `${latitude}, ${longitude}`).trim();
@@ -173,7 +285,8 @@ export default function SellScreen() {
       setForm((prev) => ({ ...prev, sellerLocation: finalLocation }));
 
       return { latitude, longitude, locationName: finalLocation };
-    } catch {
+    } catch (e) {
+      console.error("Location detection failed", e);
       if (showStatus) showWarning("Location Required", "Unable to detect your exact location. Try again and allow GPS.");
       return null;
     } finally {
@@ -181,12 +294,28 @@ export default function SellScreen() {
     }
   }
 
+  // The mount-time detection must run exactly once. Calling the handler directly from an effect
+  // whose dependency is a function declared in this component made the effect re-run on every
+  // render (new identity each time), and each run set state — an endless GPS + reverse-geocode
+  // loop that also aborted the shared upload controller.
+  const detectLocationRef = useRef(detectExactLocation);
   useEffect(() => {
-    detectExactLocation(false);
+    detectLocationRef.current = detectExactLocation;
+  });
+  useEffect(() => {
+    // Defer the mount-time auto-detect to the next macrotask so the GPS request + its
+    // setDetectingLocation re-render no longer run inside the mount commit / tab-open frame.
+    // (InteractionManager is deprecated in RN 0.86, so a plain timeout is used.) Runs exactly once.
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (!cancelled) void detectLocationRef.current(false);
+    }, 0);
     return () => {
+      cancelled = true;
+      clearTimeout(timer);
       abortControllerRef.current?.abort();
     };
-  }, [detectExactLocation]);
+  }, []);
 
   const isSoftcopyActive = isSoftcopy || selectedCategories.includes("Softcopy");
   const selectedCategoryText = selectedCategories.length
@@ -200,13 +329,13 @@ export default function SellScreen() {
     });
   }, [categorySearchText]);
 
-  function toggleCategoryDropdown() {
+  const toggleCategoryDropdown = useCallback(() => {
     setShowCategoryDropdown((prev) => {
       const next = !prev;
       if (!next) setCategorySearchText("");
       return next;
     });
-  }
+  }, []);
 
   function handleSoftcopyToggle(value: boolean) {
     setIsSoftcopy(value);
@@ -227,10 +356,11 @@ export default function SellScreen() {
     }
 
     setPdfFile(null);
+    setPdfPreviewUri(null);
     setSelectedCategories((prev) => prev.filter((item) => item !== "Softcopy"));
   }
 
-  function handleCategoryPress(category: BookCategory) {
+  const handleCategoryPress = useCallback((category: BookCategory) => {
     const exists = selectedCategories.includes(category);
 
     if (exists) {
@@ -254,7 +384,79 @@ export default function SellScreen() {
       setImageUri(null);
       setForm((f) => ({ ...f, price: f.price || String(SOFTCOPY_MIN_PRICE), condition: "Like New" }));
     }
-  }
+  }, [selectedCategories, isSoftcopy]);
+
+  // Memoized list children for the Condition and Category sections. These are the heavy parts
+  // (a .map of Pressables) of each section; keeping them stable means typing in unrelated fields
+  // (title/author/price/description) no longer rebuilds and reconciles the whole option list.
+  const conditionChips = useMemo(
+    () =>
+      CONDITIONS.map((condition) => (
+        <Pressable
+          key={condition.value}
+          style={[
+            styles.conditionBtn,
+            {
+              backgroundColor: form.condition === condition.value ? colors.primary : colors.card,
+              borderColor: colors.border,
+            },
+          ]}
+          onPress={() => setForm((f) => ({ ...f, condition: condition.value }))}
+        >
+          <Text style={[styles.condVal, { color: form.condition === condition.value ? "#fff" : colors.textPrimary }]}>{condition.value}</Text>
+          <Text
+            style={[
+              styles.condDesc,
+              { color: form.condition === condition.value ? "rgba(255,255,255,0.82)" : colors.textTertiary },
+            ]}
+          >
+            {condition.desc}
+          </Text>
+        </Pressable>
+      )),
+    [colors, form.condition],
+  );
+
+  const categoryOptions = useMemo(
+    () =>
+      filteredCategories.map((category, index) => {
+        const selected = selectedCategories.includes(category);
+        const locked = category === "Softcopy" && isSoftcopy;
+        const isLast = index === filteredCategories.length - 1;
+        return (
+          <Pressable
+            key={category}
+            style={[
+              styles.categoryOptionRow,
+              {
+                borderBottomColor: colors.border,
+                borderBottomWidth: isLast ? 0 : 1,
+                opacity: locked ? 0.7 : 1,
+              },
+            ]}
+            disabled={locked}
+            onPress={() => handleCategoryPress(category)}
+          >
+            <View style={styles.categoryOptionTextWrap}>
+              <Text style={[styles.categoryOptionLabel, { color: colors.textPrimary }]}>
+                {category}
+              </Text>
+              {locked && (
+                <Text style={[styles.categoryOptionSub, { color: colors.textSecondary }]}>
+                  Required while Softcopy is enabled
+                </Text>
+              )}
+            </View>
+            <Ionicons
+              name={selected ? "checkmark-circle" : "ellipse-outline"}
+              size={20}
+              color={selected ? colors.primary : colors.textTertiary}
+            />
+          </Pressable>
+        );
+      }),
+    [filteredCategories, selectedCategories, isSoftcopy, colors, handleCategoryPress],
+  );
 
   async function pickPdfFile() {
     // Login check disabled.
@@ -271,17 +473,33 @@ export default function SellScreen() {
       }
 
       const asset = result.assets[0];
-      const maxBytes = 50 * 1024 * 1024;
-      const optimizedPdf = await optimizePdfForUpload({
-        uri: asset.uri,
-        name: asset.name || `book-${Date.now()}.pdf`,
-      });
-      const originalSize = asset.size ?? optimizedPdf.originalSize;
-      const fileSize = optimizedPdf.compressedSize || originalSize;
-      if (fileSize > maxBytes) {
-        showToast("PDF is over 50MB. Suggestion: compress it or remove extra pages, then upload again.", "warning", 4200, "Warning");
+
+      // The optimizer now re-encodes the PDF's images and throws a readable explanation when the
+      // file cannot be brought under the upload budget.
+      let optimizedPdf;
+      try {
+        optimizedPdf = await optimizePdfForUpload({
+          uri: asset.uri,
+          name: asset.name || `book-${Date.now()}.pdf`,
+          strict: true,
+        });
+      } catch (error) {
+        showToast(
+          error instanceof Error ? error.message : "This PDF could not be compressed enough to upload.",
+          "error",
+          4600,
+          "PDF not accepted",
+        );
         return;
       }
+
+      const originalSize = asset.size ?? optimizedPdf.originalSize;
+      const fileSize = optimizedPdf.compressedSize || originalSize;
+
+      // Paid softcopies need a separate 20% preview: the full file stays private and is only
+      // signed after a purchase. The preview is generated here so buyers can always read a sample.
+      const preview = await createPdfPreview(optimizedPdf.uri).catch(() => null);
+      setPdfPreviewUri(preview?.uri ?? null);
 
       setPdfFile({
         name: optimizedPdf.name,
@@ -307,7 +525,7 @@ export default function SellScreen() {
       const originalMb = originalSize ? (originalSize / 1024 / 1024).toFixed(2) : "?";
       const optimizedMb = fileSize ? (fileSize / 1024 / 1024).toFixed(2) : originalMb;
       showToast(
-        `${optimizedPdf.name} (${originalMb}MB -> ${optimizedMb}MB / 5MB max)`,
+        `${optimizedPdf.name} (${originalMb}MB → ${optimizedMb}MB · ≤${MAX_PDF_UPLOAD_MB}MB upload)`,
         "success",
         3200,
         "PDF Attached",
@@ -317,6 +535,42 @@ export default function SellScreen() {
     } finally {
       setPickingPdf(false);
     }
+  }
+
+  /**
+   * Camera-first capture. A photo taken inside the app is the only way to be sure the cover belongs
+   * to the seller, which is what keeps listings trustworthy.
+   */
+  function chooseCoverSource(): Promise<"camera" | "library" | null> {
+    // react-native-web's Alert is a no-op (class Alert { static alert() {} }), so the
+    // native three-button chooser would hang forever in the browser. Web gets the
+    // in-app dialog instead; native keeps the platform alert.
+    if (Platform.OS === "web") {
+      return new Promise((resolve) => {
+        showAlert({
+          title: "Book cover photo",
+          message:
+            "Pick an existing photo of your own copy — listings with real photos are trusted more. Downloaded or screenshot images are rejected.",
+          type: "info",
+          confirmText: "Choose Photo",
+          cancelText: "Cancel",
+          onConfirm: () => resolve("library"),
+          onCancel: () => resolve(null),
+        });
+      });
+    }
+    return new Promise((resolve) => {
+      Alert.alert(
+        "Book cover photo",
+        "Take a fresh photo of your own copy — listings with real photos are trusted more. You can also pick an existing photo, but downloaded or screenshot images are rejected.",
+        [
+          { text: "Take Photo", onPress: () => resolve("camera") },
+          { text: "Choose from Gallery", onPress: () => resolve("library") },
+          { text: "Cancel", style: "cancel", onPress: () => resolve(null) },
+        ],
+        { cancelable: true, onDismiss: () => resolve(null) },
+      );
+    });
   }
 
   async function pickImageInternal() {
@@ -332,23 +586,70 @@ export default function SellScreen() {
       return;
     }
 
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== "granted") {
-      showWarning("Warning", "Allow photo library access.");
-      return;
-    }
+    const source = await chooseCoverSource();
+    if (!source) return;
 
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [3, 4],
-      quality: 1,
-    });
+    let result: ImagePicker.ImagePickerResult;
+    if (source === "camera") {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== "granted") {
+        showWarning("Camera required", "Allow camera access to photograph your book cover.");
+        return;
+      }
+      result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [3, 4],
+        quality: 0.9,
+        exif: true,
+      });
+    } else {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== "granted") {
+        showWarning("Warning", "Allow photo library access.");
+        return;
+      }
+      result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [3, 4],
+        quality: 0.9,
+        exif: true,
+      });
+    }
 
     if (result.canceled) return;
 
-    setVerifyingImage(true);
     const asset = result.assets[0];
+
+    // Reject downloaded / screenshot covers before spending time on compression and detection.
+    const verdict = assessCoverAuthenticity({
+      source,
+      fileName: asset.fileName ?? undefined,
+      mimeType: asset.mimeType ?? undefined,
+      width: asset.width,
+      height: asset.height,
+      fileSize: asset.fileSize,
+      exif: (asset.exif as Record<string, unknown> | undefined) ?? null,
+    });
+
+    if (!verdict.accepted) {
+      showAlert({
+        title: "Use your own photo",
+        message: verdict.message || "Take a fresh photo of your own copy of the book.",
+        type: "warning",
+        confirmText: "Try Again",
+        cancelText: "Cancel",
+        onConfirm: () => { void pickImageInternal(); },
+      });
+      return;
+    }
+
+    if (verdict.message) {
+      showToast(verdict.message, "info", 3400);
+    }
+
+    setVerifyingImage(true);
 
     // Create new abort controller for this specific action
     abortControllerRef.current?.abort();
@@ -364,7 +665,7 @@ export default function SellScreen() {
       });
 
       // Step 2: Use compressed image for detection
-      const detection = await detectBookImageApi(optimizedImage.uri, abortControllerRef.current.signal);
+      const detection = await detectBookImage(optimizedImage.uri, abortControllerRef.current.signal);
       if (!detection.isBook) {
         const rejectMessage = detection.message || "Verify your book cover picture and upload a clear image.";
         showToast(rejectMessage, "error", 3200, "Invalid Book Image");
@@ -387,6 +688,26 @@ export default function SellScreen() {
       }
 
       setImageUri(optimizedImage.uri);
+
+      // Suggest the title the detector read from the photo/filename; the field stays editable and
+      // a title the seller already typed is never overwritten.
+      const detectedTitle = String(
+        (detection as { ocrTitle?: string; suggestedTitle?: string }).ocrTitle ||
+          (detection as { suggestedTitle?: string }).suggestedTitle ||
+          "",
+      ).trim();
+      if (detectedTitle) {
+        setForm((current) =>
+          current.title.trim() ? current : { ...current, title: detectedTitle.slice(0, 120) },
+        );
+        showToast(
+          "Suggested title: " + detectedTitle.slice(0, 60) + ". You can edit it.",
+          "info",
+          3200,
+          "Title detected",
+        );
+      }
+
       showToast(
         "Photo uploaded and optimized.",
         "success",
@@ -437,11 +758,14 @@ export default function SellScreen() {
     setSelectedCategories([]);
     setImageUri(null);
     setPdfFile(null);
+    setPdfPreviewUri(null);
     setNegotiable(false);
     setIsSoftcopy(false);
     setImageStats(null);
     setSecondaryAddress("");
     setShowCategoryDropdown(false);
+    setShowErrors(false);
+    void AsyncStorage.removeItem(SELL_DRAFT_KEY).catch(() => {});
 
     // Abort and clear
     abortControllerRef.current?.abort();
@@ -449,6 +773,9 @@ export default function SellScreen() {
     setSubmitting(false);
     setVerifyingImage(false);
     setPickingPdf(false);
+    if (scrollRef.current && typeof scrollRef.current.scrollTo === "function") {
+      scrollRef.current.scrollTo({ y: 0, animated: true });
+    }
   }
 
   function handleCancel() {
@@ -467,7 +794,17 @@ export default function SellScreen() {
       });
       return;
     }
+    const hadContent = Boolean(
+      form.title.trim() ||
+      form.price.trim() ||
+      form.description.trim() ||
+      selectedCategories.length ||
+      imageUri ||
+      pdfFile,
+    );
     resetForm();
+    // Previously a tap on Cancel on an already-empty form looked like a dead button.
+    showToast(hadContent ? "Draft cleared" : "Form is already empty", hadContent ? "success" : "info", 1800);
   }
 
   async function handleSubmit() {
@@ -546,6 +883,19 @@ export default function SellScreen() {
       return;
     }
 
+    const parsedOriginalForCheck = Number.parseInt(form.originalPrice, 10);
+    if (
+      !isSoftcopyActive &&
+      Number.isFinite(parsedOriginalForCheck) &&
+      parsedOriginalForCheck > 0 &&
+      parsedOriginalForCheck < parsedPrice
+    ) {
+      showWarning("Invalid price", "Original price cannot be lower than the selling price.");
+      return;
+    }
+
+    if (submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     setSubmitting(true);
 
     // Use controller for submission
@@ -563,7 +913,7 @@ export default function SellScreen() {
       if (locationPayload) {
         try {
           // If we are calling it here, it's fine unless signal aborts
-          await updateLocationApi({
+          await updateLocation({
             latitude: locationPayload.latitude,
             longitude: locationPayload.longitude,
             locationName: displayLocationName,
@@ -578,8 +928,10 @@ export default function SellScreen() {
       const normalizedOriginalPrice = (() => {
         if (isFreeSoftcopy) return SOFTCOPY_FREE_PRICE;
         const parsedOriginal = Number.parseInt(form.originalPrice, 10);
-        if (Number.isFinite(parsedOriginal) && parsedOriginal > SOFTCOPY_FREE_PRICE) return parsedOriginal;
-        return parsedPrice + 200;
+        // Only honour a real discount the seller actually entered; otherwise list at the selling
+        // price so the detail page never shows a "% OFF" / "You save" the seller never claimed.
+        if (Number.isFinite(parsedOriginal) && parsedOriginal > parsedPrice) return parsedOriginal;
+        return parsedPrice;
       })();
 
       await addBook({
@@ -594,6 +946,7 @@ export default function SellScreen() {
         sellerName: form.sellerName || "User",
         sellerPhone: form.sellerPhone,
         sellerLocation: displayLocationName || secondaryPickup || form.sellerLocation || "Kathmandu",
+        ...(isSoftcopyActive && pdfPreviewUri && !isFreeSoftcopy ? { pdfPreviewUri } : {}),
         imageUri: isSoftcopyActive ? undefined : imageUri || undefined,
         pdfUri: isSoftcopyActive ? pdfFile?.uri : undefined,
         negotiable,
@@ -613,12 +966,42 @@ export default function SellScreen() {
       const message = error instanceof Error ? error.message : "Something went wrong while listing your book...";
       showToast(message, "error", 3200, "Listing Failed");
     } finally {
+      submitInFlightRef.current = false;
       setSubmitting(false);
     }
   }
 
+  /**
+   * Returns the first unmet requirement, in the order the form presents them.
+   * The submit button used to be disabled with no explanation, which reads as "nothing happens".
+   */
+  function getListingValidationError(): string | null {
+    if (!isLoggedIn) return "Sign in to list a book for sale.";
+    if (!form.title.trim()) return "Add the book title.";
+    if (form.title.trim().length < 2) return "The title needs at least 2 characters.";
+    if (!form.price.trim()) return "Add a price.";
+    if (!selectedCategories.length) return "Select at least one category.";
+    if (descWordCount < 20) {
+      return "The description needs at least 20 words (currently " + descWordCount + ").";
+    }
+    if (!isSoftcopyActive && !form.condition) return "Choose the book condition.";
+    if (!form.sellerPhone.trim()) return "Add and verify your phone number to list books.";
+    if (requiresSecondaryPickup && !secondaryAddress.trim()) {
+      return "Add a pickup address — exact location is not available.";
+    }
+    if (isSoftcopyActive && !pdfFile) return "Attach the PDF for a softcopy listing.";
+    return null;
+  }
+
   function handleListMyBookPress() {
-    if (!isFormValid || submitting) return;
+    if (submitting) return;
+    const problem = getListingValidationError();
+    if (problem) {
+      setShowErrors(true);
+      showWarning("Listing not ready", problem);
+      return;
+    }
+    setShowErrors(false);
     showAlert({
       title: "Before Uploading",
       message: "When you once upload image you cannot re-upload or edit option.",
@@ -634,30 +1017,99 @@ export default function SellScreen() {
   const descWordCount = countWords(form.description);
   const isFreeSoftcopySelected = isSoftcopyActive && form.price.trim() === String(SOFTCOPY_FREE_PRICE);
   const requiresSecondaryPickup = !detectedExactLocation.trim();
-  const isFormValid = useMemo(
-    () =>
-      Boolean(
-        form.title.trim() &&
-        (isFreeSoftcopySelected || form.price.trim()) &&
-        selectedCategories.length &&
-        descWordCount >= 20 &&
-        (isSoftcopyActive || form.condition) &&
-        form.sellerPhone.trim() &&
-        (!requiresSecondaryPickup || secondaryAddress.trim()) &&
-        (!isSoftcopyActive || pdfFile),
-      ),
-    [form, selectedCategories, descWordCount, isSoftcopyActive, pdfFile, isFreeSoftcopySelected, requiresSecondaryPickup, secondaryAddress],
+  // A plain boolean expression: it is cheaper than the memo bookkeeping and lets the React
+  // Compiler own memoization instead of skipping the component over a manual memo it cannot keep.
+  const isFormValid = Boolean(
+    form.title.trim() &&
+    (isFreeSoftcopySelected || form.price.trim()) &&
+    selectedCategories.length &&
+    descWordCount >= 20 &&
+    (isSoftcopyActive || form.condition) &&
+    form.sellerPhone.trim() &&
+    (!requiresSecondaryPickup || secondaryAddress.trim()) &&
+    (!isSoftcopyActive || pdfFile),
   );
 
+  // Derived values for the live "how buyers will see it" preview card.
+  const previewPriceNum = Number.parseInt(form.price, 10);
+  const previewOriginalNum = Number.parseInt(form.originalPrice, 10);
+  const previewHasDiscount =
+    !isSoftcopyActive &&
+    Number.isFinite(previewPriceNum) &&
+    Number.isFinite(previewOriginalNum) &&
+    previewOriginalNum > previewPriceNum;
+  const previewDiscountPct = previewHasDiscount
+    ? Math.min(99, Math.round(((previewOriginalNum - previewPriceNum) / previewOriginalNum) * 100))
+    : 0;
+  const previewTitle = form.title.trim() || "Untitled book";
+  const previewAuthor = form.author.trim();
+  const previewCondition = isSoftcopyActive ? "Softcopy" : form.condition || "Condition";
+
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <ScrollView
-        contentContainerStyle={{ paddingTop: topInset + 10, paddingBottom: scrollBottomPadding }}
-        showsVerticalScrollIndicator={false}
-      >
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={{ paddingTop: topInset + 10, paddingBottom: scrollBottomPadding, ...centeredContent(r.width) }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
         <View style={styles.headerArea}>
           <Text style={[styles.title, { color: colors.textPrimary }]}>Sell</Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Turn your old books into someone&apos;s new story.</Text>
+        </View>
+
+        {/* Live preview — reflects the form as buyers will see it, so sellers catch mistakes before publishing. */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Live Preview</Text>
+          <View style={[styles.previewCard, { backgroundColor: colors.card, borderColor: colors.border, shadowColor: colors.cardShadow }]}>
+            <View style={[styles.previewThumb, { backgroundColor: isSoftcopyActive ? colors.primary : colors.surface }]}>
+              {isSoftcopyActive ? (
+                <Ionicons name="document-text" size={30} color="#fff" />
+              ) : imageUri ? (
+                <Image source={{ uri: imageUri }} style={styles.previewThumbImg} />
+              ) : (
+                <Ionicons name="book-outline" size={28} color={colors.textTertiary} />
+              )}
+            </View>
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={[styles.previewTitle, { color: colors.textPrimary }]} numberOfLines={1}>{previewTitle}</Text>
+              {previewAuthor ? (
+                <Text style={[styles.previewAuthor, { color: colors.textSecondary }]} numberOfLines={1}>by {previewAuthor}</Text>
+              ) : null}
+              <View style={styles.previewPriceRow}>
+                <Text style={[styles.previewPrice, { color: colors.primary }]}>
+                  {isSoftcopyActive && form.price.trim() === String(SOFTCOPY_FREE_PRICE) ? "Free" : `Rs. ${form.price.trim() || "—"}`}
+                </Text>
+                {previewHasDiscount ? (
+                  <Text style={[styles.previewOriginal, { color: colors.textTertiary }]}>Rs. {form.originalPrice.trim()}</Text>
+                ) : null}
+                {previewHasDiscount ? (
+                  <View style={[styles.previewOffBadge, { backgroundColor: "#DC2626" }]}>
+                    <Text style={styles.previewOffText}>{previewDiscountPct}% OFF</Text>
+                  </View>
+                ) : null}
+              </View>
+              <View style={styles.previewChips}>
+                <View style={[styles.previewChip, { backgroundColor: colors.tag || colors.surface }]}>
+                  <Text style={[styles.previewChipText, { color: colors.primary }]}>{previewCondition}</Text>
+                </View>
+                {negotiable ? (
+                  <View style={[styles.previewChip, { backgroundColor: colors.surface }]}>
+                    <Text style={[styles.previewChipText, { color: colors.textSecondary }]}>Negotiable</Text>
+                  </View>
+                ) : null}
+                {selectedCategories
+                  .filter((c) => c !== "Softcopy")
+                  .slice(0, 2)
+                  .map((c) => (
+                    <View key={c} style={[styles.previewChip, { backgroundColor: colors.surface }]}>
+                      <Text style={[styles.previewChipText, { color: colors.textSecondary }]}>{c}</Text>
+                    </View>
+                  ))}
+              </View>
+            </View>
+          </View>
         </View>
 
         <View style={styles.section}>
@@ -689,7 +1141,7 @@ export default function SellScreen() {
                       Original: {(pdfFile.originalSize / 1024 / 1024).toFixed(2)} MB
                     </Text>
                     <Text style={[styles.pdfFileSize, { color: colors.textSecondary }]}>
-                      Compressed: {(pdfFile.compressedSize / 1024 / 1024).toFixed(2)} MB / 50 MB max
+                      Compressed: {(pdfFile.compressedSize / 1024 / 1024).toFixed(2)} MB / {MAX_PDF_UPLOAD_MB} MB upload limit
                     </Text>
                     <View style={[styles.pdfChangeTap, { backgroundColor: colors.primary }]}>
                       <Ionicons name="swap-horizontal" size={14} color="#fff" />
@@ -702,7 +1154,7 @@ export default function SellScreen() {
                       <Ionicons name="document-attach-outline" size={44} color={colors.error} />
                     </View>
                     <Text style={[styles.placeholderText, { color: colors.primary }]}>Upload PDF File</Text>
-                    <Text style={[styles.placeholderSub, { color: colors.textTertiary }]}>Max size: 50 MB · PDF only</Text>
+                    <Text style={[styles.placeholderSub, { color: colors.textTertiary }]}>Up to {MAX_PDF_INPUT_MB} MB · auto-compressed to ≤ {MAX_PDF_UPLOAD_MB} MB · PDF only</Text>
                   </View>
                 )}
               </Pressable>
@@ -741,7 +1193,7 @@ export default function SellScreen() {
                 <View style={styles.placeholder}>
                   <Ionicons name="cloud-upload-outline" size={40} color={colors.primary} />
                   <Text style={[styles.placeholderText, { color: colors.primary }]}>Tap to upload book cover</Text>
-                  <Text style={[styles.placeholderSub, { color: colors.textTertiary }]}>JPG, JPEG, PNG, WebP (Max 10MB)</Text>
+                  <Text style={[styles.placeholderSub, { color: colors.textTertiary }]}>JPG, PNG, WebP · auto-optimized to ≤ {MAX_IMAGE_UPLOAD_MB} MB</Text>
                 </View>
               )}
             </Pressable>
@@ -757,6 +1209,13 @@ export default function SellScreen() {
               placeholder="e.g. Muna Madan"
               color={colors}
               onChange={(value) => setForm((f) => ({ ...f, title: value }))}
+              error={
+                showErrors && !form.title.trim()
+                  ? "Add the book title."
+                  : showErrors && form.title.trim().length < 2
+                    ? "The title needs at least 2 characters."
+                    : undefined
+              }
             />
             <CustomField
               label="Author (optional)"
@@ -798,6 +1257,7 @@ export default function SellScreen() {
                   }}
                   keyboardType="numeric"
                   editable={!isFreeSoftcopySelected}
+                  error={showErrors && !form.price.trim() ? "Add a price." : undefined}
                 />
                 {isSoftcopyActive && (
                   <View style={styles.softcopyPricePresets}>
@@ -901,7 +1361,7 @@ export default function SellScreen() {
 
         <View style={styles.section}>
           <View style={styles.categoryHead}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary, paddingHorizontal: 0, marginBottom: 0 }]}>Category *</Text>
+            <Text style={[styles.sectionTitle, styles.sectionTitleFlush, { color: colors.textPrimary }]}>Category *</Text>
             <Text style={[styles.categoryCount, { color: colors.textSecondary }]}>{selectedCategories.length} selected</Text>
           </View>
           <Pressable
@@ -926,6 +1386,12 @@ export default function SellScreen() {
             />
           </Pressable>
 
+          {showErrors && !selectedCategories.length && (
+              <Text style={[styles.fieldError, styles.fieldErrorTop]}>
+              Select at least one category.
+            </Text>
+          )}
+
           {showCategoryDropdown && (
             <View style={[styles.categoryOptionList, { backgroundColor: colors.card, borderColor: colors.border, shadowColor: colors.cardShadow }]}>
               <View style={[styles.categorySearchWrap, { borderBottomColor: colors.border }]}>
@@ -946,42 +1412,7 @@ export default function SellScreen() {
                   </View>
                 )}
 
-                {filteredCategories.map((category, index) => {
-                  const selected = selectedCategories.includes(category);
-                  const locked = category === "Softcopy" && isSoftcopy;
-                  const isLast = index === filteredCategories.length - 1;
-                  return (
-                    <Pressable
-                      key={category}
-                      style={[
-                        styles.categoryOptionRow,
-                        {
-                          borderBottomColor: colors.border,
-                          borderBottomWidth: isLast ? 0 : 1,
-                          opacity: locked ? 0.7 : 1,
-                        },
-                      ]}
-                      disabled={locked}
-                      onPress={() => handleCategoryPress(category)}
-                    >
-                      <View style={styles.categoryOptionTextWrap}>
-                        <Text style={[styles.categoryOptionLabel, { color: colors.textPrimary }]}>
-                          {category}
-                        </Text>
-                        {locked && (
-                          <Text style={[styles.categoryOptionSub, { color: colors.textSecondary }]}>
-                            Required while Softcopy is enabled
-                          </Text>
-                        )}
-                      </View>
-                      <Ionicons
-                        name={selected ? "checkmark-circle" : "ellipse-outline"}
-                        size={20}
-                        color={selected ? colors.primary : colors.textTertiary}
-                      />
-                    </Pressable>
-                  );
-                })}
+                {categoryOptions}
               </ScrollView>
             </View>
           )}
@@ -990,30 +1421,13 @@ export default function SellScreen() {
         {!isSoftcopyActive && (
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Condition *</Text>
+            {showErrors && !form.condition && (
+              <Text style={[styles.fieldError, styles.fieldErrorBottom]}>
+                Choose the book condition.
+              </Text>
+            )}
             <View style={styles.conditionRow}>
-              {CONDITIONS.map((condition) => (
-                <Pressable
-                  key={condition.value}
-                  style={[
-                    styles.conditionBtn,
-                    {
-                      backgroundColor: form.condition === condition.value ? colors.primary : colors.card,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                  onPress={() => setForm((f) => ({ ...f, condition: condition.value }))}
-                >
-                  <Text style={[styles.condVal, { color: form.condition === condition.value ? "#fff" : colors.textPrimary }]}>{condition.value}</Text>
-                  <Text
-                    style={[
-                      styles.condDesc,
-                      { color: form.condition === condition.value ? "rgba(255,255,255,0.82)" : colors.textTertiary },
-                    ]}
-                  >
-                    {condition.desc}
-                  </Text>
-                </Pressable>
-              ))}
+              {conditionChips}
             </View>
           </View>
         )}
@@ -1029,6 +1443,7 @@ export default function SellScreen() {
               onChange={() => { }}
               editable={false}
             />
+                        {/* Manual retry for when the automatic detection on mount is denied or fails. */}
             <Pressable
               style={[styles.locationDetectBtn, { backgroundColor: colors.primary, opacity: detectingLocation ? 0.7 : 1 }]}
               onPress={() => detectExactLocation(true)}
@@ -1043,6 +1458,8 @@ export default function SellScreen() {
                 </>
               )}
             </Pressable>
+
+
             <CustomField
               label={requiresSecondaryPickup ? "Secondary Pickup Address *" : "Secondary Pickup Address (optional)"}
               value={secondaryAddress}
@@ -1053,12 +1470,23 @@ export default function SellScreen() {
           </View>
         </View>
 
-        {!form.sellerPhone.trim() && (
-          <View style={[styles.phoneHint, { borderColor: colors.error + "55", backgroundColor: colors.error + "12" }]}>
-            <Ionicons name="alert-circle-outline" size={16} color={colors.error} />
-            <Text style={[styles.phoneHintText, { color: colors.error }]}>
-              Please add your phone number before listing a book. You can still buy books without a phone number.
-            </Text>
+        {(!form.sellerPhone.trim() || !profile.phoneVerified) && (
+          <View style={[styles.phoneHint, { borderColor: colors.primary + "55", backgroundColor: colors.primary + "12", flexDirection: "column", alignItems: "stretch", gap: 8 }]}>
+            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+              <Ionicons name={form.sellerPhone.trim() ? "logo-whatsapp" : "alert-circle-outline"} size={16} color={colors.primary} />
+              <Text style={[styles.phoneHintText, { color: colors.textPrimary, flex: 1 }]}>
+                {!form.sellerPhone.trim()
+                  ? "Please add and verify your phone number via WhatsApp to list books for sale."
+                  : "Verify your phone number with WhatsApp to get a verified seller badge!"}
+              </Text>
+            </View>
+            <Pressable
+              style={{ alignSelf: "flex-start", backgroundColor: "#25D366", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, flexDirection: "row", alignItems: "center", gap: 6 }}
+              onPress={() => router.push("/verify-phone" as any)}
+            >
+              <Ionicons name="logo-whatsapp" size={14} color="#fff" />
+              <Text style={{ color: "#fff", fontSize: 11, fontFamily: "Poppins_700Bold" }}>Verify on WhatsApp</Text>
+            </Pressable>
           </View>
         )}
       </ScrollView>
@@ -1093,7 +1521,7 @@ export default function SellScreen() {
               },
             ]}
             onPress={handleListMyBookPress}
-            disabled={!isFormValid || submitting}
+            disabled={submitting}
           >
             {submitting ? (
               <ActivityIndicator color="#fff" size="small" />
@@ -1106,7 +1534,8 @@ export default function SellScreen() {
         </View>
       </View>
     </View>
-  );
+  </KeyboardAvoidingView>
+);
 }
 
 interface CustomFieldProps {
@@ -1124,16 +1553,21 @@ interface CustomFieldProps {
   keyboardType?: KeyboardTypeOptions;
   multiline?: boolean;
   editable?: boolean;
+  error?: string;
 }
 
-function CustomField({ label, value, placeholder, onChange, color, keyboardType, multiline, editable = true }: CustomFieldProps) {
+function CustomField({ label, value, placeholder, onChange, color, keyboardType, multiline, editable = true, error }: CustomFieldProps) {
   return (
     <View style={fieldStyles.container}>
       <Text style={[fieldStyles.label, { color: color.textSecondary }]}>{label}</Text>
       <TextInput
         style={[
           fieldStyles.input,
-          { backgroundColor: editable ? color.inputBg : color.border + "40", color: color.textPrimary, borderColor: color.border },
+          {
+            backgroundColor: editable ? color.inputBg : color.border + "40",
+            color: color.textPrimary,
+            borderColor: error ? "#EF4444" : color.border,
+          },
           multiline && { height: 80, textAlignVertical: "top" },
         ]}
         value={value}
@@ -1144,6 +1578,9 @@ function CustomField({ label, value, placeholder, onChange, color, keyboardType,
         multiline={multiline}
         editable={editable}
       />
+      {error ? (
+        <Text style={[fieldStyles.errorText, { color: "#EF4444" }]}>{error}</Text>
+      ) : null}
     </View>
   );
 }
@@ -1151,6 +1588,7 @@ function CustomField({ label, value, placeholder, onChange, color, keyboardType,
 const fieldStyles = StyleSheet.create({
   container: { marginBottom: 16 },
   label: { fontSize: 12, fontFamily: "Poppins_600SemiBold", marginBottom: 6 },
+  errorText: { fontSize: 11, fontFamily: "Poppins_500Medium", marginTop: 4 },
   input: {
     borderRadius: 12,
     borderWidth: 1,
@@ -1168,6 +1606,40 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 14, fontFamily: "Poppins_400Regular" },
   section: { marginBottom: 25 },
   sectionTitle: { fontSize: 16, fontFamily: "Poppins_700Bold", paddingHorizontal: 20, marginBottom: 12 },
+  // Hoisted so these constant inline styles are not recreated as new objects on every render.
+  sectionTitleFlush: { paddingHorizontal: 0, marginBottom: 0 },
+  fieldError: { color: "#EF4444", fontSize: 11, fontFamily: "Poppins_500Medium", marginHorizontal: 20 },
+  fieldErrorTop: { marginTop: 6 },
+  fieldErrorBottom: { marginBottom: 6 },
+  previewCard: {
+    marginHorizontal: 20,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 12,
+    flexDirection: "row",
+    gap: 12,
+    alignItems: "center",
+    elevation: 3,
+  },
+  previewThumb: {
+    width: 64,
+    height: 84,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  previewThumbImg: { width: "100%", height: "100%" },
+  previewTitle: { fontSize: 15, fontFamily: "Poppins_700Bold" },
+  previewAuthor: { fontSize: 12, fontFamily: "Poppins_400Regular" },
+  previewPriceRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2, flexWrap: "wrap" },
+  previewPrice: { fontSize: 15, fontFamily: "Poppins_800ExtraBold" },
+  previewOriginal: { fontSize: 12, fontFamily: "Poppins_400Regular", textDecorationLine: "line-through" },
+  previewOffBadge: { borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2 },
+  previewOffText: { color: "#fff", fontSize: 9, fontFamily: "Poppins_700Bold" },
+  previewChips: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 },
+  previewChip: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  previewChipText: { fontSize: 10, fontFamily: "Poppins_600SemiBold" },
   photoBox: {
     height: 220,
     marginHorizontal: 20,

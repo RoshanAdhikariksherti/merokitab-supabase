@@ -375,6 +375,86 @@ end;
 $$;
 reset role;
 
+set role service_role;
+update public.users set is_verified = 1 where id = '00000000-0000-0000-0000-00000000000a';
+reset role;
+
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
+update public.users
+   set phone = '+9779800011122', phone_verified_at = now(), is_verified = 0
+ where id = auth.uid();
+
+do $$
+declare
+  saved_phone text;
+  verified_at timestamptz;
+  verified_flag smallint;
+begin
+  select phone, phone_verified_at, is_verified
+    into saved_phone, verified_at, verified_flag
+    from public.users where id = auth.uid();
+  if saved_phone <> '+9779800011122' or verified_at is not null or verified_flag <> 1 then
+    raise exception 'PHONE VERIFICATION GUARD FAILED: phone %, timestamp %, flag %', saved_phone, verified_at, verified_flag;
+  end if;
+  raise notice 'PASS 6b client may edit phone but cannot set phone verification or alter the verified seller flag';
+end;
+$$;
+reset role;
+
+set role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+do $$
+declare
+  issued boolean;
+  verified boolean;
+  verified_at timestamptz;
+  verified_flag smallint;
+begin
+  issued := public.mk_whatsapp_otp_issue(
+    '00000000-0000-0000-0000-00000000000b',
+    '+9779800011122',
+    repeat('a', 64),
+    now() + interval '10 minutes'
+  );
+  if not issued then
+    raise exception 'PHONE OTP ISSUE FAILED: valid E.164 phone was rejected';
+  end if;
+
+  verified := public.mk_whatsapp_otp_verify(
+    '00000000-0000-0000-0000-00000000000b',
+    '+9779800011122',
+    repeat('a', 64)
+  );
+  if not verified then
+    raise exception 'PHONE OTP VERIFY FAILED: valid issued code was rejected';
+  end if;
+
+  select phone_verified_at, is_verified into verified_at, verified_flag
+    from public.users where id = '00000000-0000-0000-0000-00000000000b';
+  if verified_at is null or verified_flag <> 0 then
+    raise exception 'PHONE VERIFICATION TIMESTAMP WAS NOT SAVED INDEPENDENTLY OF SELLER VERIFICATION';
+  end if;
+
+  if public.mk_whatsapp_otp_issue(
+    '00000000-0000-0000-0000-00000000000b',
+    '9779800011122',
+    repeat('b', 64),
+    now() + interval '10 minutes'
+  ) then
+    raise exception 'PHONE OTP ISSUE ACCEPTED a number without the required E.164 plus';
+  end if;
+
+  if has_function_privilege('authenticated', 'public.mk_whatsapp_otp_issue(uuid,text,text,timestamptz)', 'EXECUTE') then
+    raise exception 'PHONE OTP ISSUE RPC IS EXECUTABLE BY AUTHENTICATED CLIENTS';
+  end if;
+
+  raise notice 'PASS 6c WhatsApp OTP accepts E.164 and persists phone verification independently of seller verification';
+end;
+$$;
+reset role;
+
 -- ═══════════════════════════════════════════════════════════════
 -- 7. updated_at maintenance
 -- ═══════════════════════════════════════════════════════════════
@@ -428,142 +508,6 @@ end;
 $$;
 
 -- ═══════════════════════════════════════════════════════════════
--- 8. Storage path ownership
--- storage.objects.owner is deprecated and NULL on current Supabase projects, so every
--- insert below leaves it unset on purpose: a policy keyed on owner would reject all of them.
--- ═══════════════════════════════════════════════════════════════
-set role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
-
-insert into storage.objects (bucket_id, name)
-values ('book-covers', 'books/00000000-0000-0000-0000-00000000000a/cover-1.jpg');
-
-insert into storage.objects (bucket_id, name)
-values ('chat-media', 'chats/aaaa0000-0000-0000-0000-000000000001/00000000-0000-0000-0000-00000000000a/pic.jpg');
-
-insert into storage.objects (bucket_id, name)
-values ('softcopies', 'softcopies/00000000-0000-0000-0000-00000000000a/11111111-1111-1111-1111-111111111111/notes.pdf');
-
-do $$
-begin
-  begin
-    insert into storage.objects (bucket_id, name)
-    values ('book-covers', 'books/00000000-0000-0000-0000-00000000000b/hacked.jpg');
-    raise exception 'LEAK: user uploaded into another user''s folder';
-  exception when insufficient_privilege then
-    null;
-  end;
-
-  begin
-    insert into storage.objects (bucket_id, name)
-    values ('book-covers', 'random/cover.jpg');
-    raise exception 'LEAK: arbitrary storage path accepted';
-  exception when insufficient_privilege then
-    null;
-  end;
-
-  begin
-    -- Path claims Carol as uploader while the caller is Alice.
-    insert into storage.objects (bucket_id, name)
-    values ('chat-media', 'chats/aaaa0000-0000-0000-0000-000000000001/00000000-0000-0000-0000-00000000000c/pic.jpg');
-    raise exception 'LEAK: attachment filed under another user''s id';
-  exception when insufficient_privilege then
-    null;
-  end;
-
-  begin
-    -- Files under Bob's user folder, so only Bob may create them.
-    insert into storage.objects (bucket_id, name)
-    values ('softcopies', 'softcopies/00000000-0000-0000-0000-00000000000b/22222222-2222-2222-2222-222222222222/notes.pdf');
-    raise exception 'LEAK: softcopy written into another seller''s folder';
-  exception when insufficient_privilege then
-    raise notice 'PASS 8  storage: own folders writable with owner NULL; foreign folder, rogue path, forged uploader and foreign seller folder all rejected';
-  end;
-end;
-$$;
-reset role;
-
--- Carol is not in chat aaaa0000, so none of its media exists for her.
-set role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000c","role":"authenticated"}', true);
-do $$
-declare
-  n integer;
-begin
-  select count(*) into n from storage.objects where bucket_id = 'chat-media';
-  if n <> 0 then
-    raise exception 'LEAK: non-participant can read chat media (% rows)', n;
-  end if;
-  raise notice 'PASS 8b chat-media is invisible to non-participants';
-end;
-$$;
-reset role;
-
--- Bob is a participant, so he can read the attachment but must not delete Alice's upload.
-set role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}', true);
-do $$
-declare
-  n integer;
-  touched integer;
-begin
-  select count(*) into n from storage.objects where bucket_id = 'chat-media';
-  if n <> 1 then
-    raise exception 'participant Bob should see 1 chat attachment, saw %', n;
-  end if;
-
-  delete from storage.objects
-   where bucket_id = 'chat-media'
-     and name like '%/00000000-0000-0000-0000-00000000000a/pic.jpg';
-  get diagnostics touched = row_count;
-  if touched <> 0 then
-    raise exception 'CRITICAL: participant deleted another user''s attachment (% rows)', touched;
-  end if;
-
-  select count(*) into n from storage.objects where bucket_id = 'softcopies';
-  if n <> 0 then
-    raise exception 'LEAK: Bob read % softcopies he never bought', n;
-  end if;
-  raise notice 'PASS 8c participants read attachments but cannot delete other users'' uploads; another seller''s softcopies are not even listable';
-end;
-$$;
-reset role;
-
--- Alice owns the upload and the listing, so both deletes succeed.
-set role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
-do $$
-declare
-  n integer;
-  touched integer;
-begin
-  select count(*) into n from storage.objects where bucket_id = 'softcopies';
-  if n <> 1 then
-    raise exception 'seller Alice should see her own softcopy, saw %', n;
-  end if;
-
-  delete from storage.objects
-   where bucket_id = 'chat-media'
-     and name like '%/00000000-0000-0000-0000-00000000000a/pic.jpg';
-  get diagnostics touched = row_count;
-  if touched <> 1 then
-    raise exception 'uploader could not delete her own attachment (% rows)', touched;
-  end if;
-
-  delete from storage.objects
-   where bucket_id = 'softcopies'
-     and name like 'softcopies/00000000-0000-0000-0000-00000000000a/%';
-  get diagnostics touched = row_count;
-  if touched <> 1 then
-    raise exception 'seller could not delete her own softcopy (% rows)', touched;
-  end if;
-
-  raise notice 'PASS 8d uploader and seller can delete their own files';
-end;
-$$;
-reset role;
-
--- ═══════════════════════════════════════════════════════════════
 -- 9. Integrity GAPS: these should fail but currently pass
 -- ═══════════════════════════════════════════════════════════════
 set role service_role;
@@ -608,6 +552,183 @@ begin
   end if;
 end;
 $probe$;
+reset role;
+
+
+-- ═══════════════════════════════════════════════════════════════
+-- 10. Security hardening (20261029000016_security_hardening.sql)
+--
+-- Chat content policy, review counterparty, peer phone gating, the unpaid-order
+-- cap and its sweep, and the shared rate limiter.
+-- ═══════════════════════════════════════════════════════════════
+reset role;
+insert into auth.users (id, email, raw_app_meta_data, raw_user_meta_data, email_confirmed_at)
+values
+  ('00000000-0000-0000-0000-00000000000d', 'd@example.com',
+   '{"provider":"email","providers":["email"]}'::jsonb, '{"name":"Dana"}'::jsonb, now()),
+  ('00000000-0000-0000-0000-00000000000e', 'e@example.com',
+   '{"provider":"email","providers":["email"]}'::jsonb, '{"name":"Evan"}'::jsonb, now());
+
+update public.users set phone = '+9779800000011' where id = '00000000-0000-0000-0000-00000000000e';
+
+insert into public.books (id, seller_id, title, price, status)
+values ('55555555-5555-5555-5555-555555555555', '00000000-0000-0000-0000-00000000000e',
+        'Hardening Book', 500, 'active');
+
+do $hard$
+begin
+  if not public.mk_chat_content_blocked('join me at t.me/spam') then
+    raise exception 'CHAT POLICY: a link was allowed';
+  end if;
+  if not public.mk_chat_content_blocked('your code is 482913') then
+    raise exception 'CHAT POLICY: an OTP was allowed';
+  end if;
+  if public.mk_chat_content_blocked('Is this book still available? Rs 450 works for me.')
+     or public.mk_chat_content_blocked('my number is 9841234567')
+  then
+    raise exception 'CHAT POLICY: ordinary wording was rejected';
+  end if;
+
+  if not public.mk_rate_limit_allow('suite:bucket', 2, 60)
+     or not public.mk_rate_limit_allow('suite:bucket', 2, 60)
+     or public.mk_rate_limit_allow('suite:bucket', 2, 60)
+  then
+    raise exception 'RATE LIMIT: the 3rd call was not refused';
+  end if;
+
+  raise notice 'PASS 10 chat content policy and rate limiter hold server-side';
+end;
+$hard$;
+
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
+set role authenticated;
+
+do $hard$
+begin
+  begin
+    insert into public.reviews (reviewer_id, reviewed_user_id, rating, comment)
+    values ('00000000-0000-0000-0000-00000000000d', '00000000-0000-0000-0000-00000000000d', 5, 'self');
+    raise exception 'REVIEWS: a self-review was accepted';
+  exception when insufficient_privilege then null;
+  end;
+
+  begin
+    insert into public.reviews (reviewer_id, reviewed_user_id, rating, comment)
+    values ('00000000-0000-0000-0000-00000000000d', '00000000-0000-0000-0000-00000000000e', 1, 'no order');
+    raise exception 'REVIEWS: a review of a non-counterparty was accepted';
+  exception when insufficient_privilege then null;
+  end;
+
+  -- the RPC runs as its owner, so it needs the same gate as the policy
+  begin
+    perform public.mk_submit_review('00000000-0000-0000-0000-00000000000e', 1, 'never traded');
+    raise exception 'REVIEWS: the RPC accepted a review without a counterparty';
+  exception when others then
+    if sqlerrm not like '%traded with%' then raise; end if;
+  end;
+
+  raise notice 'PASS 11 a review needs a counterparty order and cannot be a self-review';
+end;
+$hard$;
+
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+insert into public.orders (id, order_number, buyer_id, seller_id, total_amount, commission, payment_method, payment_status)
+values ('66666666-6666-6666-6666-666666666666', 'HARD-1',
+        '00000000-0000-0000-0000-00000000000d', '00000000-0000-0000-0000-00000000000e',
+        500, 0, 'esewa', 'pending');
+
+insert into public.chats (id, book_id, participant1_id, participant2_id)
+values ('77777777-7777-7777-7777-777777777777', '55555555-5555-5555-5555-555555555555',
+        '00000000-0000-0000-0000-00000000000d', '00000000-0000-0000-0000-00000000000e');
+
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
+set role authenticated;
+
+do $hard$
+declare
+  v_phone text;
+begin
+  select public.mk_chat_peer_profile('77777777-7777-7777-7777-777777777777') ->> 'phone' into v_phone;
+  if coalesce(v_phone, '') <> '' then
+    raise exception 'PEER PHONE: released before any completed order';
+  end if;
+  raise notice 'PASS 12 the peer phone stays hidden until an order is completed';
+end;
+$hard$;
+
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+update public.orders set payment_status = 'completed', payment_verified_at = now()
+where id = '66666666-6666-6666-6666-666666666666';
+
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
+set role authenticated;
+
+do $hard$
+declare
+  v_phone text;
+begin
+  select public.mk_chat_peer_profile('77777777-7777-7777-7777-777777777777') ->> 'phone' into v_phone;
+  if v_phone is distinct from '+9779800000011' then
+    raise exception 'PEER PHONE: not released after a completed order (got %)', coalesce(v_phone, '<null>');
+  end if;
+  raise notice 'PASS 13 the peer phone is released once the order is completed';
+end;
+$hard$;
+
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+insert into public.orders (id, order_number, buyer_id, seller_id, total_amount, commission, payment_method, payment_status)
+select gen_random_uuid(), 'HARD-P' || i, '00000000-0000-0000-0000-00000000000d',
+       '00000000-0000-0000-0000-00000000000e', 100, 0, 'esewa', 'pending'
+from generate_series(1, 3) i;
+
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
+set role authenticated;
+
+insert into public.cart (user_id, book_id, quantity)
+values ('00000000-0000-0000-0000-00000000000d', '55555555-5555-5555-5555-555555555555', 1);
+
+do $hard$
+begin
+  begin
+    perform public.mk_place_order('esewa', 'Kathmandu');
+    raise exception 'ORDER CAP: a fourth unpaid order was accepted';
+  exception when others then
+    if sqlerrm not like '%unpaid orders%' then raise; end if;
+  end;
+  raise notice 'PASS 14 a buyer may hold only three unpaid orders';
+end;
+$hard$;
+
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+update public.orders set created_at = now() - interval '2 hours'
+where buyer_id = '00000000-0000-0000-0000-00000000000d' and payment_status = 'pending';
+update public.books set status = 'reserved' where id = '55555555-5555-5555-5555-555555555555';
+insert into public.order_items (order_id, book_id, price, quantity)
+select o.id, '55555555-5555-5555-5555-555555555555', 100, 1
+from public.orders o
+where o.buyer_id = '00000000-0000-0000-0000-00000000000d' and o.payment_status = 'pending';
+
+do $hard$
+declare
+  v_expired integer;
+  v_status text;
+begin
+  v_expired := public.mk_expire_pending_orders(60, '00000000-0000-0000-0000-00000000000d');
+  if v_expired < 3 then
+    raise exception 'SWEEP: expired only % due order(s)', v_expired;
+  end if;
+  select status into v_status from public.books where id = '55555555-5555-5555-5555-555555555555';
+  if v_status <> 'active' then
+    raise exception 'SWEEP: the listing stayed %', v_status;
+  end if;
+  raise notice 'PASS 15 stale unpaid orders expire and release their listings';
+end;
+$hard$;
+
 reset role;
 
 rollback;

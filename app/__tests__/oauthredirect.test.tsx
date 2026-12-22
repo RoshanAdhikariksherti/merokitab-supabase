@@ -55,4 +55,20 @@ describe('OauthRedirectScreen', () => {
     fireEvent.press(getByText('Back to login'));
     expect(router.replace).toHaveBeenCalledWith('/login');
   });
+
+  it('redirects to tabs immediately when already logged in', async () => {
+    (useSessionState as jest.Mock).mockReturnValue({
+      colors,
+      isLoggedIn: true,
+      completeGoogleOAuthCallback: mockCompleteGoogleOAuthCallback,
+    });
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ code: 'oauth-code' });
+
+    render(<OauthRedirectScreen />);
+
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenCalledWith('/(tabs)');
+    });
+    expect(mockCompleteGoogleOAuthCallback).not.toHaveBeenCalled();
+  });
 });

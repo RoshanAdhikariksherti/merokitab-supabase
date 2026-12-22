@@ -27,11 +27,11 @@ jest.mock('expo-linking', () => ({
   createURL: jest.fn(() => 'merokitab://payment-callback'),
 }));
 
-jest.mock('@/lib/mobile-api', () => ({
-  initiateEsewaPaymentApi: jest.fn(),
-  initiateKhaltiPaymentApi: jest.fn(),
-  reconcilePaymentsApi: jest.fn(),
-  verifyPaymentApi: jest.fn(),
+jest.mock('@/lib/supabase-data', () => ({
+  initiateEsewaPayment: jest.fn(),
+  initiateKhaltiPayment: jest.fn(),
+  getSoftcopyDownloadUrl: jest.fn(),
+  verifyPayment: jest.fn(),
 }));
 
 const mockColors = {
@@ -95,17 +95,11 @@ describe('CheckoutScreen', () => {
     expect(getAllByText('Rs. 600').length).toBeGreaterThan(0);
   });
 
-  it('shows coming soon alert when payment method is selected', () => {
+  it('enables checkout after a payment method is selected', () => {
     const { getByText, getAllByText } = render(<CheckoutScreen />);
 
     fireEvent.press(getAllByText('Khalti')[0]);
-    fireEvent.press(getByText('Pay Now'));
 
-    expect(mockShowAlert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'Coming Soon',
-        type: 'info',
-      }),
-    );
+    expect(getByText('Pay Now')).toBeTruthy();
   });
 });

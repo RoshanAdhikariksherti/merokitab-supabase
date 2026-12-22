@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image,
   Modal, FlatList, ActivityIndicator,
@@ -11,11 +11,12 @@ import * as Haptics from "expo-haptics";
 import * as ExpoLocation from "expo-location";
 import Constants from "expo-constants";
 import { router } from "expo-router";
+import { safeBack } from "@/lib/navigation";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { optimizeImageForUpload } from "@/lib/media-optimizer";
-import { updateLocationApi } from "@/lib/mobile-api";
+import { updateLocation } from "@/lib/supabase-data";
 import { requestPreciseLocation } from "@/lib/location-permission";
 
 const GENDER_OPTIONS = ["Male", "Female", "Other", "Prefer not to say"];
@@ -108,6 +109,17 @@ export default function EditProfileScreen() {
   const [deviceInfo, setDeviceInfo] = useState("");
   // FIXED: university picker is a proper Modal now — not inline in scroll
   const [showUnivModal, setShowUnivModal] = useState(false);
+  const locationRequestInFlightRef = useRef(false);
+  const autoLocationAttemptedRef = useRef(false);
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Clear the post-save redirect if the user navigates back first — prevents a stale safeBack.
+  useEffect(
+    () => () => {
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     AsyncStorage.getItem("mk_profile_extras").then(d => {
@@ -141,7 +153,14 @@ export default function EditProfileScreen() {
   }, [profile.location, exactLocation]);
 
   async function detectCurrentLocation(showStatus = true) {
-    setLocating(true);
+    // Guard against overlapping requests: the button can be tapped while the mount-time
+    // detection is still running, and a second permission prompt/spinner would be confusing.
+    if (locationRequestInFlightRef.current) return;
+    locationRequestInFlightRef.current = true;
+    // The silent mount-time attempt must not leave the "Use Current Exact Location" button
+    // spinning on page load; only a user-initiated attempt shows the busy state.
+    const showSpinner = showStatus;
+    if (showSpinner) setLocating(true);
     try {
       const locationResult = await requestPreciseLocation();
       if (!locationResult.granted) {
@@ -175,13 +194,20 @@ export default function EditProfileScreen() {
     } catch {
       if (showStatus) showToast("Unable to detect precise location right now.", "warning");
     } finally {
-      setLocating(false);
+      locationRequestInFlightRef.current = false;
+      if (showSpinner) setLocating(false);
     }
   }
 
   useEffect(() => {
-    detectCurrentLocation(false);
-  }, [detectCurrentLocation]);
+    // Run exactly once on mount. This used to depend on detectCurrentLocation, which is a new
+    // function on every render, so the effect re-ran forever: the permission prompt reopened and
+    // the "Use Current Exact Location" button spun every time the screen re-rendered.
+    if (autoLocationAttemptedRef.current) return;
+    autoLocationAttemptedRef.current = true;
+    void detectCurrentLocation(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function toggleInterest(item: string) {
     setInterests(prev => prev.includes(item) ? prev.filter(i => i !== item) : [...prev, item]);
@@ -239,9 +265,14 @@ export default function EditProfileScreen() {
     try {
       const locationToSave = (exactLocation || address).trim();
       const result = await updateProfile({ ...profile, name: name.trim(), phone: phone.trim(), location: locationToSave, bio: bio.trim(), imageUri, email: email.trim() } as any);
+      if (result?.ok === false) {
+        // Do not claim success (or persist the extras) when the server rejected the update.
+        showToast(result.error || "Profile could not be saved. Please try again.", "error");
+        return;
+      }
       if (detectedCoords) {
         try {
-          await updateLocationApi({
+          await updateLocation({
             latitude: detectedCoords.latitude,
             longitude: detectedCoords.longitude,
             locationName: locationToSave || undefined,
@@ -264,7 +295,7 @@ export default function EditProfileScreen() {
           ? "Profile details saved. Avatar update was blocked for now."
           : "Your profile has been saved successfully.",
       );
-      setTimeout(() => router.back(), 2200);
+      navTimerRef.current = setTimeout(() => safeBack(), 2200);
     } catch { showToast("Failed to update profile.", "error"); }
     finally { setSaving(false); }
   }
@@ -277,7 +308,7 @@ export default function EditProfileScreen() {
         {/* Header */}
         <LinearGradient colors={[colors.gradient1, colors.gradient2]} style={[s.header, { paddingTop: topInset + 10 }]}>
           <View style={s.headerRow}>
-            <Pressable style={s.backBtn} onPress={() => router.back()}>
+            <Pressable style={s.backBtn} onPress={() => safeBack()}>
               <Ionicons name="arrow-back" size={20} color="#fff" />
             </Pressable>
             <Text style={s.headerTitle}>Edit Profile</Text>
@@ -310,24 +341,43 @@ export default function EditProfileScreen() {
             <Field label="Full Name *" icon="person-outline" value={name} onChangeText={setName} placeholder="Your full name" colors={colors} />
             <Field label="Email Address (read-only)" icon="mail-outline" value={email} onChangeText={() => { }} placeholder="name@email.com" keyboardType="email-address" editable={false} colors={colors} />
             <Field label="Phone Number *" icon="call-outline" value={phone} onChangeText={setPhone} placeholder="+977-XXXXXXXXXX" keyboardType="phone-pad" colors={colors} />
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: -4, marginBottom: 10, paddingHorizontal: 4 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                <Ionicons name={profile.phoneVerified ? "checkmark-circle" : "shield-outline"} size={14} color={profile.phoneVerified ? "#25D366" : colors.textTertiary} />
+                <Text style={{ fontSize: 11, fontFamily: "Poppins_500Medium", color: profile.phoneVerified ? "#25D366" : colors.textTertiary }}>
+                  {profile.phoneVerified ? "WhatsApp Verified" : "Unverified Phone"}
+                </Text>
+              </View>
+              <Pressable
+                style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: profile.phoneVerified ? "#25D36615" : "#25D366", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}
+                onPress={() => router.push("/verify-phone" as any)}
+              >
+                <Ionicons name="logo-whatsapp" size={13} color={profile.phoneVerified ? "#25D366" : "#fff"} />
+                <Text style={{ fontSize: 11, fontFamily: "Poppins_600SemiBold", color: profile.phoneVerified ? "#25D366" : "#fff" }}>
+                  {profile.phoneVerified ? "Manage" : "Verify on WhatsApp"}
+                </Text>
+              </Pressable>
+            </View>
             <Field label="Address / City" icon="location-outline" value={address} onChangeText={setAddress} placeholder="e.g. Imadol, Gwarko, Lalitpur" colors={colors} />
             <Field label="Detected Exact Location" icon="navigate-circle-outline" value={exactLocation || "Not detected yet"} onChangeText={() => { }} editable={false} colors={colors} />
             <Field label="Coordinates" icon="locate-outline" value={coordinatesLabel || "Not detected yet"} onChangeText={() => { }} editable={false} colors={colors} />
             <Field label="Device Model" icon="phone-portrait-outline" value={deviceInfo || "Unknown"} onChangeText={() => { }} editable={false} colors={colors} />
+            {/* Retry path: detection also runs on mount, but a denied permission or a failed
+                reverse-geocode left the user with no way to try again. */}
             <Pressable
-              style={[s.locationBtn, { backgroundColor: colors.primary, opacity: locating ? 0.7 : 1 }]}
-              onPress={() => detectCurrentLocation(true)}
-              disabled={locating}
-            >
-              {locating ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <>
-                  <Ionicons name="locate" size={15} color="#fff" />
-                  <Text style={s.locationBtnText}>Use Current Exact Location</Text>
-                </>
-              )}
-            </Pressable>
+                style={[s.locationBtn, { backgroundColor: colors.primary, opacity: locating ? 0.7 : 1 }]}
+                onPress={() => detectCurrentLocation(true)}
+                disabled={locating}
+              >
+                {locating ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <>
+                    <Ionicons name="locate" size={15} color="#fff" />
+                    <Text style={s.locationBtnText}>Use Current Exact Location</Text>
+                  </>
+                )}
+              </Pressable>
             <Field label="About You" icon="document-text-outline" value={bio} onChangeText={setBio} placeholder="Tell buyers/sellers about yourself..." colors={colors} multiline />
           </View>
 
@@ -441,7 +491,7 @@ const s = StyleSheet.create({
   avatarLetter: { fontSize: 32, fontFamily: "Poppins_700Bold", color: "#fff" },
   cameraBtn: { position: "absolute", bottom: 0, right: 0, backgroundColor: "rgba(0,0,0,0.65)", width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
   changePhotoText: { color: "rgba(255,255,255,0.85)", fontSize: 11, fontFamily: "Poppins_400Regular" },
-  content: { padding: 14, gap: 2 },
+  content: { padding: 14, gap: 2, width: "100%", maxWidth: 520, alignSelf: "center" },
   card: { borderRadius: 14, padding: 14, marginBottom: 2, elevation: 1, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 3 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 18, borderWidth: 1.5 },

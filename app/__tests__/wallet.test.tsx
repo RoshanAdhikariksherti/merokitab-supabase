@@ -22,16 +22,6 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
-jest.mock('@react-navigation/native', () => ({
-  useFocusEffect: (cb: () => void) => {
-    const React = require('react');
-    React.useEffect(() => {
-      const cleanup = cb();
-      return cleanup;
-    }, [cb]);
-  },
-}));
-
 const mockColors = {
   primary: '#10B981',
   background: '#041D17',

@@ -54,7 +54,7 @@ create policy "users_delete_self" on public.users
 -- No insert policy: public.users rows are created by mk_on_auth_user_created on sign up.
 
 create or replace view public.user_profiles
-with (security_barrier = true)
+with (security_barrier = true, security_invoker = true)
 as
 select
   id, user_id, name, avatar_url, bio, instagram_url,

@@ -1,9 +1,9 @@
 import React from "react";
-import { render, waitFor } from "@testing-library/react-native";
+import { render, waitFor, fireEvent } from "@testing-library/react-native";
 import { useBooksState, useCartState, useChatsState, useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
-import { useLocalSearchParams } from "expo-router";
-import { getSimilarBooksApi } from "@/lib/mobile-api";
+import { useLocalSearchParams, router } from "expo-router";
+import { getSimilarBooks } from "@/lib/supabase-data";
 import BookDetailScreen from "../book/[id]";
 
 jest.mock("@/context/AppContext", () => ({
@@ -26,8 +26,9 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: jest.fn(),
 }));
 
-jest.mock("@/lib/mobile-api", () => ({
-  getSimilarBooksApi: jest.fn().mockResolvedValue({ books: [] }),
+jest.mock("@/lib/supabase-data", () => ({
+  getSimilarBooks: jest.fn().mockResolvedValue({ books: [] }),
+  getSoftcopyDownloadUrl: jest.fn(),
 }));
 
 jest.mock("@/components/BookCard", () => ({
@@ -154,7 +155,7 @@ describe("Book detail screen", () => {
     const { getByText } = render(<BookDetailScreen />);
 
     await waitFor(() => {
-      expect(getSimilarBooksApi).toHaveBeenCalledWith("book-1", 8);
+      expect(getSimilarBooks).toHaveBeenCalledWith("book-1", 8);
     });
 
     expect(getByText("Atomic Habits")).toBeTruthy();
@@ -163,5 +164,132 @@ describe("Book detail screen", () => {
     expect(getByText("Seller Info")).toBeTruthy();
     expect(getByText("Add to Cart")).toBeTruthy();
     expect(getByText("Buy Now")).toBeTruthy();
+  });
+
+  it("routes a logged-out user to /login when tapping 'View Seller Profile'", () => {
+    (useSessionState as jest.Mock).mockReturnValue({
+      colors,
+      profile: { id: "u1", userId: "u1", phone: "9800" },
+      isLoggedIn: false,
+    });
+    (useBooksState as jest.Mock).mockReturnValue({
+      books: [
+        {
+          id: "book-1",
+          title: "Atomic Habits",
+          author: "James Clear",
+          sellerName: "Seller One",
+          // Logged-out payloads withhold the seller id, so sellerPhone resolves empty.
+          sellerPhone: "",
+          sellerLocation: "Sign in to view pickup location",
+          sellerAvatar: "",
+          description: "Practical habits guide.",
+          condition: "Good",
+          category: "Self-Help",
+          isSold: false,
+          isSoftcopy: false,
+          negotiable: false,
+          price: 900,
+          originalPrice: 1200,
+          pickupLocation: "",
+          imageUri: "",
+          pdfUri: "",
+        },
+      ],
+      updateBook: jest.fn(),
+      toggleFavorite: jest.fn(),
+      isFavorite: jest.fn().mockReturnValue(false),
+    });
+
+    const { getByTestId } = render(<BookDetailScreen />);
+    fireEvent.press(getByTestId("view-seller-profile-btn"));
+
+    expect(router.push).toHaveBeenCalledWith("/login");
+  });
+
+  it("shows an unavailable toast for a logged-in user when the seller id is empty", () => {
+    const showToast = jest.fn();
+    (useMUI as jest.Mock).mockReturnValue({ showWarning: jest.fn(), showSuccess: jest.fn(), showToast });
+    (useSessionState as jest.Mock).mockReturnValue({
+      colors,
+      profile: { id: "u1", userId: "u1", phone: "9800" },
+      isLoggedIn: true,
+    });
+    (useBooksState as jest.Mock).mockReturnValue({
+      books: [
+        {
+          id: "book-1",
+          title: "Atomic Habits",
+          author: "James Clear",
+          sellerName: "Seller One",
+          sellerPhone: "",
+          sellerLocation: "Kathmandu",
+          sellerAvatar: "",
+          description: "Practical habits guide.",
+          condition: "Good",
+          category: "Self-Help",
+          isSold: false,
+          isSoftcopy: false,
+          negotiable: false,
+          price: 900,
+          originalPrice: 1200,
+          pickupLocation: "Baneshwor",
+          imageUri: "",
+          pdfUri: "",
+        },
+      ],
+      updateBook: jest.fn(),
+      toggleFavorite: jest.fn(),
+      isFavorite: jest.fn().mockReturnValue(false),
+    });
+
+    const { getByTestId } = render(<BookDetailScreen />);
+    fireEvent.press(getByTestId("view-seller-profile-btn"));
+
+    expect(showToast).toHaveBeenCalledWith("Seller profile is unavailable for this listing.", "warning");
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("routes to the seller profile for a logged-in user with a valid seller id", () => {
+    const showToast = jest.fn();
+    (useMUI as jest.Mock).mockReturnValue({ showWarning: jest.fn(), showSuccess: jest.fn(), showToast });
+    (useSessionState as jest.Mock).mockReturnValue({
+      colors,
+      profile: { id: "u1", userId: "u1", phone: "9800" },
+      isLoggedIn: true,
+    });
+    (useBooksState as jest.Mock).mockReturnValue({
+      books: [
+        {
+          id: "book-1",
+          title: "Atomic Habits",
+          author: "James Clear",
+          sellerName: "Seller One",
+          sellerPhone: "seller-xyz",
+          sellerLocation: "Kathmandu",
+          sellerAvatar: "",
+          description: "Practical habits guide.",
+          condition: "Good",
+          category: "Self-Help",
+          isSold: false,
+          isSoftcopy: false,
+          negotiable: false,
+          price: 900,
+          originalPrice: 1200,
+          pickupLocation: "Baneshwor",
+          imageUri: "",
+          pdfUri: "",
+        },
+      ],
+      updateBook: jest.fn(),
+      toggleFavorite: jest.fn(),
+      isFavorite: jest.fn().mockReturnValue(false),
+    });
+
+    const { getByTestId } = render(<BookDetailScreen />);
+    fireEvent.press(getByTestId("view-seller-profile-btn"));
+
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/seller/[id]", params: { id: "seller-xyz" } });
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

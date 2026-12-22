@@ -115,23 +115,15 @@ describe('SignupScreen', () => {
     expect(router.push).toHaveBeenCalledWith('/login');
   });
 
-  it('renders verify mode directly from params and verifies code', async () => {
-    jest.useFakeTimers();
-    (useLocalSearchParams as jest.Mock).mockReturnValue({ token: '123456', email: 'user@example.com' });
-    (mockVerifySignupOtp as jest.Mock).mockResolvedValue({ ok: true });
+  it('never verifies an account from a code carried in a deep link', async () => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ token: '123456', email: 'stranger@example.com' });
 
-    const { getByTestId, getAllByText } = render(<SignupScreen />);
+    const { queryByTestId, getByPlaceholderText } = render(<SignupScreen />);
 
-    expect(getByTestId('signup-verify-screen')).toBeTruthy();
-    fireEvent.press(getAllByText('Verify Email')[1]);
-
-    await waitFor(() => {
-      expect(mockVerifySignupOtp).toHaveBeenCalledWith('user@example.com', '123456');
-      expect(mockShowSuccess).toHaveBeenCalled();
-    });
-
-    jest.runAllTimers();
-    expect(router.replace).toHaveBeenCalledWith('/(tabs)');
-    jest.useRealTimers();
+    // `?email=<attacker>&token=<their code>` used to open the verify step already filled in,
+    // which signed the victim in to the attacker's account on the victim's device.
+    expect(queryByTestId('signup-verify-screen')).toBeNull();
+    expect(getByPlaceholderText('name@email.com').props.value).toBe('stranger@example.com');
+    expect(mockVerifySignupOtp).not.toHaveBeenCalled();
   });
 });

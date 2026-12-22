@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -13,12 +13,15 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, router } from "expo-router";
+import { useLocalSearchParams, router, useFocusEffect } from "expo-router";
+import { safeBack } from "@/lib/navigation";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import { LinearGradient } from "expo-linear-gradient";
 import { useBooksState, useChatsState, useSessionState } from "@/context/AppContext";
 import { BookCard } from "@/components/BookCard";
+import { ShimmerRows } from "@/components/Shimmer";
 import { useMUI } from "@/components/MaterialUI";
-import { getSellerReviewsApi, submitReportApi, submitSellerReviewApi } from "@/lib/mobile-api";
+import { getSellerReviews, submitReport, submitSellerReview } from "@/lib/supabase-data";
 
 type SellerReview = {
   id: string;
@@ -43,9 +46,19 @@ function mapReview(raw: Record<string, unknown>): SellerReview {
 export default function SellerProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const { books } = useBooksState();
+  const { books, setCatalogActive } = useBooksState();
   const { startChat } = useChatsState();
   const { colors, profile } = useSessionState();
+  const r = useResponsive();
+
+  // Seller page shows that seller's listings (filtered from the shared catalog), so it joins the
+  // focus-gated catalog poll; when blurred only realtime keeps it current.
+  useFocusEffect(
+    useCallback(() => {
+      setCatalogActive?.(true);
+      return () => setCatalogActive?.(false);
+    }, [setCatalogActive])
+  );
   const { showToast, showAlert } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const bottomInset = Platform.OS === "web" ? 34 : insets.bottom;
@@ -54,6 +67,8 @@ export default function SellerProfileScreen() {
   const [loadingReviews, setLoadingReviews] = useState(false);
   const [feedbackVisible, setFeedbackVisible] = useState(false);
   const [reviewComment, setReviewComment] = useState("");
+  // The star row used to be decorative and every review was stored as 5/5.
+  const [reviewRating, setReviewRating] = useState(5);
   const [submittingReview, setSubmittingReview] = useState(false);
   const [showAllFeedback, setShowAllFeedback] = useState(false);
   const [reportVisible, setReportVisible] = useState(false);
@@ -94,7 +109,7 @@ export default function SellerProfileScreen() {
       if (!id || isOwnSeller) return;
       setLoadingReviews(true);
       try {
-        const response = await getSellerReviewsApi(id);
+        const response = await getSellerReviews(id);
         if (!active) return;
         setReviews((response.reviews || []).map((item) => mapReview(item as Record<string, unknown>)));
       } catch {
@@ -130,7 +145,7 @@ export default function SellerProfileScreen() {
       <View style={[styles.notFound, { paddingTop: topInset, backgroundColor: colors.background }]}>
         <Ionicons name="person-outline" size={56} color={colors.border} />
         <Text style={[styles.notFoundText, { color: colors.textSecondary }]}>Seller not found</Text>
-        <Pressable style={[styles.backBtnAlt, { backgroundColor: colors.primary }]} onPress={() => router.back()}>
+        <Pressable style={[styles.backBtnAlt, { backgroundColor: colors.primary }]} onPress={() => safeBack()}>
           <Text style={styles.backBtnText}>Go Back</Text>
         </Pressable>
       </View>
@@ -141,8 +156,15 @@ export default function SellerProfileScreen() {
     if (!sellerInfo) return;
     const refBook = sellerBooks[0] || soldBooks[0];
     if (!refBook) return;
-    const chatThread = await startChat(refBook.id, sellerInfo.phone, sellerInfo.name);
-    router.push({ pathname: "/chat/[id]", params: { id: chatThread.id } });
+    try {
+      const chatThread = await startChat(refBook.id, sellerInfo.phone, sellerInfo.name);
+      router.push({ pathname: "/chat/[id]", params: { id: chatThread.id } });
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Could not open the chat. Please try again.",
+        "error",
+      );
+    }
   }
 
   async function handleSubmitReview() {
@@ -150,14 +172,15 @@ export default function SellerProfileScreen() {
 
     setSubmittingReview(true);
     try {
-      await submitSellerReviewApi({
+      const safeRating = Math.min(5, Math.max(1, Math.round(reviewRating)));
+      await submitSellerReview({
         userId: id,
         bookId: sellerBooks[0]?.id || soldBooks[0]?.id,
-        rating: 5,
+        rating: safeRating,
         comment: reviewComment.trim(),
       });
 
-      const response = await getSellerReviewsApi(id);
+      const response = await getSellerReviews(id);
       setReviews((response.reviews || []).map((item) => mapReview(item as Record<string, unknown>)));
 
       setFeedbackVisible(false);
@@ -179,7 +202,7 @@ export default function SellerProfileScreen() {
     }
     setSubmittingReport(true);
     try {
-      await submitReportApi({
+      await submitReport({
         reportedUserId: id,
         reportType,
         description: reportDescription.trim(),
@@ -198,12 +221,12 @@ export default function SellerProfileScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}> 
-      <ScrollView contentContainerStyle={{ paddingBottom: bottomInset + 20 }} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={{ paddingBottom: bottomInset + 20, ...centeredContent(r.width) }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <LinearGradient
           colors={[colors.gradient1, colors.gradient2]}
           style={[styles.header, { paddingTop: topInset + 20 }]}
         >
-          <Pressable style={styles.backBtn} onPress={() => router.back()}>
+          <Pressable style={styles.backBtn} onPress={() => safeBack()}>
             <Ionicons name="arrow-back" size={24} color="#fff" />
           </Pressable>
 
@@ -254,7 +277,13 @@ export default function SellerProfileScreen() {
               <Pressable
                 style={({ pressed }) => [styles.feedbackBtn, { borderColor: colors.primary, opacity: pressed ? 0.85 : 1 }]}
                 onPress={() => {
+                  // Seed the sheet with the existing review so editing shows (and keeps) its rating.
                   setReviewComment(myReview?.comment || "");
+                  setReviewRating(
+                    myReview?.rating && myReview.rating >= 1
+                      ? Math.min(5, Math.round(myReview.rating))
+                      : 5,
+                  );
                   setFeedbackVisible(true);
                 }}
               >
@@ -295,7 +324,7 @@ export default function SellerProfileScreen() {
           )}
 
           <View style={styles.reviewsWrap}>
-            <Text style={[styles.reviewInfoText, { color: colors.textSecondary }]}>5 star feedback shown in profile account</Text>
+            <Text style={[styles.reviewInfoText, { color: colors.textSecondary }]}>Feedback from buyers shown on this profile</Text>
             <View style={styles.reviewHead}>
               <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 0 }]}>Seller Feedback</Text>
               <Text style={[styles.reviewCount, { color: colors.textSecondary }]}>{reviews.length} reviews</Text>
@@ -303,7 +332,7 @@ export default function SellerProfileScreen() {
 
             {loadingReviews ? (
               <View style={styles.reviewLoading}>
-                <ActivityIndicator color={colors.primary} />
+                <ShimmerRows count={2} avatarSize={32} />
               </View>
             ) : reviews.length === 0 ? (
               <View style={[styles.reviewEmpty, { borderColor: colors.border, backgroundColor: colors.card }]}>
@@ -357,17 +386,25 @@ export default function SellerProfileScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalCard, { backgroundColor: colors.background }]}> 
             <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>{myReview ? "Edit Your Feedback" : "Rate This Seller"}</Text>
-            <Text style={[styles.modalSub, { color: colors.textSecondary }]}>Only 5-star feedback is accepted.</Text>
+            <Text style={[styles.modalSub, { color: colors.textSecondary }]}>Tap a star to rate this seller.</Text>
 
             <View style={styles.modalStars}>
               {[1, 2, 3, 4, 5].map((star) => (
-                <View key={`modal-star-${star}`} style={{ padding: 4 }}>
+                <Pressable
+                  key={`modal-star-${star}`}
+                  style={{ padding: 4 }}
+                  onPress={() => setReviewRating(star)}
+                  disabled={submittingReview}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Rate ${star} out of 5`}
+                  accessibilityState={{ selected: star === reviewRating }}
+                >
                   <Ionicons
-                    name="star"
+                    name={star <= reviewRating ? "star" : "star-outline"}
                     size={32}
                     color="#F59E0B"
                   />
-                </View>
+                </Pressable>
               ))}
             </View>
 

@@ -55,4 +55,25 @@ describe('OnboardingScreen', () => {
 
     expect(mockSetHasSeenOnboarding).not.toHaveBeenCalled();
   });
+
+  it('advances through slides and completes when Next is pressed on the last slide', () => {
+    const { getByTestId, getByText, queryByText } = render(<OnboardingScreen />);
+
+    // First slide: pressing Next advances the carousel but does not complete onboarding.
+    fireEvent.press(getByTestId('onboarding-next-button'));
+    expect(mockSetHasSeenOnboarding).not.toHaveBeenCalled();
+
+    // Second slide: still advancing.
+    fireEvent.press(getByTestId('onboarding-next-button'));
+    expect(mockSetHasSeenOnboarding).not.toHaveBeenCalled();
+
+    // Third (last) slide: label switches to "Get Started" because activeIndex reached the end,
+    // proving the Next button actually moved the flow forward.
+    expect(getByText('Get Started')).toBeTruthy();
+    expect(queryByText('Next')).toBeNull();
+
+    // Pressing on the last slide completes onboarding.
+    fireEvent.press(getByTestId('onboarding-next-button'));
+    expect(mockSetHasSeenOnboarding).toHaveBeenCalledWith(true);
+  });
 });

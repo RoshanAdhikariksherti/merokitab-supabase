@@ -1,6 +1,6 @@
 import React from 'react';
 import { render } from '@testing-library/react-native';
-import { Text } from 'react-native';
+import { Text as MockText } from 'react-native';
 import IndexScreen from '../index';
 import { useLocalSearchParams } from 'expo-router';
 
@@ -8,7 +8,7 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: jest.fn(),
   Redirect: ({ href }: { href: any }) => {
     const value = typeof href === 'string' ? href : JSON.stringify(href);
-    return <Text testID="redirect-target">{value}</Text>;
+    return <MockText testID="redirect-target">{value}</MockText>;
   },
 }));
 

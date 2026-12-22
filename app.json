@@ -10,13 +10,6 @@
     "version": "1.0.0",
     "scheme": "merokitab",
     "orientation": "portrait",
-    "jsEngine": "hermes",
-    "newArchEnabled": true,
-    "splash": {
-      "image": "./assets/images/icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
-    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.merokitab",
@@ -41,19 +34,6 @@
       "intentFilters": [
         {
           "action": "VIEW",
-          "autoVerify": false,
-          "data": [
-            {
-              "scheme": "merokitab"
-            }
-          ],
-          "category": [
-            "BROWSABLE",
-            "DEFAULT"
-          ]
-        },
-        {
-          "action": "VIEW",
           "autoVerify": true,
           "data": [
             {
@@ -69,15 +49,19 @@
         }
       ],
       "permissions": [
-        "android.permission.RECORD_AUDIO",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.READ_PHONE_STATE",
-        "android.permission.CALL_PHONE",
         "android.permission.CAMERA",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.READ_MEDIA_IMAGES",
-        "android.permission.READ_MEDIA_VIDEO"
+        "android.permission.VIBRATE"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CALL_PHONE",
+        "android.permission.READ_PHONE_STATE",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
     "plugins": [
@@ -97,7 +81,14 @@
         }
       ],
       "expo-web-browser",
-      "expo-image-picker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "MeroKitab needs access to your photos so you can add book cover images.",
+          "cameraPermission": "MeroKitab needs camera access so you can photograph a book cover.",
+          "microphonePermission": false
+        }
+      ],
       "expo-secure-store",
       [
         "react-native-google-mobile-ads",
@@ -110,6 +101,17 @@
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "Allow MeroKitab to use your location."
+        }
+      ],
+      "expo-image",
+      "expo-sharing",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff"
         }
       ]
     ],

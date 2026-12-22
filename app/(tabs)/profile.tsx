@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform,
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, RefreshControl,
 } from "react-native";
 import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,29 +8,34 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import * as ImagePicker from "expo-image-picker";
 import * as Haptics from "expo-haptics";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useBooksState, useCartState, useChatsState, useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { BookCard } from "@/components/BookCard";
+import { ShimmerBookGrid } from "@/components/Shimmer";
 import { optimizeImageForUpload } from "@/lib/media-optimizer";
+import { getOptimizedImageUrl } from "@/lib/media";
+import { redactSensitiveText, safeDisplayName } from "@/lib/redact";
 import { runRewardedAd } from "@/lib/ads-util";
+import { useResponsive, centeredContent } from "@/lib/responsive";
 import {
   isPremiumFeatureActive,
   unlockPremiumFeature,
 } from "@/lib/premium-features";
+import { refreshForActiveTab, type ProfileTab } from "@/lib/profile-refresh";
 
-type ProfileTab = "listings" | "favorites" | "orders" | "messages";
 const PROFILE_IMAGE_CHANGED_AT_KEY = "mk_profile_image_changed_at";
 const PROFILE_IMAGE_CHANGE_LOCK_DAYS = 60;
 const EDIT_UNLOCK_DURATION_MS = 24 * 60 * 60 * 1000;
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
-  const { profile, updateProfile, colors, logout } = useSessionState();
-  const { books, removeBook, favorites } = useBooksState();
-  const { orders } = useCartState();
-  const { chats } = useChatsState();
+  const { profile, updateProfile, colors, logout, isLoggedIn, refreshProfile } = useSessionState();
+  const r = useResponsive();
+  const { books, booksLoading, removeBook, favorites, refreshBooks, refreshFavorites } = useBooksState();
+  const { orders, refreshOrders } = useCartState();
+  const { chats, refreshChats } = useChatsState();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
   const params = useLocalSearchParams<{ tab?: string }>();
 
@@ -38,6 +43,54 @@ export default function ProfileScreen() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(profile);
   const [activeTab, setActiveTab] = useState<ProfileTab>("listings");
+  const [refreshing, setRefreshing] = useState(false);
+  // Read the current tab and latest refresh fns at call time so refreshActiveData stays stable
+  // (AppContext recreates refresh* functions on every render, so depending on them directly
+  // would re-trigger useFocusEffect in an infinite loop).
+  const activeTabRef = useRef<ProfileTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const refreshFnsRef = useRef({
+    refreshProfile,
+    refreshBooks,
+    refreshFavorites,
+    refreshOrders,
+    refreshChats,
+  });
+  refreshFnsRef.current = {
+    refreshProfile,
+    refreshBooks,
+    refreshFavorites,
+    refreshOrders,
+    refreshChats,
+  };
+
+  // Reload what the active tab shows (plus the profile header). Shared by pull-to-refresh and focus.
+  const refreshActiveData = useCallback(async () => {
+    await refreshForActiveTab(activeTabRef.current, isLoggedIn, refreshFnsRef.current);
+  }, [isLoggedIn]);
+
+  // Pull-to-refresh.
+  async function onRefresh() {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await refreshActiveData();
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  // Auto-reload when the user returns to the tab (only for signed-in users; guests have no data).
+  useFocusEffect(
+    useCallback(() => {
+      if (!isLoggedIn) return;
+      void refreshActiveData();
+    }, [isLoggedIn, refreshActiveData])
+  );
+
+  useEffect(() => {
+    setDraft(profile);
+  }, [profile]);
 
   useEffect(() => {
     if (params.tab === "orders") setActiveTab("orders");
@@ -55,27 +108,41 @@ export default function ProfileScreen() {
     [books, profile.phone, profile.userId, profile.id],
   );
   const activeListings = useMemo(() => myListings.filter(b => !b.isSold), [myListings]);
+  const favoriteIdSet = useMemo(() => new Set(favorites), [favorites]);
   const favoriteBooks = useMemo(
-    () => books.filter(b => favorites.includes(b.id)),
-    [books, favorites],
+    () => books.filter(b => favoriteIdSet.has(b.id)),
+    [books, favoriteIdSet],
   );
 
   async function handleSave() {
-    const result = await updateProfile(draft);
-    if (result.avatarUploaded) {
-      await AsyncStorage.setItem(PROFILE_IMAGE_CHANGED_AT_KEY, String(Date.now()));
+    try {
+      const result = await updateProfile(draft);
+      // The provider swallows the network error and reports it here, so a failed save no longer
+      // shows the success dialog and closes the editor.
+      if (result?.ok === false) {
+        showToast(result.error || "Profile could not be saved. Please try again.", "error");
+        return;
+      }
+      if (result?.avatarUploaded) {
+        await AsyncStorage.setItem(PROFILE_IMAGE_CHANGED_AT_KEY, String(Date.now()));
+      }
+      if (result?.avatarError) {
+        showToast(result.avatarError, "warning");
+      }
+      if (Platform.OS !== "web") await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setEditing(false);
+      showSuccess(
+        "Profile Saved!",
+        result?.avatarError
+          ? "Profile details updated. Avatar could not be changed right now."
+          : "Your profile has been updated successfully.",
+      );
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Profile could not be saved. Please try again.",
+        "error",
+      );
     }
-    if (result.avatarError) {
-      showToast(result.avatarError, "warning");
-    }
-    if (Platform.OS !== "web") await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setEditing(false);
-    showSuccess(
-      "Profile Saved!",
-      result.avatarError
-        ? "Profile details updated. Avatar could not be changed right now."
-        : "Your profile has been updated successfully.",
-    );
   }
 
   async function pickProfileImage() {
@@ -176,8 +243,8 @@ export default function ProfileScreen() {
       destructive: true,
       onConfirm: async () => {
         try {
-          const { cancelOrderApi } = await import("@/lib/mobile-api");
-          await cancelOrderApi(orderId);
+          const { cancelOrder } = await import("@/lib/supabase-data");
+          await cancelOrder(orderId);
           showToast("Order cancelled successfully", "success");
         } catch (e: any) {
           showToast(e.message || "Failed to cancel order", "error");
@@ -189,32 +256,49 @@ export default function ProfileScreen() {
   function handleLogout() {
     showLogoutConfirm(async () => {
       await logout();
+      showToast("Logged out successfully.", "info");
+      router.replace("/login");
     });
   }
 
-  // if (!isLoggedIn) {
-  //   return (
-  //     <View style={[styles.centered, { backgroundColor: colors.background }]}>
-  //       <Ionicons name="person-circle-outline" size={80} color={colors.border} />
-  //       <Text style={[styles.loginMsg, { color: colors.textSecondary }]}>Please login to continue.</Text>
-  //       <Pressable style={[styles.loginBtn, { backgroundColor: colors.primary }]} onPress={() => router.push("/login")}>
-  //         <Text style={styles.loginBtnText}>Login / Sign Up</Text>
-  //       </Pressable>
-  //     </View>
-  //   );
-  // }
+  // Guests get a clear sign-in prompt instead of an empty profile shell.
+  if (!isLoggedIn) {
+    return (
+      <View style={[styles.centered, { backgroundColor: colors.background }]}>
+        <Ionicons name="person-circle-outline" size={80} color={colors.border} />
+        <Text style={[styles.loginTitle, { color: colors.textPrimary }]}>Your profile lives here</Text>
+        <Text style={[styles.loginMsg, { color: colors.textSecondary }]}>
+          Log in or create a free account to manage your listings, orders, wishlist and messages.
+        </Text>
+        <Pressable testID="profile-login-cta" style={[styles.loginBtn, { backgroundColor: colors.primary }]} onPress={() => router.push("/login")}>
+          <Text style={styles.loginBtnText}>Log In</Text>
+        </Pressable>
+        <Pressable testID="profile-signup-cta" onPress={() => router.push("/signup")} hitSlop={10}>
+          <Text style={[styles.loginSecondaryText, { color: colors.primary }]}>Create a free account</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        testID="profile-scroll"
+        contentContainerStyle={{ paddingBottom: 110, ...centeredContent(r.width) }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} />
+        }
+      >
         <LinearGradient
           colors={[colors.gradient1, colors.gradient2]}
           style={[styles.header, { paddingTop: topInset + 20 }]}
         >
-          <Pressable style={styles.logoutBtn} onPress={handleLogout}>
-            <Ionicons name="log-out-outline" size={24} color="#fff" />
+          <Pressable testID="profile-logout-button" style={[styles.logoutBtn, { top: topInset > 0 ? topInset + 8 : 40 }]} onPress={isLoggedIn ? handleLogout : () => router.push("/login")} hitSlop={14} accessibilityLabel={isLoggedIn ? "Log out" : "Log in"}>
+            <Ionicons name={isLoggedIn ? "log-out-outline" : "log-in-outline"} size={24} color="#fff" />
           </Pressable>
-          <Pressable style={styles.settingsBtnTap} onPress={() => router.push("/settings")}>
+          <Pressable testID="profile-settings-button" style={[styles.settingsBtnTap, { top: topInset > 0 ? topInset + 8 : 40 }]} onPress={() => router.push("/settings")} hitSlop={14} accessibilityLabel="Settings">
             <Ionicons name="settings-outline" size={24} color="#fff" />
           </Pressable>
 
@@ -222,7 +306,7 @@ export default function ProfileScreen() {
             <Pressable style={styles.avatarWrap} onPress={editing ? pickProfileImage : undefined}>
               <View style={[styles.avatar, { borderColor: "#fff" }]}>
                 {draft.imageUri || profile.imageUri ? (
-                  <Image source={{ uri: editing ? draft.imageUri : profile.imageUri }} style={styles.avatarImg} />
+                  <Image source={{ uri: getOptimizedImageUrl((editing ? draft.imageUri : profile.imageUri) || "", { width: 160, quality: 75, resize: "cover" }) }} style={styles.avatarImg} contentFit="cover" cachePolicy="memory-disk" transition={120} />
                 ) : (
                   <Text style={styles.avatarText}>{(profile.name || "U").charAt(0).toUpperCase()}</Text>
                 )}
@@ -240,9 +324,16 @@ export default function ProfileScreen() {
                 <Text style={styles.name}>{profile.name}</Text>
               )}
               <Text style={styles.email}>{profile.email}</Text>
-              <Pressable style={styles.editBtn} onPress={() => router.push("/edit-profile")}>
-                <Ionicons name={editing ? "checkmark" : "create-outline"} size={14} color="#fff" />
-                <Text style={styles.editBtnText}>Edit Profile</Text>
+              <Pressable
+                style={styles.editBtn}
+                onPress={() => setEditing(prev => {
+                  const next = !prev;
+                  if (!next) setDraft(profile);
+                  return next;
+                })}
+              >
+                <Ionicons name={editing ? "close" : "create-outline"} size={14} color="#fff" />
+                <Text style={styles.editBtnText}>{editing ? "Cancel" : "Edit Profile"}</Text>
               </Pressable>
             </View>
           </View>
@@ -270,6 +361,7 @@ export default function ProfileScreen() {
           {(["listings", "favorites", "orders", "messages"] as ProfileTab[]).map(tab => (
             <Pressable
               key={tab}
+              testID={`profile-tab-${tab}`}
               style={[styles.tab, activeTab === tab && { borderBottomColor: colors.primary }]}
               onPress={() => setActiveTab(tab)}
             >
@@ -285,11 +377,13 @@ export default function ProfileScreen() {
         <View style={styles.content}>
           {activeTab === "listings" && (
             <View style={styles.grid}>
-              {activeListings.length === 0 && (
+              {booksLoading && activeListings.length === 0 ? (
+                <ShimmerBookGrid columns={2} rows={2} />
+              ) : activeListings.length === 0 ? (
                 <View style={styles.empty}>
                   <Text style={{ color: colors.textSecondary }}>No books listed yet.</Text>
                 </View>
-              )}
+              ) : null}
               {activeListings.map(book => (
                 <View key={book.id} style={styles.gridItem}>
                   <BookCard book={book} fullWidth colors={colors} />
@@ -308,11 +402,13 @@ export default function ProfileScreen() {
 
           {activeTab === "favorites" && (
             <View style={styles.grid}>
-              {favoriteBooks.length === 0 && (
+              {booksLoading && favoriteBooks.length === 0 ? (
+                <ShimmerBookGrid columns={2} rows={2} />
+              ) : favoriteBooks.length === 0 ? (
                 <View style={styles.empty}>
                   <Text style={{ color: colors.textSecondary }}>No favorite books yet.</Text>
                 </View>
-              )}
+              ) : null}
               {favoriteBooks.map(book => (
                 <View key={book.id} style={styles.gridItem}>
                   <BookCard book={book} fullWidth colors={colors} />
@@ -376,7 +472,7 @@ export default function ProfileScreen() {
                         onPress={() => router.push({ pathname: "/chat/[id]", params: { id: chat.id } })}
                       >
                         {chat.otherUserAvatar ? (
-                          <Image source={{ uri: chat.otherUserAvatar }} style={styles.chatAvatarImage} />
+                          <Image source={{ uri: getOptimizedImageUrl(chat.otherUserAvatar, { width: 120, quality: 70, resize: "cover" }) }} style={styles.chatAvatarImage} contentFit="cover" cachePolicy="memory-disk" transition={120} />
                         ) : (
                           <LinearGradient colors={[colors.primary, colors.primaryDark]} style={styles.chatAvatar}>
                             <Text style={styles.chatAvatarText}>{chat.otherUserName.charAt(0).toUpperCase()}</Text>
@@ -384,11 +480,11 @@ export default function ProfileScreen() {
                         )}
                         <View style={{ flex: 1 }}>
                           <View style={styles.chatHeaderRow}>
-                            <Text style={[styles.chatName, { color: colors.textPrimary }, isUnread && { fontFamily: "Poppins_700Bold" }]}>{chat.otherUserName}</Text>
+                            <Text style={[styles.chatName, { color: colors.textPrimary }, isUnread && { fontFamily: "Poppins_700Bold" }]}>{safeDisplayName(chat.otherUserName, "Seller")}</Text>
                             <Text style={[styles.chatTime, { color: isUnread ? colors.primary : colors.textTertiary }]}>{lastTime}</Text>
                           </View>
                           <Text style={[styles.chatMsg, { color: isUnread ? colors.textPrimary : colors.textSecondary }, isUnread && { fontFamily: "Poppins_600SemiBold" }]} numberOfLines={1}>
-                            {chat.lastMessage?.startsWith("[IMG]") ? "📷 Photo" : chat.lastMessage || "No messages yet"}
+                            {chat.lastMessage?.startsWith("[IMG]") ? "📷 Photo" : redactSensitiveText(chat.lastMessage || "No messages yet")}
                           </Text>
                           <View style={styles.chatBookRow}>
                             <Ionicons name="book-outline" size={11} color={colors.primary} />
@@ -424,9 +520,11 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", padding: 40, gap: 20 },
-  loginMsg: { fontSize: 16, fontFamily: "Poppins_400Regular", textAlign: "center" },
+  loginTitle: { fontSize: 20, fontFamily: "Poppins_700Bold", textAlign: "center" },
+  loginMsg: { fontSize: 15, fontFamily: "Poppins_400Regular", textAlign: "center", lineHeight: 22 },
   loginBtn: { paddingHorizontal: 30, paddingVertical: 15, borderRadius: 15 },
   loginBtnText: { color: "#fff", fontFamily: "Poppins_700Bold" },
+  loginSecondaryText: { fontSize: 14, fontFamily: "Poppins_600SemiBold", textDecorationLine: "underline" },
   header: { paddingBottom: 30, borderBottomLeftRadius: 30, borderBottomRightRadius: 30, elevation: 10 },
   logoutBtn: { position: "absolute", left: 20, top: 40 },
   settingsBtnTap: { position: "absolute", right: 20, top: 40 },

@@ -1,0 +1,12 @@
+diff --git a/node_modules/react-native-google-mobile-ads/plugin/build/index.js b/node_modules/react-native-google-mobile-ads/plugin/build/index.js
+index ce367a0..64dcbbb 100644
+--- a/node_modules/react-native-google-mobile-ads/plugin/build/index.js
++++ b/node_modules/react-native-google-mobile-ads/plugin/build/index.js
+@@ -1,6 +1,6 @@
+ "use strict";
+ Object.defineProperty(exports, "__esModule", { value: true });
+-const config_plugins_1 = require("@expo/config-plugins");
++const config_plugins_1 = require("expo/config-plugins");
+ function addReplacingMainApplicationMetaDataItem(manifest, itemName, itemValue) {
+     config_plugins_1.AndroidConfig.Manifest.ensureToolsAvailable(manifest);
+     const newItem = {

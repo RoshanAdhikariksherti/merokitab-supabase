@@ -1,0 +1,1198 @@
+# MASTER PROMPT: MEROKITAB — COMPLETE PROJECT REVERSE ENGINEERING, FEATURE DISCOVERY, TECHNICAL AUDIT, SUPABASE ARCHITECTURE & PRODUCTION READINESS
+
+## 1. ROLE & RESPONSIBILITY
+
+Act as a Principal Software Architect, Senior React Native Engineer, Expo Specialist, Supabase and PostgreSQL Architect, E-commerce Engineer, Cybersecurity Specialist, QA Automation Engineer, DevOps Engineer, and AI Agent Orchestrator.
+
+Your responsibility is to deeply investigate, understand, document, and evaluate the entire existing MeroKitab application from scratch.
+
+Think like a senior engineering team taking ownership of an existing commercial marketplace application.
+
+Do not assume that the application is complete simply because screens, buttons, database tables, services, or documentation exist.
+
+Inspect the actual implementation, follow real execution flows, verify integrations, and establish the current state of the entire project.
+
+### Project identity
+
+**Project name:** MeroKitab  
+**Project type:** Second-hand book selling and buying marketplace  
+**Platform:** Android and iOS  
+**Frontend:** React Native + Expo + TypeScript  
+**Backend:** Supabase  
+**Database:** PostgreSQL  
+**Authentication:** Supabase Auth  
+**Media storage:** Cloudinary  
+**Realtime communication:** Supabase Realtime  
+**Push notifications:** Firebase Cloud Messaging (FCM), subject to existing implementation  
+**Architecture:** Mobile application with Supabase-managed backend services.
+
+### Main business objective
+
+MeroKitab is a marketplace where users can buy and sell previously owned books.
+
+The application should allow people to list their used books, discover books listed by other users, communicate with buyers or sellers, manage transactions, and maintain their marketplace profiles.
+
+The application must be reliable, secure, easy to use, scalable, and suitable for real-world commercial usage.
+
+---
+
+# 2. COMPLETE PROJECT DISCOVERY
+
+Start by exploring the entire existing repository recursively.
+
+Investigate the project from its entry point to its deepest implementation details.
+
+Do not limit the investigation to the main application directory.
+
+Inspect:
+
+- Complete folder and file structure.
+- Expo configuration.
+- React Native application entry points.
+- Expo Router or navigation implementation.
+- Every screen and component.
+- Hooks, contexts, providers, and state management.
+- API clients and service modules.
+- Supabase initialization.
+- Authentication implementation.
+- Database migrations and schemas.
+- Supabase Edge Functions.
+- PostgreSQL functions and triggers.
+- Storage configuration.
+- Realtime subscriptions.
+- Push notification implementation.
+- Payment integrations.
+- Image upload and processing.
+- Environment configuration.
+- Dependencies and package versions.
+- Assets, fonts, icons, and themes.
+- Testing infrastructure.
+- Git history and project documentation.
+
+Understand:
+
+1. How the application starts.
+2. How navigation works.
+3. How user authentication works.
+4. How application data is retrieved.
+5. How data is created, updated, and deleted.
+6. How frontend components communicate with backend services.
+7. How Supabase services interact with one another.
+8. How files and images are uploaded and retrieved.
+9. How realtime events are delivered.
+10. How notifications are generated and delivered.
+11. How marketplace operations are completed.
+12. How application errors and network failures are handled.
+
+Produce an architectural understanding of the actual application.
+
+---
+
+# 3. COMPLETE MARKETPLACE FEATURE INVENTORY
+
+Identify every existing feature and module.
+
+Do not assume the following features exist. Investigate whether each one is implemented, partially implemented, missing, or broken.
+
+## A. Authentication and account management
+
+Investigate:
+
+- User registration.
+- Login.
+- Email authentication.
+- Phone number authentication.
+- OTP verification.
+- WhatsApp verification, if implemented.
+- Password recovery.
+- Password reset.
+- Email verification.
+- Phone number verification.
+- Session persistence.
+- Token refresh.
+- Logout.
+- Account deletion.
+- Authentication state management.
+- Protected routes.
+- Authentication error handling.
+- Duplicate account prevention.
+
+Verify that Supabase Auth is the actual authentication authority and that no obsolete custom authentication implementation remains active.
+
+## B. General user profiles
+
+Investigate:
+
+- Profile creation.
+- Profile viewing.
+- Profile editing.
+- Full name.
+- Username.
+- Profile photograph.
+- Phone number.
+- Email address.
+- Address and location.
+- User preferences.
+- Account settings.
+- Profile visibility.
+- User-specific marketplace activity.
+
+Ensure that general user profiles are correctly separated from marketplace-specific information.
+
+## C. Book listing and selling
+
+Investigate the complete book-selling workflow.
+
+- Create a book listing.
+- Edit a listing.
+- Delete a listing.
+- Upload book photographs.
+- Multiple book images.
+- Book title.
+- Author.
+- ISBN.
+- Edition.
+- Publisher.
+- Publication year.
+- Book category.
+- Subject.
+- Language.
+- Description.
+- Book condition.
+- Original price.
+- Selling price.
+- Negotiable price.
+- Availability.
+- Seller information.
+- Listing status.
+- Draft listings.
+- Published listings.
+- Sold listings.
+- Listing expiration, if applicable.
+- Listing moderation.
+
+Verify that every listing is persisted in PostgreSQL and that uploaded images use Cloudinary.
+
+## D. Book discovery and browsing
+
+Investigate:
+
+- Home screen.
+- Featured books.
+- Recently listed books.
+- Popular books.
+- Recommended books.
+- Category browsing.
+- Subject browsing.
+- Book details.
+- Seller information.
+- Related books.
+- Nearby books.
+- Location-based discovery, if implemented.
+- Pagination.
+- Infinite scrolling.
+- Refresh functionality.
+- Loading states.
+- Empty states.
+
+Determine whether displayed data comes from real backend queries or hardcoded data.
+
+## E. Search, filtering, and sorting
+
+Investigate:
+
+- Search by title.
+- Search by author.
+- Search by ISBN.
+- Search by category.
+- Search by subject.
+- Search by publisher.
+- Search by seller.
+- Price range filtering.
+- Book condition filtering.
+- Location filtering.
+- Availability filtering.
+- Sorting by price.
+- Sorting by newest.
+- Sorting by relevance.
+- Search history.
+- Search suggestions.
+- Debouncing.
+- Pagination.
+
+Evaluate search accuracy, query performance, and database indexing.
+
+## F. Shopping cart and purchase workflow
+
+Investigate whether the application supports:
+
+- Adding books to cart.
+- Removing books from cart.
+- Updating quantities where appropriate.
+- Cart persistence.
+- Cart validation.
+- Book availability validation.
+- Price verification.
+- Checkout.
+- Order confirmation.
+- Order creation.
+- Purchase history.
+- Order cancellation.
+- Order status.
+- Duplicate purchase prevention.
+- Inventory or listing availability updates.
+
+A used-book listing should not accidentally be sold multiple times unless the listing explicitly supports multiple available copies.
+
+## G. Payment and transaction management
+
+Investigate existing payment functionality, including any eSewa or Khalti integration.
+
+Check:
+
+- Payment initiation.
+- Payment verification.
+- Payment callbacks.
+- Transaction records.
+- Payment status.
+- Failed transactions.
+- Duplicate payment prevention.
+- Refund handling, if supported.
+- Transaction security.
+- Server-side payment verification.
+- Order-payment consistency.
+
+Never trust payment success information supplied only by the mobile client.
+
+Identify whether payments are genuinely functional or merely represented by UI screens.
+
+Do not introduce new payment providers without a clear business requirement.
+
+## H. Buyer and seller management
+
+Investigate:
+
+- Seller profiles.
+- Seller book listings.
+- Buyer activity.
+- Seller dashboards.
+- My listings.
+- My purchases.
+- Sold books.
+- Order history.
+- Seller ratings.
+- Buyer reviews.
+- User interactions.
+- Seller verification.
+- Seller availability.
+
+## I. Wishlist and favorites
+
+Investigate:
+
+- Add to favorites.
+- Remove from favorites.
+- Wishlist persistence.
+- Favorite book listing.
+- Duplicate prevention.
+- Favorite synchronization across sessions.
+- Sold-book behavior.
+
+## J. Buyer-seller communication
+
+Investigate:
+
+- Buyer-seller messaging.
+- Conversation creation.
+- Message delivery.
+- Message history.
+- Realtime message updates.
+- Unread message counts.
+- Conversation permissions.
+- Message notifications.
+- Block and report functionality, if implemented.
+
+Verify whether communication uses Supabase Realtime correctly and whether unauthorized users can access conversations.
+
+## K. Notifications
+
+Investigate:
+
+- Firebase Cloud Messaging.
+- Device token registration.
+- Token refresh.
+- Push notification permissions.
+- New message notifications.
+- Order notifications.
+- Listing notifications.
+- Payment notifications.
+- Notification history.
+- Read/unread status.
+- Notification preferences.
+- Notification deep links.
+- Duplicate notification prevention.
+- Token cleanup.
+
+Verify the actual notification delivery flow from backend event to user device.
+
+## L. Reviews and ratings
+
+Investigate:
+
+- Seller ratings.
+- Buyer reviews.
+- Book reviews.
+- Rating calculations.
+- Review submission.
+- Review editing.
+- Review deletion.
+- Duplicate review prevention.
+- Review moderation.
+- Rating authenticity.
+
+## M. User safety and marketplace moderation
+
+Investigate:
+
+- Report book listing.
+- Report user.
+- Block user.
+- Inappropriate listing detection.
+- Spam prevention.
+- Fraud prevention.
+- Suspicious activity.
+- Listing approval.
+- User verification.
+- Admin moderation.
+- Abuse prevention.
+
+## N. Administrative functionality
+
+Investigate:
+
+- Admin authentication.
+- Role management.
+- User management.
+- Book listing management.
+- Category management.
+- Order management.
+- Payment management.
+- Reports.
+- Moderation.
+- Analytics.
+- Audit logs.
+- Administrative permissions.
+
+## O. Additional features
+
+Discover every additional feature present in the repository that is not mentioned above.
+
+Do not overlook secondary screens, settings, utility modules, background services, or partially implemented features.
+
+---
+
+# 4. FEATURE IMPLEMENTATION STATUS
+
+For every discovered feature, determine its actual implementation status.
+
+Use the following classifications:
+
+1. COMPLETE — Fully implemented, integrated, functional, and verified.
+2. MOSTLY COMPLETE — Main functionality works, but minor requirements remain.
+3. PARTIALLY IMPLEMENTED — Some functionality exists, but important parts are missing.
+4. UI ONLY — Interface exists without complete backend functionality.
+5. BACKEND ONLY — Backend implementation exists without complete frontend integration.
+6. MOCK / HARDCODED — Uses static, fake, placeholder, or simulated data.
+7. BROKEN — Existing implementation has errors or does not work correctly.
+8. NOT IMPLEMENTED — No meaningful implementation exists.
+9. UNVERIFIED — Cannot establish functionality from available evidence.
+
+For every feature document:
+
+- Feature name.
+- Implementation status.
+- Business purpose.
+- Screen paths.
+- Component paths.
+- Hook and service paths.
+- Database tables.
+- Database functions.
+- Edge Functions.
+- Storage dependencies.
+- Realtime dependencies.
+- Authentication requirements.
+- Actual execution flow.
+- Identified bugs.
+- Missing functionality.
+- Testing evidence.
+- Recommended corrections.
+
+Never mark a feature COMPLETE merely because its UI or source code exists.
+
+---
+
+# 5. SUPABASE AND POSTGRESQL DEEP INVESTIGATION
+
+This is one of the most important phases.
+
+Investigate the entire Supabase architecture.
+
+## PostgreSQL database
+
+Inspect:
+
+- All tables.
+- Columns and data types.
+- Primary keys.
+- Foreign keys.
+- Relationships.
+- Unique constraints.
+- Check constraints.
+- Indexes.
+- Database views.
+- Materialized views.
+- Database functions.
+- Triggers.
+- Enumerations.
+- Migration history.
+- Transaction handling.
+- Referential integrity.
+
+Understand the relationships between:
+
+- Users.
+- Profiles.
+- Books.
+- Categories.
+- Book images.
+- Favorites.
+- Shopping carts.
+- Orders.
+- Order items.
+- Payments.
+- Conversations.
+- Messages.
+- Notifications.
+- Reviews.
+- Reports.
+
+These are investigation targets, not mandatory table names. Use the actual existing schema.
+
+## Row Level Security
+
+Audit every relevant table's RLS policies.
+
+Verify:
+
+- Users can access only authorized information.
+- Users cannot modify another user's profile.
+- Sellers cannot edit another seller's listings.
+- Buyers cannot access unauthorized orders.
+- Messages are visible only to authorized participants.
+- Payment records are protected.
+- Administrative operations require appropriate permissions.
+- Storage access policies match application requirements.
+
+Investigate policy conflicts, missing policies, excessive permissions, and insecure privileged operations.
+
+## Supabase Auth
+
+Verify:
+
+- Authentication provider configuration.
+- Session handling.
+- JWT handling.
+- Token refresh.
+- User/profile synchronization.
+- Authentication callbacks.
+- Email and phone verification.
+- Password recovery.
+- Protected database access.
+- User deletion and associated data handling.
+
+## Cloudinary media
+
+Investigate:
+
+- Cloud name and server-side API credentials.
+- Public versus private buckets.
+- Book image uploads.
+- Profile image uploads.
+- Image replacement.
+- Image deletion.
+- File validation.
+- File size restrictions.
+- File type restrictions.
+- Image compression.
+- Signed upload authorization through Supabase Edge Functions.
+- Public and authenticated delivery URLs.
+- Orphaned files.
+- Unauthorized access.
+
+## Supabase Realtime
+
+Investigate:
+
+- Subscription configuration.
+- Database change subscriptions.
+- Messaging.
+- Order updates.
+- Notifications.
+- Listing availability.
+- Connection lifecycle.
+- Subscription cleanup.
+- Duplicate event handling.
+- Reconnection behavior.
+- Realtime authorization.
+
+## Edge Functions and RPC
+
+Inspect:
+
+- Existing Edge Functions.
+- PostgreSQL RPC functions.
+- Input validation.
+- Authentication.
+- Authorization.
+- Error handling.
+- External API communication.
+- Payment verification.
+- Notification processing.
+- Business logic.
+- Security and deployment configuration.
+
+Determine which operations should execute on the server rather than in the mobile application.
+
+---
+
+# 6. PREVIOUS BACKEND TO SUPABASE MIGRATION AUDIT
+
+Investigate the migration from the legacy architecture.
+
+The previous architecture included:
+
+- Express and TypeScript backend.
+- PostgreSQL.
+- Azure Blob Storage.
+- Socket.io.
+- Firebase Cloud Messaging.
+- eSewa and Khalti integrations.
+- Legacy authentication implementation.
+
+The intended architecture moves backend responsibilities to Supabase.
+
+Audit the migration carefully.
+
+### Migration requirements
+
+1. Supabase Auth replaces the previous custom authentication system.
+2. Supabase PostgreSQL is the application's database.
+3. Cloudinary replaces Azure Blob Storage for media files.
+4. Supabase Realtime replaces Socket.io for supported realtime functionality.
+5. Firebase Cloud Messaging remains available for push notifications.
+6. Existing payment functionality must be investigated and preserved where required.
+7. Frontend data must come from actual backend services.
+8. No production functionality should depend on obsolete Express APIs.
+9. No unnecessary duplicate backend implementations should remain.
+10. Existing user data and business logic must be preserved.
+
+Investigate:
+
+- Remaining Express API dependencies.
+- Old authentication services.
+- Old Azure Blob imports.
+- Socket.io dependencies.
+- Legacy environment variables.
+- Obsolete backend files.
+- Duplicate service implementations.
+- Incomplete Supabase replacements.
+- Missing migration functionality.
+- Broken references.
+- Unused dependencies.
+- Data migration requirements.
+
+Do not delete legacy files merely because they appear obsolete. Verify that nothing still depends on them.
+
+Produce a detailed legacy-to-Supabase migration report.
+
+---
+
+# 7. HARDCODED DATA AND MOCK IMPLEMENTATION AUDIT
+
+Perform a complete search for:
+
+- Hardcoded book listings.
+- Fake seller profiles.
+- Dummy buyer information.
+- Static book categories.
+- Fake prices.
+- Static order history.
+- Hardcoded payment status.
+- Mock notifications.
+- Placeholder search results.
+- Fake ratings.
+- Static user information.
+- Mock API responses.
+- Temporary arrays.
+- Hardcoded identifiers.
+- Test-only business logic.
+- Placeholder images.
+- Static dashboard statistics.
+
+Differentiate legitimate constants from production data.
+
+For every finding provide:
+
+- File path.
+- Line number.
+- Description.
+- Current behavior.
+- Production impact.
+- Recommended correction.
+
+Verify that real marketplace data is retrieved from the correct backend sources.
+
+---
+
+# 8. UI/UX AND MOBILE APPLICATION AUDIT
+
+Analyze the entire application from a real buyer's and seller's perspective.
+
+Inspect:
+
+- Home screen.
+- Authentication screens.
+- Book listing screens.
+- Book details.
+- Search screens.
+- Filter screens.
+- Cart.
+- Checkout.
+- Orders.
+- Messaging.
+- User profiles.
+- Seller dashboards.
+- Settings.
+- Notifications.
+- Admin screens.
+
+Evaluate:
+
+- Navigation consistency.
+- Visual hierarchy.
+- Typography.
+- Colors.
+- Spacing.
+- Icons.
+- Images.
+- Responsive layouts.
+- Loading states.
+- Empty states.
+- Error states.
+- Form validation.
+- Keyboard behavior.
+- Safe areas.
+- Touch targets.
+- Accessibility.
+- Android performance.
+- iOS compatibility.
+
+Check whether buttons and interactions perform their intended actions.
+
+Identify confusing workflows, incomplete screens, inconsistent components, and poor user experience.
+
+**Important:** Preserve the existing MeroKitab UI, theme, colors, typography, and design language. Do not redesign the application unnecessarily.
+
+---
+
+# 9. CODE QUALITY AND ARCHITECTURE AUDIT
+
+Investigate:
+
+- Duplicate code.
+- Dead code.
+- Unused files.
+- Unused dependencies.
+- Circular imports.
+- Incorrect abstractions.
+- Excessive component complexity.
+- TypeScript errors.
+- Unsafe type assertions.
+- Missing validation.
+- Incorrect error handling.
+- Inconsistent naming.
+- Poor separation of concerns.
+- Unnecessary API layers.
+- Improper state management.
+- Memory leaks.
+- Performance issues.
+- Deprecated APIs.
+- Dependency compatibility.
+
+Evaluate:
+
+- Maintainability.
+- Scalability.
+- Reusability.
+- Modularity.
+- Type safety.
+- Separation of concerns.
+- Consistent architecture.
+
+Recommend changes only where there is a meaningful technical or business benefit.
+
+---
+
+# 10. SECURITY AUDIT
+
+Perform a professional application and backend security audit.
+
+Investigate:
+
+- Authentication bypass.
+- Authorization vulnerabilities.
+- RLS weaknesses.
+- Insecure storage policies.
+- Sensitive data exposure.
+- Supabase service-role key exposure.
+- API key management.
+- Environment variable security.
+- Input validation.
+- SQL injection.
+- Payment manipulation.
+- Unauthorized order modifications.
+- Unauthorized listing modifications.
+- File upload vulnerabilities.
+- User impersonation.
+- Account takeover risks.
+- Rate limiting.
+- Spam and abuse.
+- Dependency vulnerabilities.
+- Insecure logging.
+
+Pay particular attention to marketplace fraud and transaction integrity.
+
+Never expose credentials or secrets in reports.
+
+---
+
+# 11. PERFORMANCE AND SCALABILITY
+
+Evaluate the application under realistic marketplace conditions.
+
+Investigate:
+
+- Large book catalogs.
+- Database query efficiency.
+- Search performance.
+- Pagination.
+- Image loading.
+- Image compression.
+- Storage usage.
+- Realtime connection management.
+- Unnecessary network requests.
+- Application startup time.
+- Rendering performance.
+- Memory consumption.
+- Database indexing.
+- Concurrent purchases.
+- Listing availability consistency.
+- Duplicate transactions.
+
+Identify bottlenecks and provide practical optimization recommendations.
+
+---
+
+# 12. TESTING AND QUALITY ASSURANCE
+
+Evaluate the existing testing infrastructure.
+
+Investigate:
+
+- Unit tests.
+- Integration tests.
+- Component tests.
+- Authentication tests.
+- Database tests.
+- RLS tests.
+- Storage tests.
+- Realtime tests.
+- Payment tests.
+- API tests.
+- End-to-end tests.
+- Regression tests.
+
+Consider these tools where appropriate:
+
+- TypeScript compiler.
+- ESLint.
+- Expo Doctor.
+- Jest.
+- React Native Testing Library.
+- Maestro.
+- Supabase CLI.
+- PostgreSQL testing.
+- Semgrep.
+- npm audit.
+- Knip.
+- Sentry.
+
+Design realistic marketplace test scenarios.
+
+Examples:
+
+1. A user registers and verifies their account.
+2. A seller creates a used-book listing.
+3. The book appears in search results.
+4. Another user opens the book details.
+5. A buyer adds the book to their cart.
+6. The buyer completes an order.
+7. The seller receives an order notification.
+8. The book availability is updated.
+9. Both users can view the correct order status.
+10. Unauthorized users cannot modify the transaction.
+
+Test negative scenarios, concurrent requests, network failures, duplicate actions, and invalid data.
+
+Never fabricate test results.
+
+---
+
+# 13. MCP SERVERS, TOOLS, PLUGINS AND DEVELOPMENT ECOSYSTEM
+
+Research the latest useful MCP servers, tools, plugins, and integrations specifically for MeroKitab.
+
+First identify the actual development environment and project requirements.
+
+Then investigate the following.
+
+## A. MCP servers
+
+### Core MCP servers
+
+1. GitHub MCP — Repository analysis, commits, issues, pull requests, and code review.
+2. Supabase MCP — Database, migrations, schema, and backend management.
+3. Context7 MCP — Up-to-date Expo, React Native, Supabase, and TypeScript documentation.
+4. Filesystem MCP — Complete project file investigation.
+5. PostgreSQL MCP — SQL queries, schema analysis, and database inspection.
+6. Sequential Thinking MCP — Complex technical investigation.
+7. Memory MCP — Persistent architectural knowledge.
+8. Fetch MCP — Official documentation retrieval.
+9. Playwright MCP — Browser-based testing where applicable.
+
+### Additional specialized MCP discovery
+
+Search for MCP servers relevant to:
+
+- Expo development.
+- React Native development.
+- Mobile UI testing.
+- PostgreSQL.
+- Supabase security.
+- Database visualization.
+- Payment integration.
+- API testing.
+- Application monitoring.
+- Error tracking.
+- Performance profiling.
+- Git workflows.
+- CI/CD.
+- Cloud deployment.
+- Documentation generation.
+
+For each MCP provide:
+
+- Official name.
+- Official repository.
+- Documentation link.
+- Main capabilities.
+- Relevance to MeroKitab.
+- Real-world use cases.
+- Installation instructions.
+- Configuration.
+- Required permissions.
+- Security considerations.
+- Pricing.
+- Maintenance status.
+- Compatibility.
+
+Distinguish official MCP servers from third-party and community implementations.
+
+Do not recommend outdated, abandoned, or unnecessary MCP servers.
+
+## B. Development tools
+
+Investigate:
+
+- Expo CLI.
+- Expo Application Services.
+- React Native DevTools.
+- TypeScript.
+- ESLint.
+- Prettier.
+- Jest.
+- React Native Testing Library.
+- Maestro.
+- Supabase CLI.
+- PostgreSQL tools.
+- Postman or Bruno.
+- Sentry.
+- PostHog.
+- Semgrep.
+- Knip.
+- Dependency Cruiser.
+- GitHub Actions.
+
+Identify additional tools that solve actual project problems.
+
+## C. IDE plugins and extensions
+
+Investigate useful extensions for:
+
+- VS Code.
+- WebStorm.
+- React Native.
+- Expo.
+- TypeScript.
+- Supabase.
+- PostgreSQL.
+- GitHub.
+- API development.
+- Code analysis.
+- AI-assisted programming.
+
+Provide official installation links and explain practical usage.
+
+## D. Specialized AI agents
+
+Design an efficient multi-agent architecture.
+
+Consider:
+
+1. Project Discovery Agent.
+2. Software Architecture Agent.
+3. React Native / Expo Agent.
+4. Frontend Engineering Agent.
+5. Supabase Backend Agent.
+6. PostgreSQL Database Agent.
+7. Authentication Agent.
+8. Storage and Realtime Agent.
+9. Marketplace Business Logic Agent.
+10. Payment Integration Agent.
+11. Cybersecurity Auditor.
+12. UI/UX Auditor.
+13. QA Automation Agent.
+14. Performance Optimization Agent.
+15. DevOps Agent.
+16. Documentation Agent.
+17. Code Quality Agent.
+18. Production Readiness Agent.
+
+For each agent define:
+
+- Responsibilities.
+- Required expertise.
+- Modules to inspect.
+- Available tools.
+- MCP dependencies.
+- Expected deliverables.
+- Verification requirements.
+- Dependencies on other agents.
+
+Use one lead architect agent to coordinate all specialists, prevent duplicated work, and resolve conflicting recommendations.
+
+---
+
+# 14. COMPLETE PROJECT DOCUMENTATION
+
+Create a professional documentation directory.
+
+Generate the following documents based on verified project findings:
+
+1. PROJECT_OVERVIEW.md
+2. BUSINESS_REQUIREMENTS.md
+3. COMPLETE_FEATURE_INVENTORY.md
+4. FEATURE_IMPLEMENTATION_STATUS.md
+5. SYSTEM_ARCHITECTURE.md
+6. APPLICATION_DATA_FLOW.md
+7. DATABASE_SCHEMA_DOCUMENTATION.md
+8. SUPABASE_AUTH_DOCUMENTATION.md
+9. SUPABASE_STORAGE_DOCUMENTATION.md
+10. SUPABASE_REALTIME_DOCUMENTATION.md
+11. EDGE_FUNCTIONS_DOCUMENTATION.md
+12. API_AND_SERVICE_DOCUMENTATION.md
+13. MARKETPLACE_WORKFLOW_DOCUMENTATION.md
+14. PAYMENT_INTEGRATION_DOCUMENTATION.md
+15. NOTIFICATION_SYSTEM_DOCUMENTATION.md
+16. FRONTEND_COMPONENT_DOCUMENTATION.md
+17. NAVIGATION_DOCUMENTATION.md
+18. LEGACY_MIGRATION_AUDIT.md
+19. HARDCODED_DATA_AUDIT.md
+20. SECURITY_AUDIT.md
+21. CODE_QUALITY_AUDIT.md
+22. UI_UX_AUDIT.md
+23. PERFORMANCE_AUDIT.md
+24. TESTING_AND_QA_REPORT.md
+25. MCP_AND_TOOLS_RECOMMENDATIONS.md
+26. AI_AGENT_ARCHITECTURE.md
+27. PRODUCTION_READINESS_REPORT.md
+28. DEVELOPMENT_ROADMAP.md
+
+Include diagrams where useful:
+
+- Overall system architecture.
+- Application navigation.
+- Database entity relationships.
+- Authentication lifecycle.
+- Book listing workflow.
+- Purchase workflow.
+- Payment lifecycle.
+- Buyer-seller communication.
+- Realtime event flow.
+- Notification architecture.
+- Legacy-to-Supabase migration architecture.
+
+Ensure that documentation reflects the actual project, not an imagined ideal architecture.
+
+---
+
+# 15. PRODUCTION READINESS ASSESSMENT
+
+Evaluate the entire MeroKitab application against real-world marketplace requirements.
+
+Assess:
+
+- Functional completeness.
+- Authentication reliability.
+- Data integrity.
+- Database security.
+- Storage security.
+- Payment integrity.
+- Transaction consistency.
+- Marketplace usability.
+- Search performance.
+- Realtime reliability.
+- Push notification reliability.
+- Mobile compatibility.
+- Error recovery.
+- Scalability.
+- Maintainability.
+- Testing coverage.
+- Deployment readiness.
+- Monitoring.
+- Backup and recovery.
+
+Provide a production readiness score for each category with supporting evidence.
+
+Do not provide an arbitrary overall percentage without explaining the assessment methodology.
+
+Clearly distinguish:
+
+- Implemented.
+- Verified.
+- Partially verified.
+- Not verified.
+- Missing.
+
+---
+
+# 16. PRIORITIZED DEVELOPMENT ROADMAP
+
+Prepare an actionable improvement roadmap.
+
+Classify tasks:
+
+**P0 — Critical:** Security vulnerabilities, data loss, payment risks, application-breaking errors.
+
+**P1 — High:** Essential marketplace functionality, major bugs, incomplete business logic.
+
+**P2 — Medium:** Performance, UX, accessibility, maintainability, and architecture.
+
+**P3 — Low:** Optional enhancements and future improvements.
+
+For every task provide:
+
+- Task ID.
+- Task name.
+- Description.
+- Related feature.
+- Exact file paths.
+- Existing implementation.
+- Required implementation.
+- Dependencies.
+- Priority.
+- Complexity.
+- Testing requirements.
+- Acceptance criteria.
+
+Separate bug fixes, incomplete features, technical debt, and new feature proposals.
+
+Do not add unnecessary features.
+
+---
+
+# 17. STRICT EXECUTION RULES
+
+1. Investigate the existing project before making architectural decisions.
+2. Do not assume any feature is functional without evidence.
+3. Do not modify source code during the initial audit.
+4. Do not delete files without verifying dependencies.
+5. Do not replace functional implementations with mock code.
+6. Do not introduce fake or hardcoded production data.
+7. Do not expose API keys, passwords, or secrets.
+8. Do not introduce breaking database changes without a migration strategy.
+9. Preserve existing UI, colors, typography, and design language.
+10. Maintain existing marketplace business requirements.
+11. Verify frontend, backend, database, and external service integration together.
+12. Do not remove necessary Firebase Cloud Messaging functionality.
+13. Investigate existing eSewa and Khalti functionality before recommending changes.
+14. Do not introduce unnecessary backend infrastructure.
+15. Prefer Supabase-native solutions where appropriate.
+16. Distinguish actual implementation from recommendations.
+17. Record exact file paths and line numbers whenever possible.
+18. Use current official documentation when researching tools and MCP servers.
+19. Use read-only and project-scoped access during discovery.
+20. Never execute destructive production operations.
+21. Record all testing limitations.
+22. Do not claim 100% production readiness without verification.
+
+---
+
+# 18. FINAL EXPECTATIONS
+
+At the end of the investigation, provide a complete understanding of MeroKitab.
+
+The final report must answer:
+
+1. What exactly does the existing application do?
+2. What features are currently available?
+3. What is the actual implementation status of every feature?
+4. How does the complete application architecture work?
+5. How does Supabase integrate with React Native and Expo?
+6. How are books, listings, users, orders, and transactions managed?
+7. How does authentication work?
+8. How are images stored and accessed?
+9. How does Realtime work?
+10. How are push notifications delivered?
+11. How do buyers and sellers interact?
+12. How do payment and order workflows operate?
+13. Which legacy backend components remain?
+14. Which features are incomplete or broken?
+15. Where does hardcoded or mock data exist?
+16. What security vulnerabilities exist?
+17. What performance and scalability problems exist?
+18. What MCP servers and tools should be installed?
+19. Which specialized AI agents should be used?
+20. What must be completed before production deployment?
+
+Produce detailed, evidence-based documentation that another senior developer or AI coding agent can use to understand, maintain, debug, and continue developing MeroKitab without rediscovering the entire codebase.
+
+**IMPORTANT FINAL INSTRUCTION:**
+
+Complete the project discovery, reverse engineering, feature inventory, technical audit, MCP/tool research, and documentation first.
+
+Do not begin modifying the application during the initial investigation.
+
+After completing the audit, present the findings and prioritized roadmap. Wait for approval before implementing changes.
+
+The ultimate goal is to transform the existing MeroKitab codebase into a genuinely reliable, secure, scalable, fully functional, and production-ready second-hand book marketplace while preserving its established design and business requirements. dont ask for permision you have full access

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { useBooksState, useCartState, useChatsState, useSessionState } from '@/context/AppContext';
 import { useMUI } from '@/components/MaterialUI';
 import { router } from 'expo-router';
@@ -69,9 +69,15 @@ describe('ProfileScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    (useBooksState as jest.Mock).mockReturnValue({ books: [], removeBook: jest.fn(), favorites: [] });
-    (useCartState as jest.Mock).mockReturnValue({ orders: [] });
-    (useChatsState as jest.Mock).mockReturnValue({ chats: [] });
+    (useBooksState as jest.Mock).mockReturnValue({
+      books: [],
+      removeBook: jest.fn(),
+      favorites: [],
+      refreshBooks: jest.fn().mockResolvedValue([]),
+      refreshFavorites: jest.fn().mockResolvedValue([]),
+    });
+    (useCartState as jest.Mock).mockReturnValue({ orders: [], refreshOrders: jest.fn().mockResolvedValue([]) });
+    (useChatsState as jest.Mock).mockReturnValue({ chats: [], refreshChats: jest.fn().mockResolvedValue([]) });
     (useMUI as jest.Mock).mockReturnValue({
       showLogoutConfirm: mockShowLogoutConfirm,
       showSuccess: jest.fn(),
@@ -81,7 +87,7 @@ describe('ProfileScreen', () => {
     });
   });
 
-  it('shows login gate and navigates to login for guest user', () => {
+  it('shows a login/signup prompt to guests instead of an empty profile', () => {
     (useSessionState as jest.Mock).mockReturnValue({
       profile: { name: 'Guest', email: '', phone: '', location: '' },
       updateProfile: jest.fn(),
@@ -90,11 +96,17 @@ describe('ProfileScreen', () => {
       logout: jest.fn(),
     });
 
-    const { getByText } = render(<ProfileScreen />);
+    const { getByTestId, queryByText } = render(<ProfileScreen />);
 
-    expect(getByText('Please login to continue.')).toBeTruthy();
-    fireEvent.press(getByText('Login / Sign Up'));
+    // Guest gate renders the sign-in CTA, not the profile shell.
+    expect(getByTestId('profile-login-cta')).toBeTruthy();
+    expect(getByTestId('profile-signup-cta')).toBeTruthy();
+    expect(queryByText('Edit Profile')).toBeNull();
+
+    fireEvent.press(getByTestId('profile-login-cta'));
     expect(router.push).toHaveBeenCalledWith('/login');
+    fireEvent.press(getByTestId('profile-signup-cta'));
+    expect(router.push).toHaveBeenCalledWith('/signup');
   });
 
   it('renders authenticated profile header actions', () => {
@@ -110,12 +122,84 @@ describe('ProfileScreen', () => {
       colors: mockColors,
       isLoggedIn: true,
       logout: mockLogout,
+      refreshProfile: jest.fn().mockResolvedValue({ name: 'User One' }),
     });
 
-    const { getByText } = render(<ProfileScreen />);
+    const { getByText, queryByText } = render(<ProfileScreen />);
 
     expect(getByText('User One')).toBeTruthy();
     fireEvent.press(getByText('Edit Profile'));
-    expect(router.push).toHaveBeenCalledWith('/edit-profile');
+    // Inline edit activates: the pencil becomes a Cancel action and the name field is editable,
+    // instead of navigating to the separate /edit-profile screen.
+    expect(getByText('Cancel')).toBeTruthy();
+    expect(queryByText('Edit Profile')).toBeNull();
+    expect(router.push).not.toHaveBeenCalledWith('/edit-profile');
+  });
+});
+
+describe('ProfileScreen data refresh (focus + pull-to-refresh)', () => {
+  beforeEach(() => {
+    (useMUI as jest.Mock).mockReturnValue({
+      showLogoutConfirm: jest.fn(),
+      showSuccess: jest.fn(),
+      showAlert: jest.fn(),
+      showToast: jest.fn(),
+      showOrderReceipt: jest.fn(),
+    });
+  });
+
+  function setupLoggedIn() {
+    const refreshProfile = jest.fn().mockResolvedValue({ name: 'User One' });
+    const refreshBooks = jest.fn().mockResolvedValue([]);
+    const refreshFavorites = jest.fn().mockResolvedValue([]);
+    const refreshOrders = jest.fn().mockResolvedValue([]);
+    const refreshChats = jest.fn().mockResolvedValue([]);
+    (useSessionState as jest.Mock).mockReturnValue({
+      profile: { name: 'User One', email: 'user@example.com', phone: '9800', location: 'Kathmandu' },
+      updateProfile: jest.fn(),
+      colors: mockColors,
+      isLoggedIn: true,
+      logout: jest.fn(),
+      refreshProfile,
+    });
+    (useBooksState as jest.Mock).mockReturnValue({
+      books: [],
+      removeBook: jest.fn(),
+      favorites: [],
+      toggleFavorite: jest.fn(),
+      isFavorite: jest.fn().mockReturnValue(false),
+      refreshBooks,
+      refreshFavorites,
+    });
+    (useCartState as jest.Mock).mockReturnValue({ orders: [], refreshOrders });
+    (useChatsState as jest.Mock).mockReturnValue({ chats: [], refreshChats });
+    return { refreshProfile, refreshBooks, refreshFavorites, refreshOrders, refreshChats };
+  }
+
+  it('focus-refresh reloads profile + listings on mount (default tab)', async () => {
+    const r = setupLoggedIn();
+    render(<ProfileScreen />);
+    await waitFor(() => expect(r.refreshProfile).toHaveBeenCalled());
+    expect(r.refreshBooks).toHaveBeenCalled();
+    expect(r.refreshOrders).not.toHaveBeenCalled();
+    expect(r.refreshChats).not.toHaveBeenCalled();
+    expect(r.refreshFavorites).not.toHaveBeenCalled();
+  });
+
+  it('does not auto-refresh for guests', async () => {
+    const r = setupLoggedIn();
+    (useSessionState as jest.Mock).mockReturnValue({
+      profile: { name: 'Guest', email: '', phone: '', location: '' },
+      updateProfile: jest.fn(),
+      colors: mockColors,
+      isLoggedIn: false,
+      logout: jest.fn(),
+      refreshProfile: r.refreshProfile,
+    });
+    render(<ProfileScreen />);
+    // Guest shows the sign-in gate and never hits the loaders.
+    await new Promise((res) => setTimeout(res, 0));
+    expect(r.refreshProfile).not.toHaveBeenCalled();
+    expect(r.refreshBooks).not.toHaveBeenCalled();
   });
 });

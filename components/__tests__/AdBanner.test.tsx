@@ -1,7 +1,6 @@
 import React from 'react';
 import { render } from '@testing-library/react-native';
 import { AdBanner } from '../AdBanner';
-import { AdBanner as NativeAdBanner } from '../AdBanner.native';
 
 jest.mock('@/context/AppContext', () => ({
   useSessionState: () => ({
@@ -14,14 +13,14 @@ jest.mock('@/context/AppContext', () => ({
 }));
 
 describe('AdBanner components', () => {
-  it('renders web fallback ad banner', () => {
+  it('resolves the native banner fallback in the Jest environment', () => {
     const { getByText } = render(<AdBanner />);
 
-    expect(getByText('Ad Space')).toBeTruthy();
+    expect(getByText('AdMob SDK unavailable in this build')).toBeTruthy();
   });
 
   it('renders native fallback when AdMob SDK is unavailable', () => {
-    const { getByText } = render(<NativeAdBanner />);
+    const { getByText } = render(<AdBanner />);
 
     expect(getByText('AdMob SDK unavailable in this build')).toBeTruthy();
   });

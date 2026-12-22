@@ -1,17 +1,18 @@
 /**
  * MeroKitab – Material Design 3 Full Animation System
  * Covers: Toast, AlertDialog, ConfirmDialog, SuccessModal, WarningModal,
- *         VoiceSearchModal, OrderReceiptModal, PaymentModal, LogoutConfirm
+ *         OrderReceiptModal, PaymentModal, LogoutConfirm
  */
 import React, {
-  useEffect, useRef, useState, createContext, useContext, useCallback, useMemo
+  useEffect, useState, createContext, useContext, useCallback, useMemo
 } from "react";
 import {
   View, Text, StyleSheet, Modal, Pressable, Animated, Easing,
-  Dimensions, Platform, ScrollView,
+  Dimensions, Platform, ScrollView, ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { useAnimatedValue } from "@/hooks/useAnimatedValue";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
 
@@ -46,7 +47,6 @@ interface MUIContextValue {
   showSuccess: (title: string, message: string, onDone?: () => void) => void;
   showWarning: (title: string, message: string, onConfirm?: () => void, onCancel?: () => void) => void;
   showLogoutConfirm: (onConfirm: () => void) => void;
-  showVoiceSearch: (onResult: (text: string) => void) => void;
   showOrderReceipt: (order: OrderReceiptData) => void;
   showPaymentModal: (method: string, amount: number, onConfirm: () => void) => void;
 }
@@ -85,10 +85,10 @@ function Overlay({ opacity, onPress }: { opacity: Animated.Value; onPress?: () =
 
 // ─── Toast ─────────────────────────────────────────────────────────────────────
 function ToastComponent({ item, onDone }: { item: ToastItem; onDone: () => void }) {
-  const slideY = useRef(new Animated.Value(-90)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-  const scale = useRef(new Animated.Value(0.82)).current;
-  const progress = useRef(new Animated.Value(1)).current;
+  const slideY = useAnimatedValue(-90);
+  const opacity = useAnimatedValue(0);
+  const scale = useAnimatedValue(0.82);
+  const progress = useAnimatedValue(1);
   const cfg = TOAST_CFG[item.type];
   const dur = item.duration ?? 3200;
 
@@ -133,10 +133,10 @@ function ToastComponent({ item, onDone }: { item: ToastItem; onDone: () => void 
 
 // ─── Alert Dialog ──────────────────────────────────────────────────────────────
 function AlertDialog({ visible, opts, onClose }: { visible: boolean; opts: AlertOptions | null; onClose: () => void }) {
-  const scale = useRef(new Animated.Value(0.72)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-  const bounceY = useRef(new Animated.Value(0)).current;
-  const iconScale = useRef(new Animated.Value(0)).current;
+  const scale = useAnimatedValue(0.72);
+  const opacity = useAnimatedValue(0);
+  const bounceY = useAnimatedValue(0);
+  const iconScale = useAnimatedValue(0);
 
   useEffect(() => {
     if (visible) {
@@ -194,11 +194,11 @@ function AlertDialog({ visible, opts, onClose }: { visible: boolean; opts: Alert
 
 // ─── Success Modal ─────────────────────────────────────────────────────────────
 function SuccessModal({ visible, title, message, onDone }: { visible: boolean; title: string; message: string; onDone?: () => void }) {
-  const scale = useRef(new Animated.Value(0)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-  const checkS = useRef(new Animated.Value(0)).current;
-  const ripple = useRef(new Animated.Value(0)).current;
-  const textOpacity = useRef(new Animated.Value(0)).current;
+  const scale = useAnimatedValue(0);
+  const opacity = useAnimatedValue(0);
+  const checkS = useAnimatedValue(0);
+  const ripple = useAnimatedValue(0);
+  const textOpacity = useAnimatedValue(0);
 
   useEffect(() => {
     if (!visible) return;
@@ -256,10 +256,10 @@ function WarningModal({ visible, title, message, onConfirm, onCancel, confirmTex
   onConfirm?: () => void; onCancel?: () => void;
   confirmText?: string; confirmColor?: string; icon?: string;
 }) {
-  const shakeX = useRef(new Animated.Value(0)).current;
-  const scale = useRef(new Animated.Value(0.75)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-  const iconBob = useRef(new Animated.Value(0)).current;
+  const shakeX = useAnimatedValue(0);
+  const scale = useAnimatedValue(0.75);
+  const opacity = useAnimatedValue(0);
+  const iconBob = useAnimatedValue(0);
 
   useEffect(() => {
     if (!visible) return;
@@ -306,140 +306,57 @@ function WarningModal({ visible, title, message, onConfirm, onCancel, confirmTex
   );
 }
 
-// ─── Voice Search Modal ────────────────────────────────────────────────────────
-function VoiceSearchModal({ visible, onResult, onClose }: {
-  visible: boolean; onResult: (text: string) => void; onClose: () => void;
-}) {
-  const scale = useRef(new Animated.Value(0.8)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  const wave1 = useRef(new Animated.Value(0.4)).current;
-  const wave2 = useRef(new Animated.Value(0.5)).current;
-  const wave3 = useRef(new Animated.Value(0.3)).current;
-  const [isListening, setIsListening] = useState(false);
-  const [transcript, setTranscript] = useState("");
-  const [statusText, setStatusText] = useState("Tap the mic to start");
+// ─── Order Receipt Modal ───────────────────────────────────────────────────────
+function escapeHtml(value: unknown) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
-  useEffect(() => {
-    if (visible) {
-      scale.setValue(0.8); opacity.setValue(0);
-      Animated.parallel([
-        Animated.spring(scale, { toValue: 1, useNativeDriver: NATIVE_DRIVER, tension: 80, friction: 9 }),
-        Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: NATIVE_DRIVER }),
-      ]).start();
-    } else {
-      setIsListening(false); setTranscript(""); setStatusText("Tap the mic to start");
-    }
-  }, [visible]);
-
-  useEffect(() => {
-    if (isListening) {
-      Animated.loop(Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1.25, duration: 700, useNativeDriver: NATIVE_DRIVER }),
-        Animated.timing(pulseAnim, { toValue: 1, duration: 700, useNativeDriver: NATIVE_DRIVER }),
-      ])).start();
-      Animated.loop(Animated.parallel([
-        Animated.sequence([
-          Animated.timing(wave1, { toValue: 1, duration: 400, useNativeDriver: NATIVE_DRIVER }),
-          Animated.timing(wave1, { toValue: 0.4, duration: 400, useNativeDriver: NATIVE_DRIVER }),
-        ]),
-        Animated.sequence([
-          Animated.delay(130),
-          Animated.timing(wave2, { toValue: 1, duration: 400, useNativeDriver: NATIVE_DRIVER }),
-          Animated.timing(wave2, { toValue: 0.5, duration: 400, useNativeDriver: NATIVE_DRIVER }),
-        ]),
-        Animated.sequence([
-          Animated.delay(260),
-          Animated.timing(wave3, { toValue: 1, duration: 400, useNativeDriver: NATIVE_DRIVER }),
-          Animated.timing(wave3, { toValue: 0.3, duration: 400, useNativeDriver: NATIVE_DRIVER }),
-        ]),
-      ])).start();
-    } else {
-      pulseAnim.stopAnimation(); pulseAnim.setValue(1);
-      wave1.stopAnimation(); wave2.stopAnimation(); wave3.stopAnimation();
-      wave1.setValue(0.4); wave2.setValue(0.5); wave3.setValue(0.3);
-    }
-  }, [isListening]);
-
-  function startListening() {
-    setIsListening(true);
-    setStatusText("Listening...");
-    setTranscript("");
-    // Simulate voice recognition - in real app use @react-native-voice/voice
-    setTimeout(() => {
-      setIsListening(false);
-      setStatusText("Tap to search or try again");
-    }, 3000);
-  }
-
-  function handleSearch() {
-    if (transcript.trim()) {
-      onResult(transcript.trim());
-      onClose();
-    }
-  }
+/** Printable receipt shared by the Download and Print actions. */
+function buildReceiptHtml(order: OrderReceiptData) {
+  const rows = order.items
+    .map(
+      (item) =>
+        '<tr><td>' + escapeHtml(item.title) + '</td><td>' + escapeHtml(item.author) +
+        '</td><td class="right">' + (item.price <= 1 ? "Free" : "Rs. " + escapeHtml(item.price)) + "</td></tr>",
+    )
+    .join("");
 
   return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
-      <Overlay opacity={opacity} onPress={onClose} />
-      <View style={[s.centeredModal, { pointerEvents: "box-none" }]}>
-        <Animated.View style={[s.voiceCard, { transform: [{ scale }] }]}>
-          <View style={s.voiceHeader}>
-            <Text style={s.voiceTitle}>🎙️ Voice Search</Text>
-            <Pressable onPress={onClose} hitSlop={10}>
-              <Ionicons name="close" size={22} color="#999" />
-            </Pressable>
-          </View>
-
-          {/* Sound waves */}
-          <View style={s.waveRow}>
-            {[wave1, wave2, wave3, wave2, wave1].map((w, i) => (
-              <Animated.View key={i} style={[s.waveBar, {
-                opacity: w,
-                transform: [{ scaleY: w.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }) }],
-                backgroundColor: isListening ? "#5899ac" : "#D1D5DB",
-              }]} />
-            ))}
-          </View>
-
-          {/* Mic button */}
-          <Pressable onPress={isListening ? undefined : startListening}>
-            <Animated.View style={[s.micBtn, { transform: [{ scale: pulseAnim }] },
-            isListening && { backgroundColor: "#EF4444" }
-            ]}>
-              <Ionicons name={isListening ? "stop" : "mic"} size={34} color="#fff" />
-            </Animated.View>
-          </Pressable>
-
-          <Text style={s.voiceStatus}>{statusText}</Text>
-
-          {transcript ? (
-            <>
-              <View style={s.transcriptBox}>
-                <Text style={s.transcriptText}>{`"${transcript}"`}</Text>
-              </View>
-              <Pressable style={s.voiceSearchBtn} onPress={handleSearch}>
-                <Ionicons name="search" size={18} color="#fff" />
-                <Text style={s.voiceSearchTxt}>Search this</Text>
-              </Pressable>
-            </>
-          ) : (
-            <Text style={s.voiceTip}>
-              💡 Tip: Say the book title, author name, or category
-            </Text>
-          )}
-        </Animated.View>
-      </View>
-    </Modal>
+    "<!DOCTYPE html><html><head><meta charset=\"utf-8\" />" +
+    '<title>Mero Kitab Receipt</title><style>' +
+    "body{font-family:Arial,sans-serif;margin:28px;color:#0f172a;}" +
+    "h1{font-size:22px;margin:0 0 4px;}" +
+    ".meta{color:#475569;font-size:12px;margin:0 0 18px;}" +
+    "table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:16px;}" +
+    "th,td{border:1px solid #e2e8f0;padding:8px;text-align:left;}" +
+    "th{background:#eff6ff;color:#1e3a8a;}" +
+    ".right{text-align:right;}" +
+    ".totals{font-size:14px;font-weight:bold;}" +
+    "</style></head><body>" +
+    "<h1>Mero Kitab - Order Receipt</h1>" +
+    '<p class="meta">Order #' + escapeHtml(order.orderId) + " | " + escapeHtml(order.date) +
+    " | " + escapeHtml(order.method).toUpperCase() + " | " + escapeHtml(order.status) + "</p>" +
+    "<table><thead><tr><th>Book</th><th>Author</th><th class=\"right\">Price</th></tr></thead><tbody>" +
+    (rows || '<tr><td colspan="3">No items</td></tr>') +
+    "</tbody></table>" +
+    '<p class="totals">Total paid: ' + (order.total <= 1 ? "Free" : "Rs. " + escapeHtml(order.total)) + "</p>" +
+    "</body></html>"
   );
 }
 
-// ─── Order Receipt Modal ───────────────────────────────────────────────────────
 function OrderReceiptModal({ visible, order, onClose }: {
   visible: boolean; order: OrderReceiptData | null; onClose: () => void;
 }) {
-  const slideY = useRef(new Animated.Value(600)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
+  const slideY = useAnimatedValue(600);
+  const opacity = useAnimatedValue(0);
+  // These two controls used to close the sheet without doing anything.
+  const [receiptAction, setReceiptAction] = useState<"print" | "download" | null>(null);
+  const [receiptError, setReceiptError] = useState("");
 
   useEffect(() => {
     if (visible) {
@@ -456,6 +373,54 @@ function OrderReceiptModal({ visible, order, onClose }: {
       Animated.timing(slideY, { toValue: 600, duration: 280, easing: Easing.in(Easing.ease), useNativeDriver: NATIVE_DRIVER }),
       Animated.timing(opacity, { toValue: 0, duration: 220, useNativeDriver: NATIVE_DRIVER }),
     ]).start(() => onClose());
+  }
+
+  async function handlePrint() {
+    if (!order || receiptAction) return;
+    setReceiptError("");
+    setReceiptAction("print");
+    try {
+      // Lazy-load expo-print so it is not evaluated during cold startup
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const Print = require("expo-print");
+      await Print.printAsync({ html: buildReceiptHtml(order) });
+    } catch (error) {
+      setReceiptError(error instanceof Error ? error.message : "Could not open the print dialog.");
+    } finally {
+      setReceiptAction(null);
+    }
+  }
+
+  async function handleDownload() {
+    if (!order || receiptAction) return;
+    setReceiptError("");
+    setReceiptAction("download");
+    try {
+      // Lazy-load native modules on demand
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const Print = require("expo-print");
+      if (Platform.OS === "web") {
+        // printToFileAsync is native-only; the browser print dialog can still save a PDF.
+        await Print.printAsync({ html: buildReceiptHtml(order) });
+        return;
+      }
+      const file = await Print.printToFileAsync({ html: buildReceiptHtml(order) });
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const Sharing = require("expo-sharing");
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, {
+          mimeType: "application/pdf",
+          UTI: "com.adobe.pdf",
+          dialogTitle: "Save or share your Mero Kitab receipt",
+        });
+      } else {
+        setReceiptError("Receipt saved at: " + file.uri);
+      }
+    } catch (error) {
+      setReceiptError(error instanceof Error ? error.message : "Could not generate the receipt PDF.");
+    } finally {
+      setReceiptAction(null);
+    }
   }
 
   if (!order) return null;
@@ -526,12 +491,24 @@ function OrderReceiptModal({ visible, order, onClose }: {
 
           {/* Actions */}
           <View style={[s.receiptActions, { flexWrap: "wrap", justifyContent: "space-between" }]}>
-            <Pressable style={[s.receiptBtnOutline, { flex: 1, minWidth: "45%", marginBottom: 8 }]} onPress={handleClose}>
-              <Ionicons name="download-outline" size={16} color="#194a7a" />
+            <Pressable
+              style={[s.receiptBtnOutline, { flex: 1, minWidth: "45%", marginBottom: 8 }, receiptAction !== null && { opacity: 0.6 }]}
+              onPress={() => { void handleDownload(); }}
+              disabled={receiptAction !== null}
+            >
+              {receiptAction === "download"
+                ? <ActivityIndicator size="small" color="#194a7a" />
+                : <Ionicons name="download-outline" size={16} color="#194a7a" />}
               <Text style={s.receiptBtnOutlineTxt}>Download</Text>
             </Pressable>
-            <Pressable style={[s.receiptBtnPrimary, { flex: 1, minWidth: "45%", marginBottom: 8, marginLeft: 8 }]} onPress={handleClose}>
-              <Ionicons name="print-outline" size={16} color="#fff" />
+            <Pressable
+              style={[s.receiptBtnPrimary, { flex: 1, minWidth: "45%", marginBottom: 8, marginLeft: 8 }, receiptAction !== null && { opacity: 0.6 }]}
+              onPress={() => { void handlePrint(); }}
+              disabled={receiptAction !== null}
+            >
+              {receiptAction === "print"
+                ? <ActivityIndicator size="small" color="#fff" />
+                : <Ionicons name="print-outline" size={16} color="#fff" />}
               <Text style={s.receiptBtnPrimaryTxt}>Print</Text>
             </Pressable>
             {order.status === 'pending' && order.onCancel && (
@@ -543,6 +520,11 @@ function OrderReceiptModal({ visible, order, onClose }: {
                 <Text style={[s.receiptBtnOutlineTxt, { color: "#DC2626" }]}>Cancel Order</Text>
               </Pressable>
             )}
+            {receiptError ? (
+              <Text style={{ width: "100%", marginTop: 4, fontSize: 11, color: "#DC2626", fontFamily: "Poppins_500Medium" }}>
+                {receiptError}
+              </Text>
+            ) : null}
           </View>
         </Animated.View>
       </View>
@@ -555,10 +537,10 @@ function PaymentModal({ visible, method, amount, onConfirm, onCancel }: {
   visible: boolean; method: string; amount: number;
   onConfirm: () => void; onCancel: () => void;
 }) {
-  const scale = useRef(new Animated.Value(0.78)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-  const coinY = useRef(new Animated.Value(-30)).current;
-  const coinOp = useRef(new Animated.Value(0)).current;
+  const scale = useAnimatedValue(0.78);
+  const opacity = useAnimatedValue(0);
+  const coinY = useAnimatedValue(-30);
+  const coinOp = useAnimatedValue(0);
 
   useEffect(() => {
     if (visible) {
@@ -643,8 +625,6 @@ export function MUIProvider({ children }: { children: React.ReactNode }) {
   const [successData, setSuccessData] = useState({ title: "", message: "", onDone: undefined as (() => void) | undefined });
   const [warningVisible, setWarningVisible] = useState(false);
   const [warningData, setWarningData] = useState({ title: "", message: "", confirmText: "Confirm", confirmColor: "#D97706", icon: "warning", onConfirm: undefined as (() => void) | undefined });
-  const [voiceVisible, setVoiceVisible] = useState(false);
-  const [voiceCallback, setVoiceCallback] = useState<((t: string) => void) | null>(null);
   const [receiptVisible, setReceiptVisible] = useState(false);
   const [receiptData, setReceiptData] = useState<OrderReceiptData | null>(null);
   const [payVisible, setPayVisible] = useState(false);
@@ -663,7 +643,7 @@ export function MUIProvider({ children }: { children: React.ReactNode }) {
     setSuccessData({ title, message, onDone }); setSuccessVisible(true);
   }, []);
 
-  const showWarning = useCallback((title: string, message: string, onConfirm?: () => void, onCancel?: () => void) => {
+  const showWarning = useCallback((title: string, message: string, onConfirm?: () => void) => {
     setWarningData({ title, message, confirmText: "Confirm", confirmColor: "#D97706", icon: "warning", onConfirm });
     setWarningVisible(true);
   }, []);
@@ -671,10 +651,6 @@ export function MUIProvider({ children }: { children: React.ReactNode }) {
   const showLogoutConfirm = useCallback((onConfirm: () => void) => {
     setWarningData({ title: "Logout", message: "Are you sure you want to log out of your account?", confirmText: "Logout", confirmColor: "#DC2626", icon: "log-out-outline", onConfirm });
     setWarningVisible(true);
-  }, []);
-
-  const showVoiceSearch = useCallback((onResult: (t: string) => void) => {
-    setVoiceCallback(() => onResult); setVoiceVisible(true);
   }, []);
 
   const showOrderReceipt = useCallback((order: OrderReceiptData) => {
@@ -698,11 +674,10 @@ export function MUIProvider({ children }: { children: React.ReactNode }) {
       showSuccess,
       showWarning,
       showLogoutConfirm,
-      showVoiceSearch,
       showOrderReceipt,
       showPaymentModal,
     }),
-    [showToast, showAlert, showSuccess, showWarning, showLogoutConfirm, showVoiceSearch, showOrderReceipt, showPaymentModal],
+    [showToast, showAlert, showSuccess, showWarning, showLogoutConfirm, showOrderReceipt, showPaymentModal],
   );
 
   return (
@@ -736,12 +711,6 @@ export function MUIProvider({ children }: { children: React.ReactNode }) {
         onCancel={() => setWarningVisible(false)}
       />
 
-      <VoiceSearchModal
-        visible={voiceVisible}
-        onResult={(t) => { voiceCallback?.(t); }}
-        onClose={() => setVoiceVisible(false)}
-      />
-
       <OrderReceiptModal
         visible={receiptVisible}
         order={receiptData}
@@ -761,10 +730,10 @@ export function MUIProvider({ children }: { children: React.ReactNode }) {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const s = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.58)" },
+  overlay: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.58)" },
   successOverlay: { alignItems: "center", justifyContent: "center" },
-  centeredModal: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", padding: 20 },
-  bottomSheet: { ...StyleSheet.absoluteFillObject, justifyContent: "flex-end" },
+  centeredModal: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", padding: 20 },
+  bottomSheet: { ...StyleSheet.absoluteFill, justifyContent: "flex-end" },
 
   // Toast
   toastContainer: {
@@ -827,23 +796,6 @@ const s = StyleSheet.create({
   warnIconWrap: { width: 90, height: 90, borderRadius: 45, backgroundColor: "#FEF3C7", alignItems: "center", justifyContent: "center", marginBottom: 18 },
   warnTitle: { fontSize: 20, fontFamily: "Poppins_700Bold", color: "#1A1A1A", textAlign: "center", marginBottom: 8 },
   warnMsg: { fontSize: 14, fontFamily: "Poppins_400Regular", color: "#6B7280", textAlign: "center", lineHeight: 21, marginBottom: 22 },
-
-  // Voice Search
-  voiceCard: {
-    backgroundColor: "#fff", borderRadius: 28, padding: 28, width: "100%", maxWidth: 340, alignItems: "center",
-    elevation: 24, boxShadow: "0px 10px 24px rgba(0,0,0,0.20)",
-  },
-  voiceHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", marginBottom: 24 },
-  voiceTitle: { fontSize: 18, fontFamily: "Poppins_700Bold", color: "#1A1A1A" },
-  waveRow: { flexDirection: "row", alignItems: "center", gap: 5, height: 48, marginBottom: 24 },
-  waveBar: { width: 5, height: 40, borderRadius: 3 },
-  micBtn: { width: 80, height: 80, borderRadius: 40, backgroundColor: "#2563EB", alignItems: "center", justifyContent: "center", marginBottom: 16, elevation: 8, boxShadow: "0px 4px 8px rgba(37,99,235,0.40)" },
-  voiceStatus: { fontSize: 14, fontFamily: "Poppins_500Medium", color: "#6B7280", marginBottom: 16 },
-  transcriptBox: { backgroundColor: "#EFF6FF", borderRadius: 14, padding: 14, width: "100%", marginBottom: 12 },
-  transcriptText: { fontSize: 16, fontFamily: "Poppins_600SemiBold", color: "#1E3A5F", textAlign: "center" },
-  voiceSearchBtn: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#2563EB", paddingHorizontal: 24, paddingVertical: 12, borderRadius: 14 },
-  voiceSearchTxt: { fontSize: 14, fontFamily: "Poppins_700Bold", color: "#fff" },
-  voiceTip: { fontSize: 12, fontFamily: "Poppins_400Regular", color: "#9CA3AF", textAlign: "center", lineHeight: 18 },
 
   // Order Receipt
   receiptCard: {

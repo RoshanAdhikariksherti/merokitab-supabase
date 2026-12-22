@@ -18,8 +18,8 @@ jest.mock('@/components/AdBanner', () => ({
   AdBanner: () => null,
 }));
 
-jest.mock('@/lib/mobile-api', () => ({
-  getRecommendationsApi: jest.fn().mockResolvedValue({ books: [] }),
+jest.mock('@/lib/supabase-data', () => ({
+  getRecommendations: jest.fn().mockResolvedValue({ books: [] }),
 }));
 
 jest.mock('@react-native-async-storage/async-storage', () => ({

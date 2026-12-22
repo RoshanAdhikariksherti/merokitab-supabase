@@ -10,53 +10,82 @@ import Constants from "expo-constants";
 import { themes, type ThemeName, type ThemeColors } from "@/constants/colors";
 import { requestPreciseLocation } from "@/lib/location-permission";
 import {
-  addToCartApi,
-  clearCartApi,
-  createBookApi,
-  createChatApi,
-  deleteChatMessageApi,
-  editChatMessageApi,
-  forwardChatMessageApi,
-  getBooksApi,
-  getCartApi,
-  getChatMessagesApi,
-  getChatsApi,
-  getStoredAuthToken,
-  getNotificationsApi,
-  getOrdersApi,
-  markNotificationReadApi,
-  markNotificationsReadAllApi,
-  placeOrderApi,
-  registerPushTokenApi,
-  reactChatMessageApi,
-  removeFromCartApi,
-  sendChatImageApi,
-  sendChatMessageApi,
-  updateLocationApi,
-  updateProfileApi,
-  updateBookApi,
-  uploadAvatarApi,
-  getFavoritesApi,
-  addFavoriteApi,
-  removeFavoriteApi,
-} from "@/lib/mobile-api";
+  addToCart as addToCartRemote,
+  clearCart as clearCartRemote,
+  createBook as createBookRemote,
+  createChat,
+  deleteChatMessage,
+  editChatMessage,
+  forwardChatMessage,
+  getBooks,
+  getCart,
+  getChatMessages,
+  getChats,
+  getNotifications,
+  getOrders,
+  markNotificationRead as markNotificationReadRemote,
+  markNotificationsReadAll as markNotificationsReadAllRemote,
+  placeOrder as placeOrderRemote,
+  placeOrderForSeller as placeOrderForSellerRemote,
+  registerPushToken,
+  clearPushToken,
+  reactChatMessage,
+  removeFromCart as removeFromCartRemote,
+  setCartQuantity as setCartQuantityRemote,
+  sendChatImage,
+  sendChatMessage,
+  updateLocation,
+  updateBook as updateBookRemote,
+  uploadAvatar,
+  getFavorites,
+  addFavorite,
+  removeFavorite,
+} from "@/lib/supabase-data";
+import { resolvePrivateMediaUrl, resolvePublicMediaUrl } from "@/lib/media";
+import { resolveNotificationRoute } from "@/lib/notification-routing";
+import { readCatalogCache, writeCatalogCache } from "@/lib/catalog-cache";
+import {
+  DEFAULT_NOTIFICATION_PREFS,
+  readNotificationPrefs,
+  shouldDeliverSystemNotification,
+  writeNotificationPrefs,
+  type NotificationPrefs,
+} from "@/lib/notification-prefs";
+import {
+  computeCatalogPageState,
+  countNewListings,
+  foldCatalogPage,
+} from "@/lib/catalog-pagination";
 import { supabase } from "@/lib/supabase";
 import {
+  clearStaleSession,
   completeOAuth,
   completeOAuthCode,
   getCurrentUserId,
+  isGoogleAuthEnabled,
   onAuthStateChange,
   openOAuthUrl,
+  refreshSessionProactively,
   resendSignupOtp,
   signInWithEmail,
   signOut as supabaseSignOut,
   signUpWithEmail,
   startOAuth,
   verifyEmailOtp,
+  wipeLocalSession,
 } from "@/lib/supabase-auth";
-import { getApiUrl } from "@/lib/query-client";
-import { createRealtimeSocket, type RealtimePayload } from "@/lib/realtime-socket";
-import { encryptData, decryptData, isEncrypted } from "@/lib/encryption";
+import {
+  sendPhoneOtp,
+  verifyPhoneOtpCode,
+  sendWhatsAppOtp,
+  verifyWhatsAppOtpCode,
+} from "@/lib/phone-verification";
+import {
+  subscribeToChatRealtime,
+  type ChatRealtimeController,
+  type RealtimePayload,
+} from "@/lib/realtime-chat";
+import { assertChatMessageAllowed } from "@/lib/chat-policy";
 import {
   trackApiFailure,
   trackAppError,
@@ -65,7 +94,6 @@ import {
   trackFunnelStep,
   trackMeasuredAsync,
 } from "@/lib/analytics";
-import type { Socket } from "socket.io-client";
 
 type ExpoNotificationsModule = typeof import("expo-notifications");
 
@@ -87,7 +115,7 @@ if (notificationsModule) {
 
 
 export type BookCondition = "Like New" | "Good" | "Fair" | "Used";
-export type BookCategory = "Fiction" | "Science" | "Education" | "Technology" | "Literature" | "Children" | "History" | "Self-Help" | "Softcopy";
+export type BookCategory = "Fiction" | "Science" | "Education" | "Technology" | "Literature" | "Children" | "History" | "Self-Help" | "Biography" | "Comics" | "Religion" | "Philosophy" | "Psychology" | "Business" | "Finance" | "Health" | "Travel" | "Art" | "Language" | "Cooking" | "Sports" | "Music" | "Law" | "Softcopy";
 
 export interface Book {
   id: string;
@@ -106,6 +134,8 @@ export interface Book {
   pickupLocation?: string;
   imageUri?: string;
   pdfUri?: string;
+  /** Locally built 20% preview for paid softcopies; forwarded to the upload RPC on create. */
+  pdfPreviewUri?: string;
   createdAt: string;
   isSold: boolean;
   negotiable?: boolean;
@@ -196,6 +226,9 @@ interface SessionStateValue {
   isLoading: boolean;
   isGoogleAuthInProgress: boolean;
   hasSeenOnboarding: boolean;
+  /** Persisted notification switches used by Settings and by the delivery path. */
+  notificationPrefs: NotificationPrefs;
+  setNotificationPref: (patch: Partial<NotificationPrefs>) => Promise<void>;
   setTheme: (t: ThemeName) => Promise<void>;
   setHasSeenOnboarding: (v: boolean) => Promise<void>;
   login: (email: string, password: string) => Promise<boolean>;
@@ -209,15 +242,34 @@ interface SessionStateValue {
     errorDescription?: string;
   }) => Promise<boolean>;
   logout: () => Promise<void>;
-  updateProfile: (p: UserProfile) => Promise<{ avatarUploaded: boolean; avatarError?: string }>;
-  verifyPhoneSendCode: (phone: string) => Promise<string>;
-  verifyPhoneCheckCode: (code: string, expectedCode: string) => Promise<boolean>;
+  /** Re-reads the signed-in user's profile row; used by pull-to-refresh. Throws if not authenticated. */
+  refreshProfile: () => Promise<UserProfile>;
+  updateProfile: (p: UserProfile) => Promise<{
+    ok: boolean;
+    avatarUploaded: boolean;
+    error?: string;
+    avatarError?: string;
+  }>;
+  verifyPhoneSendCode: (phone: string) => Promise<{ ok: boolean; message?: string }>;
+  verifyPhoneCheckCode: (code: string, phone: string) => Promise<{ ok: boolean; message?: string }>;
+  verifyWhatsAppSendCode: (phone: string) => Promise<{ ok: boolean; message?: string }>;
+  verifyWhatsAppCheckCode: (code: string, phone: string) => Promise<{ ok: boolean; message?: string }>;
   verifySignupOtp: (email: string, code: string) => Promise<{ ok: boolean; message?: string }>;
   resendSignupCode: (email: string) => Promise<{ ok: boolean; message?: string }>;
 }
 
 interface BooksStateValue {
   books: Book[];
+  /** True until the first catalog request settles; drives the shimmer grid. */
+  booksLoading: boolean;
+  /** Total active listings on the server for the current sort/location (0 until known). */
+  booksTotal: number;
+  /** True while another catalog page can still be fetched. */
+  booksHasMore: boolean;
+  /** True while a follow-up catalog page is in flight. */
+  booksLoadingMore: boolean;
+  /** Appends the next catalog page; safe to call repeatedly from list scroll events. */
+  loadMoreBooks: () => Promise<void>;
   addBook: (book: Omit<Book, "id" | "createdAt" | "isSold">, signal?: AbortSignal) => Promise<void>;
   updateBook: (
     id: string,
@@ -235,9 +287,15 @@ interface BooksStateValue {
   removeBook: (id: string) => Promise<void>;
   browseNewBooksCount: number;
   markBrowseSeen: () => void;
+  /** Marketplace screens call this on focus (true) / blur (false) to gate the catalog poll. */
+  setCatalogActive: (active: boolean) => void;
   favorites: string[];
   toggleFavorite: (bookId: string) => Promise<void>;
   isFavorite: (bookId: string) => boolean;
+  /** Re-reads the catalog; used by pull-to-refresh. */
+  refreshBooks: () => Promise<Book[]>;
+  /** Re-reads the user's favorite ids; used by pull-to-refresh. */
+  refreshFavorites: () => Promise<string[]>;
 }
 
 interface CartStateValue {
@@ -249,12 +307,18 @@ interface CartStateValue {
   setHasSeenCart: (v: boolean) => void;
   addToCart: (bookId: string) => Promise<void>;
   removeFromCart: (bookId: string) => Promise<void>;
+  updateCartQuantity: (bookId: string, quantity: number) => Promise<void>;
   clearCart: () => Promise<void>;
   placeOrder: (method: "esewa" | "khalti") => Promise<Order>;
+  placeOrderForSeller: (method: "esewa" | "khalti", sellerId: string) => Promise<Order>;
+  /** Re-reads the user's orders; used by pull-to-refresh. */
+  refreshOrders: () => Promise<Order[]>;
 }
 
 interface ChatsStateValue {
   chats: ChatThread[];
+  /** Re-reads the thread list; used when a deep link points at a thread not yet in state. */
+  refreshChats: () => Promise<ChatThread[]>;
   startChat: (bookId: string, sellerId: string, sellerName: string) => Promise<ChatThread>;
   sendMessage: (chatId: string, text: string, options?: { replyToMessageId?: string }) => Promise<void>;
   sendImageMessage: (
@@ -298,6 +362,21 @@ const BOOK_CATEGORIES: BookCategory[] = [
   "Children",
   "History",
   "Self-Help",
+  "Biography",
+  "Comics",
+  "Religion",
+  "Philosophy",
+  "Psychology",
+  "Business",
+  "Finance",
+  "Health",
+  "Travel",
+  "Art",
+  "Language",
+  "Cooking",
+  "Sports",
+  "Music",
+  "Law",
   "Softcopy",
 ];
 
@@ -308,6 +387,12 @@ const DATA_REFRESH_INTERVALS_MS = {
   notifications: 90 * 1000,
 } as const;
 const PUSH_TOKEN_CACHE_KEY = "mk_push_token_cache";
+// The catalog RPC caps p_limit at 100, so a page is 100 listings. Loaded pages are bounded so a
+// low-end device never holds an unbounded array in memory while scrolling.
+const BOOKS_PAGE_SIZE = 100;
+const BOOKS_MAX_LOADED = 1000;
+// A burst of new listings must not translate into one catalog refetch per row.
+const CATALOG_REFRESH_COALESCE_MS = 8000;
 
 type RefreshBucket = keyof typeof DATA_REFRESH_INTERVALS_MS;
 
@@ -319,94 +404,6 @@ function asString(value: unknown, fallback = "") {
 function asNumber(value: unknown, fallback = 0) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function getApiOrigin() {
-  const baseUrl = getApiUrl().replace(/\/+$/, "");
-  try {
-    return new URL(baseUrl).origin;
-  } catch {
-    return baseUrl;
-  }
-}
-
-function isLoopbackHost(hostname: string) {
-  const host = hostname.trim().toLowerCase();
-  return (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "0.0.0.0" ||
-    host === "::1" ||
-    host === "10.0.2.2"
-  );
-}
-
-function normalizeUploadPath(input: string) {
-  const cleaned = input.replace(/\\/g, "/").trim();
-  if (!cleaned) return "";
-
-  if (/^null$/i.test(cleaned) || /^undefined$/i.test(cleaned)) return "";
-
-  // Accept filesystem-like or malformed paths and extract upload segment.
-  const uploadMatch = cleaned.match(/\/uploads\/[^?#]*/i);
-  if (uploadMatch?.[0]) {
-    return uploadMatch[0]
-      .replace(/^\/api\/uploads\//i, "/uploads/")
-      .replace(/\/{2,}/g, "/");
-  }
-
-  if (/^uploads\//i.test(cleaned)) {
-    return `/${cleaned}`.replace(/^\/api\/uploads\//i, "/uploads/").replace(/\/{2,}/g, "/");
-  }
-
-  return cleaned.startsWith("/") ? cleaned.replace(/\/{2,}/g, "/") : `/${cleaned.replace(/\/{2,}/g, "/")}`;
-}
-
-function encodeUrlSafely(url: string) {
-  try {
-    return encodeURI(url);
-  } catch {
-    return url;
-  }
-}
-
-function toAbsoluteImagePath(value: unknown) {
-  const path = asString(value).trim();
-  if (!path) return "";
-  if (/^null$/i.test(path) || /^undefined$/i.test(path)) return "";
-  if (path.startsWith("file:") || path.startsWith("content:") || path.startsWith("data:")) return path;
-
-  const apiOrigin = getApiOrigin();
-  const apiProtocol = (() => {
-    try {
-      return new URL(apiOrigin).protocol;
-    } catch {
-      return "https:";
-    }
-  })();
-
-  if (path.startsWith("http://") || path.startsWith("https://")) {
-    try {
-      const parsed = new URL(path.replace(/\\/g, "/"));
-      const pathFromAbsolute = normalizeUploadPath(parsed.pathname);
-
-      if (isLoopbackHost(parsed.hostname)) {
-        return encodeUrlSafely(`${apiOrigin}${pathFromAbsolute}${parsed.search || ""}`);
-      }
-
-      // Prevent cleartext HTTP media failures when API host is HTTPS.
-      if (parsed.protocol === "http:" && apiProtocol === "https:") {
-        return encodeUrlSafely(`https://${parsed.host}${pathFromAbsolute}${parsed.search || ""}`);
-      }
-
-      return encodeUrlSafely(`${parsed.origin}${pathFromAbsolute}${parsed.search || ""}`);
-    } catch {
-      return path;
-    }
-  }
-
-  const normalizedPath = normalizeUploadPath(path);
-  return encodeUrlSafely(`${apiOrigin}${normalizedPath}`);
 }
 
 function normalizeCondition(value: unknown): BookCondition {
@@ -639,15 +636,14 @@ function composePreciseLocation(place: ExpoLocation.LocationGeocodedAddress | nu
 async function mapServerChatMessage(raw: Record<string, unknown>, myUserId?: string): Promise<ChatMessage> {
   const senderId = asString(raw.sender_id);
   const messageTypeRaw = asString(raw.message_type, "text").toLowerCase();
+  // message content is stored as plain text in public.messages; confidentiality is the
+  // messages RLS policy's job (mk_is_chat_participant), not a client-side cipher.
   const contentRaw = asString(raw.content);
-  // Decrypt content if it's text and encrypted
-  const decryptedContent = (messageTypeRaw === "text" && isEncrypted(contentRaw))
-    ? await decryptData(contentRaw)
-    : contentRaw;
 
-  const content = decryptedContent.startsWith("[IMG]") ? decryptedContent.replace(/^\[IMG\]\s*/i, "").trim() : decryptedContent;
-  const isImage = messageTypeRaw === "image" || decryptedContent.startsWith("[IMG]");
-  const imageUrl = isImage ? toAbsoluteImagePath((raw.image_url as string) || content) || content : "";
+  const content = contentRaw.startsWith("[IMG]") ? contentRaw.replace(/^\[IMG\]\s*/i, "").trim() : contentRaw;
+  const isImage = messageTypeRaw === "image" || contentRaw.startsWith("[IMG]");
+  const imageSource = asString(raw.image_url) || content;
+  const imageUrl = isImage ? await resolvePrivateMediaUrl(imageSource) : "";
   const isDeleted =
     asString(raw.is_deleted) === "1" ||
     asString(raw.is_deleted).toLowerCase() === "true" ||
@@ -690,7 +686,7 @@ async function mapServerChatMessage(raw: Record<string, unknown>, myUserId?: str
   };
 }
 
-function mapServerBook(raw: Record<string, unknown>): Book {
+export function mapServerBook(raw: Record<string, unknown>, isLoggedIn = true): Book {
   const categories = parseBookCategories(raw.categories, raw.category);
   const category = categories[0] || normalizeCategory(raw.category);
   const isSoftcopy =
@@ -728,11 +724,13 @@ function mapServerBook(raw: Record<string, unknown>): Book {
     description: asString(raw.description),
     sellerName,
     sellerPhone: asString(raw.seller_user_id) || asString(raw.seller_id) || asString(raw.sellerPhone),
-    sellerLocation: asString(raw.seller_location) || asString(raw.location_name) || "Location not set",
-    sellerAvatar: toAbsoluteImagePath(raw.seller_avatar),
+    sellerLocation:
+      asString(raw.seller_location) || asString(raw.location_name) ||
+      (isLoggedIn ? "Location not set" : "Sign in to view pickup location"),
+    sellerAvatar: resolvePublicMediaUrl(raw.seller_avatar),
     pickupLocation: asString(raw.pickup_location),
-    imageUri: toAbsoluteImagePath(raw.image_url),
-    pdfUri: toAbsoluteImagePath(raw.pdf_url),
+    imageUri: resolvePublicMediaUrl(raw.image_url),
+    pdfUri: asString(raw.pdf_url),
     createdAt: asString(raw.created_at, new Date().toISOString()),
     isSold: asString(raw.status) === "sold",
     negotiable: Boolean(raw.negotiable),
@@ -749,9 +747,9 @@ function mapServerProfile(raw: Record<string, unknown>): UserProfile {
     phone: asString(raw.phone),
     location: asString(raw.location_name) || asString(raw.address),
     email: asString(raw.email),
-    imageUri: toAbsoluteImagePath(raw.avatar_url),
+    imageUri: resolvePublicMediaUrl(raw.avatar_url),
     bio: asString(raw.bio),
-    phoneVerified: Boolean(asString(raw.phone)),
+    phoneVerified: Boolean(asString(raw.phone_verified_at)),
     latitude: asNumber(raw.latitude, 27.7172),
     longitude: asNumber(raw.longitude, 85.324),
   };
@@ -778,21 +776,13 @@ function mapServerNotification(raw: Record<string, unknown>): AppNotification {
   };
 }
 
-const SEED_BOOKS: Book[] = [
-  { id: "seed-1", title: "Seto Dharti", author: "Amar Neupane", price: 150, originalPrice: 350, condition: "Good", category: "Fiction", description: "A powerful Nepali novel exploring rural life.", sellerName: "Hari Sharma", sellerPhone: "9841234567", sellerLocation: "Kathmandu, Baneshwor", createdAt: new Date(Date.now() - 86400000 * 2).toISOString(), isSold: false, negotiable: true, distance: 1.2, isSoftcopy: false },
-  { id: "seed-2", title: "Muna Madan", author: "Laxmi Prasad Devkota", price: 80, originalPrice: 200, condition: "Like New", category: "Literature", description: "Epic Nepali poem. Perfect condition.", sellerName: "Ramesh Kumar", sellerPhone: "9842345678", sellerLocation: "Dillibazar, Kathmandu", createdAt: new Date(Date.now() - 86400000 * 5).toISOString(), isSold: false, distance: 2.5, isSoftcopy: true },
-  { id: "seed-3", title: "Physics Grade 12", author: "Multiple Authors", price: 90, originalPrice: 300, condition: "Good", category: "Education", description: "Complete Grade 12 physics textbook.", sellerName: "Sita Devi", sellerPhone: "9843456789", sellerLocation: "Patan, Lalitpur", createdAt: new Date(Date.now() - 86400000 * 1).toISOString(), isSold: false, negotiable: true, distance: 3.1, isSoftcopy: false },
-  { id: "seed-4", title: "Atomic Habits", author: "James Clear", price: 170, originalPrice: 400, condition: "Like New", category: "Self-Help", description: "Build good habits. Near perfect condition.", sellerName: "Anita Rai", sellerPhone: "9845678901", sellerLocation: "Bhaktapur", createdAt: new Date(Date.now() - 86400000 * 3).toISOString(), isSold: false, distance: 4.5, isSoftcopy: true },
-  { id: "seed-5", title: "The Alchemist", author: "Paulo Coelho", price: 55, originalPrice: 280, condition: "Fair", category: "Fiction", description: "Follow your dreams. Some wear.", sellerName: "Bikash Tamang", sellerPhone: "9844567890", sellerLocation: "New Road, Kathmandu", createdAt: new Date(Date.now() - 86400000 * 7).toISOString(), isSold: false, negotiable: true, distance: 0.8, isSoftcopy: false },
-  { id: "seed-6", title: "CEE Entrance Guide", author: "Various", price: 60, originalPrice: 500, condition: "Good", category: "Education", description: "Engineering entrance prep guide.", sellerName: "Ramesh Kumar", sellerPhone: "9842345678", sellerLocation: "Dillibazar, Kathmandu", createdAt: new Date(Date.now() - 86400000 * 4).toISOString(), isSold: false, distance: 2.5, isSoftcopy: false },
-  { id: "seed-7", title: "Think and Grow Rich", author: "Napoleon Hill", price: 110, originalPrice: 350, condition: "Like New", category: "Self-Help", description: "Classic self-help book. Excellent.", sellerName: "Anita Rai", sellerPhone: "9845678901", sellerLocation: "Bhaktapur", createdAt: new Date(Date.now() - 86400000 * 10).toISOString(), isSold: false, distance: 4.5, isSoftcopy: true },
-  { id: "seed-8", title: "Deep Work", author: "Cal Newport", price: 45, originalPrice: 380, condition: "Used", category: "Technology", description: "Rules for focused success.", sellerName: "Suresh Thapa", sellerPhone: "9846789012", sellerLocation: "Kirtipur", createdAt: new Date(Date.now() - 86400000 * 6).toISOString(), isSold: false, negotiable: true, distance: 3.8, isSoftcopy: false },
-  { id: "seed-9", title: "Basain", author: "Lil Bahadur Chettri", price: 65, originalPrice: 180, condition: "Good", category: "Literature", description: "Nepali classic about migration.", sellerName: "Hari Sharma", sellerPhone: "9841234567", sellerLocation: "Kathmandu, Baneshwor", createdAt: new Date(Date.now() - 86400000 * 8).toISOString(), isSold: false, distance: 1.2, isSoftcopy: false },
-  { id: "seed-10", title: "Business Studies", author: "CDC Nepal", price: 50, originalPrice: 250, condition: "Fair", category: "Education", description: "Grade 12 business studies textbook.", sellerName: "Sita Devi", sellerPhone: "9843456789", sellerLocation: "Patan, Lalitpur", createdAt: new Date(Date.now() - 86400000 * 9).toISOString(), isSold: false, negotiable: true, distance: 3.1, isSoftcopy: false },
-];
-
 export function AppProvider({ children }: { children: ReactNode }) {
   const [books, setBooks] = useState<Book[]>([]);
+  const [booksLoading, setBooksLoading] = useState(true);
+  const [booksTotal, setBooksTotal] = useState(0);
+  const [booksPage, setBooksPage] = useState(0);
+  const [booksHasMore, setBooksHasMore] = useState(false);
+  const [booksLoadingMore, setBooksLoadingMore] = useState(false);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -803,20 +793,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isGoogleAuthInProgress, setIsGoogleAuthInProgress] = useState(false);
   const [hasSeenOnboarding, setHasSeenOnboardingState] = useState(false);
+  const [notificationPrefs, setNotificationPrefsState] = useState<NotificationPrefs>(
+    DEFAULT_NOTIFICATION_PREFS,
+  );
+  const notificationPrefsRef = useRef<NotificationPrefs>(DEFAULT_NOTIFICATION_PREFS);
   const [hasSeenCart, setHasSeenCart] = useState(false);
   const [browseNewBooksCount, setBrowseNewBooksCount] = useState(0);
   const [profile, setProfile] = useState<UserProfile>({
     name: "User", phone: "", location: "", email: "", phoneVerified: false,
   });
   const [isLoading, setIsLoading] = useState(true);
-  const socketRef = useRef<Socket | null>(null);
+  const realtimeRef = useRef<ChatRealtimeController | null>(null);
+  const chatsRef = useRef<ChatThread[]>([]);
+  chatsRef.current = chats;
   const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const isAppActiveRef = useRef(AppState.currentState === "active");
+  // True only while a marketplace screen (browse / home) is focused. The catalog poll is gated on
+  // this so listings are never polled on unrelated screens; realtime new_book events still update
+  // every screen regardless of focus.
+  const catalogActiveRef = useRef(false);
+  // Set when a realtime new_book arrives while no marketplace screen is focused. The catalog is
+  // not refetched at that moment (only the badge bumps); this flag makes setCatalogActive(true)
+  // catch up with a single refresh the next time the user views listings.
+  const catalogDirtyRef = useRef(false);
   const refreshBooksPromiseRef = useRef<Promise<Book[]> | null>(null);
   const refreshCartPromiseRef = useRef<Promise<CartItem[]> | null>(null);
   const refreshOrdersPromiseRef = useRef<Promise<Order[]> | null>(null);
   const refreshChatsPromiseRef = useRef<Promise<ChatThread[]> | null>(null);
   const refreshNotificationsPromiseRef = useRef<Promise<AppNotification[]> | null>(null);
+  const booksRef = useRef<Book[]>([]);
+  booksRef.current = books;
+  // Mirrors isLoggedIn for render-time freshness inside async mappers (no stale closure), so
+  // logged-out catalog rows can show a "sign in" hint instead of a real location.
+  const isLoggedInRef = useRef(isLoggedIn);
+  isLoggedInRef.current = isLoggedIn;
+  const booksLoadingMoreRef = useRef(false);
+  const booksPageRef = useRef(0);
+  const booksHasMoreRef = useRef(false);
+  const catalogRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chatsRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastRefreshAtRef = useRef<Record<RefreshBucket, number>>({
     books: 0,
     cart: 0,
@@ -867,8 +882,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     error?: string;
     errorDescription?: string;
   }): Promise<boolean> {
+    if (isLoggedIn) {
+      router.replace("/(tabs)");
+      return true;
+    }
     if (googleLoginProcessingRef.current) return true;
-    if (isLoggedIn) return true;
     if (hasUserLoggedOutRef.current) return false;
 
     googleLoginProcessingRef.current = true;
@@ -877,13 +895,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const oauthError = asString(payload.errorDescription) || asString(payload.error);
       if (oauthError) throw new Error(oauthError);
 
+      // On web, supabase-js has detectSessionInUrl enabled and may already have exchanged
+      // the single-use PKCE authorization code before this screen runs.
+      const existingUserId = await getCurrentUserId();
+      if (existingUserId) {
+        await applyAuthSession();
+        router.replace("/(tabs)");
+        void trackFunnelStep("login", "success", { method: "google", source: "oauthredirect" });
+        return true;
+      }
+
       const code = asString(payload.code);
       if (!code) {
         throw new Error("Google sign-in callback did not include an authorization code.");
       }
 
       const auth = await completeOAuthCode(code);
-      if (!auth.ok) throw new Error(auth.message || "Google sign-in failed");
+      if (!auth.ok) {
+        const postExchangeUserId = await getCurrentUserId();
+        if (!postExchangeUserId) {
+          throw new Error(auth.message || "Google sign-in failed");
+        }
+      }
 
       await applyAuthSession();
       router.replace("/(tabs)");
@@ -902,11 +935,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const colors = themes[theme];
 
+  /** One trailing catalog refetch for a burst of realtime catalog inserts. */
+  function scheduleCatalogRefresh() {
+    if (catalogRefreshTimerRef.current) return;
+    catalogRefreshTimerRef.current = setTimeout(() => {
+      catalogRefreshTimerRef.current = null;
+      if (!isAppActiveRef.current) return;
+      void refreshBooks().catch(() => {});
+    }, CATALOG_REFRESH_COALESCE_MS);
+  }
+
+  /** One trailing thread-list refetch for a burst of realtime chat events. */
+  function scheduleChatsRefresh() {
+    if (chatsRefreshTimerRef.current) return;
+    chatsRefreshTimerRef.current = setTimeout(() => {
+      chatsRefreshTimerRef.current = null;
+      if (!isAppActiveRef.current) return;
+      void refreshChats().catch(() => {});
+    }, 1500);
+  }
+
   function disconnectRealtime() {
-    if (!socketRef.current) return;
-    socketRef.current.removeAllListeners();
-    socketRef.current.disconnect();
-    socketRef.current = null;
+    if (!realtimeRef.current) return;
+    realtimeRef.current.disconnect();
+    realtimeRef.current = null;
     Object.values(typingTimersRef.current).forEach((timer) => clearTimeout(timer));
     typingTimersRef.current = {};
     setTypingByChat((prev) => (Object.keys(prev).length > 0 ? {} : prev));
@@ -921,7 +973,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const rawMessage =
         (payload.message as Record<string, unknown> | undefined) || {};
       const senderId = asString(rawMessage.sender_id);
-      const senderName = asString(rawMessage.sender_name, "Seller");
+      const senderName =
+        asString(rawMessage.sender_name) ||
+        chatsRef.current.find((chat) => chat.id === chatId)?.otherUserName ||
+        "Seller";
       const mappedMessage = await mapServerChatMessage(rawMessage, profile.id);
       const messageType = mappedMessage.type || "text";
       const previewText = messageType === "image" ? "[IMG] Photo" : mappedMessage.text;
@@ -930,6 +985,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!chatId || (!mappedMessage.text && messageType !== "image")) return;
 
       const isMine = Boolean(profile.id) && senderId === profile.id;
+
+      // A message can arrive before the chat-list row (peer started a new thread).
+      // Refresh the thread list so the conversation is present instead of dropping it.
+      if (!chatsRef.current.some((chat) => chat.id === chatId)) {
+        scheduleChatsRefresh();
+      }
 
       setChats((prev) => {
         let chatFound = false;
@@ -968,6 +1029,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
           referenceId: chatId,
         });
       }
+      return;
+    }
+
+    if (eventType === "new_chat") {
+      scheduleChatsRefresh();
       return;
     }
 
@@ -1085,14 +1151,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     if (eventType === "new_book") {
-      const rawBook = (payload.book as Record<string, unknown> | undefined) || {};
-      const newBook = mapServerBook(rawBook);
-      setBooks((prev) => {
-        const alreadyExists = prev.some((b) => b.id === newBook.id);
-        if (alreadyExists) return prev;
-        return [newBook, ...prev];
-      });
+      // The Realtime row has no joined seller columns, so re-read the catalog through
+      // mk_search_books instead of rendering a half-populated card. A busy marketplace can
+      // publish many inserts per second, so the refetch is coalesced into one trailing call
+      // instead of one full catalog RPC per row. When no marketplace screen is focused we skip the
+      // refetch entirely and only bump the badge, flagging the catalog dirty so it catches up on
+      // the next focus — inactive screens never pay for listing churn they are not looking at.
       setBrowseNewBooksCount((prev) => prev + 1);
+      if (catalogActiveRef.current) {
+        scheduleCatalogRefresh();
+      } else {
+        catalogDirtyRef.current = true;
+      }
       return;
     }
   }
@@ -1101,12 +1171,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     loadData();
   }, []);
 
-  // Supabase owns the session lifecycle. Mirror explicit sign-outs performed
-  // outside this provider (revoked refresh token, another tab) and keep the
-  // Socket.IO handshake token fresh after a background refresh.
+  // Supabase owns the session lifecycle. Mirror sign-outs performed outside
+  // this provider (for example, a revoked refresh token or another browser tab).
+  useEffect(() => {
+    void readNotificationPrefs().then((prefs) => {
+      notificationPrefsRef.current = prefs;
+      setNotificationPrefsState(prefs);
+    });
+  }, []);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChange((event) => {
-      if (event === "SIGNED_OUT" && !hasUserLoggedOutRef.current) {
+      if (event === "SIGNED_OUT") {
         setIsLoggedIn(false);
       }
     });
@@ -1122,18 +1198,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let mounted = true;
 
     async function connectRealtime() {
-      if (!isLoggedIn) {
+      if (!isLoggedIn || !profile.id) {
         disconnectRealtime();
         return;
       }
-
-      const token = (await getStoredAuthToken()) || "";
-      if (!token || !mounted) return;
+      if (!mounted) return;
 
       disconnectRealtime();
-      socketRef.current = createRealtimeSocket({
-        token,
+      realtimeRef.current = subscribeToChatRealtime({
+        userId: profile.id,
         onEvent: handleRealtimeEvent,
+        onStatus: (status) => {
+          if (status === "SUBSCRIBED") {
+            void refreshChats().catch(() => {});
+          }
+        },
       });
     }
 
@@ -1145,12 +1224,96 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [isLoggedIn, profile.id]);
 
+  // Notification taps were previously inert: the app opened but never navigated. The server's
+  // mk_push_payload sends camelCase keys ("type", "chatId", "orderId").
+  useEffect(() => {
+    if (!notificationsModule) return;
+    let active = true;
+
+    const routeFromData = (data?: Record<string, unknown>) => {
+      const route = resolveNotificationRoute(data);
+      if (!route) return;
+      if (route.kind === "chat") {
+        router.push({ pathname: "/chat/[id]", params: { id: route.chatId } });
+        return;
+      }
+      if (route.kind === "chatList") {
+        router.push({ pathname: "/profile", params: { tab: "messages" } });
+        return;
+      }
+      router.push("/transactions");
+    };
+
+    const subscription = notificationsModule.addNotificationResponseReceivedListener((response) => {
+      const content = response?.notification?.request?.content as
+        | { data?: Record<string, unknown> }
+        | undefined;
+      routeFromData(content?.data);
+    });
+
+    // Cold start: the app may have been launched by the tap itself.
+    void Promise.resolve(notificationsModule.getLastNotificationResponseAsync?.())
+      .then((response) => {
+        if (!active || !response) return;
+        const content = response.notification?.request?.content as
+          | { data?: Record<string, unknown> }
+          | undefined;
+        routeFromData(content?.data);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
+
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextState) => {
       isAppActiveRef.current = nextState === "active";
+      // Pause non-essential realtime work (presence heartbeat + track) in the background and
+      // resume it on return. The channel stays subscribed so server-pushed chat/order events
+      // are not lost; we simply stop the periodic DB presence writes while not visible.
+      realtimeRef.current?.setActive(nextState === "active");
+      // autoRefreshToken is off, so renew the session ourselves on resume: refresh while the access
+      // token is still valid (returns 200, no 401) and clear it locally if it already expired, so
+      // returning to the app never reattaches a dead JWT or fires a 401-ing refresh.
+      if (nextState === "active") {
+        void refreshSessionProactively().then(({ signedOut }) => {
+          if (signedOut) {
+            console.warn("[Auth] Session expired while backgrounded — signed out locally");
+            setIsLoggedIn(false);
+          }
+        });
+      }
     });
     return () => {
       subscription.remove();
+    };
+  }, []);
+
+  // With autoRefreshToken disabled, keep a live session renewed while the app stays open. The tick
+  // only acts when the access token is near expiry (still valid → refresh returns 200) and is a
+  // no-op when signed out, so it never produces a 401.
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    const timer = setInterval(() => {
+      if (!isAppActiveRef.current) return;
+      void refreshSessionProactively().then(({ signedOut }) => {
+        if (signedOut) setIsLoggedIn(false);
+      });
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [isLoggedIn]);
+
+  // Coalescing timers must not outlive the provider, otherwise a queued refresh can fire against
+  // an unmounted tree during a fast refresh or a test teardown.
+  useEffect(() => {
+    return () => {
+      if (catalogRefreshTimerRef.current) clearTimeout(catalogRefreshTimerRef.current);
+      if (chatsRefreshTimerRef.current) clearTimeout(chatsRefreshTimerRef.current);
+      catalogRefreshTimerRef.current = null;
+      chatsRefreshTimerRef.current = null;
     };
   }, []);
 
@@ -1160,10 +1323,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       const tasks: Array<Promise<unknown>> = [];
       if (isLoggedIn) {
-        const hasLiveRealtime = Boolean(socketRef.current?.connected);
-        if (shouldRefresh("books")) tasks.push(refreshBooks());
-        if (shouldRefresh("cart")) tasks.push(refreshCart());
-        if (shouldRefresh("orders")) tasks.push(refreshOrders());
+        // With a live realtime connection every bucket is event-driven: new_book triggers a
+        // coalesced catalog refresh, and cart/orders/notifications are re-read after each
+        // mutation / arrive via push. The poll is a fallback only when realtime is down or the
+        // user is anonymous, so it never issues redundant periodic requests while connected.
+        const hasLiveRealtime = Boolean(realtimeRef.current);
+        if (catalogActiveRef.current && !hasLiveRealtime && shouldRefresh("books")) tasks.push(refreshBooks());
+        if (!hasLiveRealtime && shouldRefresh("cart")) tasks.push(refreshCart());
+        if (!hasLiveRealtime && shouldRefresh("orders")) tasks.push(refreshOrders());
         if (!hasLiveRealtime && shouldRefresh("notifications")) {
           tasks.push(refreshNotifications());
         }
@@ -1172,7 +1339,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         return;
       }
-      if (shouldRefresh("books")) {
+      if (catalogActiveRef.current && shouldRefresh("books")) {
         void refreshBooks().catch(() => { });
       }
     }, 30000);
@@ -1180,20 +1347,51 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(timer);
   }, [isLoggedIn, profile.latitude, profile.longitude, profile.id, shouldRefresh]);
 
-  async function refreshBooks() {
+  function bookQueryParams(page: number) {
+    const hasCoords =
+      Number.isFinite(profile.latitude) &&
+      Number.isFinite(profile.longitude);
+    return {
+      page,
+      limit: BOOKS_PAGE_SIZE,
+      ...(hasCoords ? { lat: profile.latitude, lng: profile.longitude } : {}),
+    };
+  }
+
+  /**
+   * Folds a freshly fetched catalog page into state.
+   * A reset keeps the identity of unchanged books so memoized cards do not re-render; an append
+   * only adds listings that are not already loaded.
+   */
+  function applyCatalogPage(page: number, incoming: Book[], total: number, reset: boolean) {
+    const knownIds = reset ? new Set<string>() : new Set(booksRef.current.map((book) => book.id));
+    const addedCount = countNewListings(knownIds, incoming);
+    const state = computeCatalogPageState({
+      incomingCount: incoming.length,
+      addedCount,
+      loadedCount: booksRef.current.length,
+      reportedTotal: total,
+      pageSize: BOOKS_PAGE_SIZE,
+      maxLoaded: BOOKS_MAX_LOADED,
+      reset,
+    });
+
+    booksPageRef.current = page;
+    booksHasMoreRef.current = state.hasMore;
+    setBooksPage(page);
+    setBooksTotal(state.total);
+    setBooksHasMore(state.hasMore);
+    setBooks((prev) => foldCatalogPage(prev, incoming, reset, areBooksEqual));
+  }
+
+  async function refreshBooks(): Promise<Book[]> {
     if (refreshBooksPromiseRef.current) return refreshBooksPromiseRef.current;
+    setBooksLoading(true);
 
     const task = (async () => {
-      const hasCoords =
-        Number.isFinite(profile.latitude) &&
-        Number.isFinite(profile.longitude);
-      let response: { books: Array<Record<string, unknown>> };
+      let response: { books: Array<Record<string, unknown>>; total?: number };
       try {
-        response = await getBooksApi(
-          hasCoords
-            ? { lat: profile.latitude, lng: profile.longitude }
-            : undefined,
-        );
+        response = await getBooks(bookQueryParams(1));
       } catch (error) {
         if (isTransientNetworkError(error)) {
           return books;
@@ -1201,25 +1399,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         throw error;
       }
       const mapped = (response.books || []).map((b) =>
-        mapServerBook(b as Record<string, unknown>),
+        mapServerBook(b as Record<string, unknown>, isLoggedInRef.current),
       );
-      setBooks((prev) => {
-        const prevById = new Map(prev.map((book) => [book.id, book]));
-        let changed = prev.length !== mapped.length;
-        const next = mapped.map((incoming, index) => {
-          if (prev[index]?.id !== incoming.id) changed = true;
-          const existing = prevById.get(incoming.id);
-          if (!existing) {
-            changed = true;
-            return incoming;
-          }
-          if (areBooksEqual(existing, incoming)) return existing;
-          changed = true;
-          return incoming;
-        });
-        return changed ? next : prev;
-      });
+      applyCatalogPage(1, mapped, Number(response.total), true);
       markRefresh("books");
+      void writeCatalogCache(mapped);
       return mapped;
     })();
 
@@ -1230,6 +1414,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (refreshBooksPromiseRef.current === task) {
         refreshBooksPromiseRef.current = null;
       }
+      setBooksLoading(false);
+    }
+  }
+
+  /**
+   * Appends the next server page. Browse calls this from its end-of-list callback, so a catalog
+   * with thousands of listings can be scrolled without holding all of them in memory.
+   */
+  async function loadMoreBooks(): Promise<void> {
+    if (booksLoadingMoreRef.current || !booksHasMoreRef.current) return;
+    if (booksRef.current.length >= BOOKS_MAX_LOADED) {
+      booksHasMoreRef.current = false;
+      setBooksHasMore(false);
+      return;
+    }
+
+    const nextPage = booksPageRef.current + 1;
+    booksLoadingMoreRef.current = true;
+    setBooksLoadingMore(true);
+    try {
+      const response = await getBooks(bookQueryParams(nextPage));
+      const incoming = (response.books || []).map((b) =>
+        mapServerBook(b as Record<string, unknown>, isLoggedInRef.current),
+      );
+      applyCatalogPage(nextPage, incoming, Number(response.total), false);
+      markRefresh("books");
+    } catch (error) {
+      // Stop paging on a permanent failure so the list cannot spin forever; a later refresh
+      // re-enables it. Transient failures stay retryable on the next scroll.
+      if (!isTransientNetworkError(error)) {
+        booksHasMoreRef.current = false;
+        setBooksHasMore(false);
+      }
+    } finally {
+      booksLoadingMoreRef.current = false;
+      setBooksLoadingMore(false);
     }
   }
 
@@ -1251,7 +1471,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (refreshCartPromiseRef.current) return refreshCartPromiseRef.current;
 
     const task = (async () => {
-      const response = await getCartApi();
+      const response = await getCart();
       const mapped = (response.items || []).map((i) => ({
         bookId: asString(i.book_id),
         quantity: Math.max(1, asNumber(i.quantity, 1)),
@@ -1281,7 +1501,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (refreshOrdersPromiseRef.current) return refreshOrdersPromiseRef.current;
 
     const task = (async () => {
-      const response = await getOrdersApi("bought");
+      const response = await getOrders("bought");
       const mapped: Order[] = (response.orders || []).map((o) => {
         const order = o as Record<string, unknown>;
         const rawItems = Array.isArray(order.items) ? order.items : [];
@@ -1302,7 +1522,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 sellerName: "",
                 sellerPhone: "",
                 sellerLocation: "",
-                imageUri: toAbsoluteImagePath(row.image_url),
+                imageUri: resolvePublicMediaUrl(row.image_url),
                 createdAt: new Date().toISOString(),
                 isSold: false,
               },
@@ -1344,18 +1564,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (refreshChatsPromiseRef.current) return refreshChatsPromiseRef.current;
 
     const task = (async () => {
-      const response = await getChatsApi();
+      const response = await getChats();
       const mapped: ChatThread[] = await Promise.all((response.chats || []).map(async (c) => {
         const row = c as Record<string, unknown>;
         const rawLastMsg = asString(row.last_message);
-        const lastMessage = isEncrypted(rawLastMsg) ? await decryptData(rawLastMsg) : rawLastMsg;
+        const lastMessage = rawLastMsg;
         return {
           id: asString(row.id),
           bookId: asString(row.book_id),
           bookTitle: asString(row.book_title, "Book"),
           otherUserId: asString(row.other_id),
           otherUserName: asString(row.other_name, "Seller"),
-          otherUserAvatar: toAbsoluteImagePath(row.other_avatar),
+          otherUserAvatar: resolvePublicMediaUrl(row.other_avatar),
           otherUserOnline:
             asString(row.other_online) === "1" ||
             asString(row.other_online).toLowerCase() === "true" ||
@@ -1415,7 +1635,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (refreshNotificationsPromiseRef.current) return refreshNotificationsPromiseRef.current;
 
     const task = (async () => {
-      const response = await getNotificationsApi();
+      const response = await getNotifications();
       const mapped = (response.notifications || []).map((n) =>
         mapServerNotification(n as Record<string, unknown>),
       );
@@ -1444,7 +1664,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const userId = await getCurrentUserId();
     if (!userId) return [];
     try {
-      const response = await getFavoritesApi();
+      const response = await getFavorites();
       const ids = response.map((f: any) => String(f.id || f.bookId || "")).filter(Boolean);
       setFavorites(ids);
       return ids;
@@ -1454,24 +1674,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const favoriteIdSet = useMemo(() => new Set(favorites), [favorites]);
+
   const toggleFavorite = useCallback(async (bookId: string) => {
     if (!isLoggedIn) return;
-    const isFav = favorites.includes(bookId);
+    const isFav = favoriteIdSet.has(bookId);
     setFavorites(prev => isFav ? prev.filter(id => id !== bookId) : [...prev, bookId]);
     try {
       if (isFav) {
-        await removeFavoriteApi(bookId);
+        await removeFavorite(bookId);
       } else {
-        await addFavoriteApi(bookId);
+        await addFavorite(bookId);
       }
     } catch (error) {
       setFavorites(prev => isFav ? [...prev, bookId] : prev.filter(id => id !== bookId));
     }
-  }, [isLoggedIn, favorites]);
+  }, [isLoggedIn, favoriteIdSet]);
 
   const isFavorite = useCallback((bookId: string) => {
-    return favorites.includes(bookId);
-  }, [favorites]);
+    return favoriteIdSet.has(bookId);
+  }, [favoriteIdSet]);
 
   async function syncPreciseLocation() {
     if (!isLoggedIn) return;
@@ -1489,7 +1711,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // Keep coordinates only if reverse geocoding fails.
       }
 
-      await updateLocationApi({ latitude, longitude, locationName: locationName || undefined });
+      await updateLocation({ latitude, longitude, locationName: locationName || undefined });
       setProfile((prev) => ({
         ...prev,
         latitude,
@@ -1519,7 +1741,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const cachedFingerprint = await AsyncStorage.getItem(PUSH_TOKEN_CACHE_KEY);
       if (cachedFingerprint === tokenFingerprint) return;
 
-      await registerPushTokenApi(token, Platform.OS);
+      await registerPushToken(token, Platform.OS);
       await AsyncStorage.setItem(PUSH_TOKEN_CACHE_KEY, tokenFingerprint);
     } catch (error) {
       console.warn("Push token registration failed", error);
@@ -1528,11 +1750,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   async function loadData() {
     try {
-      const [savedTheme, savedOnboarding, sessionResult] = await Promise.all([
+      const [savedTheme, savedOnboarding, sessionResult, cachedBooks] = await Promise.all([
         AsyncStorage.getItem("mk_theme"),
         AsyncStorage.getItem("mk_onboarding"),
         supabase.auth.getSession(),
+        readCatalogCache(),
       ]);
+
+      // Paint the last known catalog immediately (cold start / offline), then let the network
+      // refresh replace it once the RPC resolves.
+      if (cachedBooks.length > 0) {
+        setBooks((prev) => (prev.length > 0 ? prev : cachedBooks));
+      }
 
       if (savedTheme && savedTheme in themes) {
         setThemeState(savedTheme as ThemeName);
@@ -1541,11 +1770,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       if (savedOnboarding === "true") setHasSeenOnboardingState(true);
 
-      const session = sessionResult.data.session;
+      let session = sessionResult.data.session;
+      // A persisted session whose access token is dead (expired, or missing a trustworthy expiry)
+      // must be wiped before anything reads it, otherwise supabase-js keeps attaching the invalid
+      // JWT and every authenticated request returns 401. clearStaleSession is the single source of
+      // truth for this and is also used on app resume, so cold boot no longer relies on a weaker
+      // inline expiry check that silently skipped sessions with no expires_at.
       if (session) {
+        const clearedStale = await clearStaleSession();
+        if (clearedStale) {
+          console.warn("[Auth] Stored session is stale on startup — cleared local tokens");
+          session = null;
+        }
+      }
+      if (session) {
+        if (session.user) {
+          setProfile((prev) => ({
+            ...prev,
+            id: session.user.id,
+            email: session.user.email || prev.email,
+            name:
+              (session.user.user_metadata?.full_name as string) ||
+              (session.user.user_metadata?.name as string) ||
+              prev.name,
+          }));
+        }
         try {
-          // Only wait for mandatory profile info to determine initial route
-          await refreshProfile();
+          // Race profile fetch against a defensive 3.5s timeout on poor mobile connectivity (2G)
+          await Promise.race([
+            refreshProfile(),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error("Startup profile timeout: Network request failed")), 3500)
+            ),
+          ]);
           setIsLoggedIn(true);
 
           // Fetch everything else in background to hide splash faster
@@ -1554,7 +1811,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
             refreshCart(),
             refreshOrders(),
             refreshChats(),
-            refreshNotifications(), refreshFavorites(),
+            refreshNotifications(),
+            refreshFavorites(),
           ]).then(() => {
             void syncPreciseLocation();
           });
@@ -1563,25 +1821,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
             // Session/row rejected by the backend; clear it so the UI is truthful.
             await supabase.auth.signOut({ scope: "local" }).catch(() => {});
             setIsLoggedIn(false);
-            void refreshBooks().catch(() => setBooks(SEED_BOOKS));
+            void refreshBooks().catch(() => setBooks([]));
           } else if (isTransientNetworkError(error)) {
             // Supabase is slow / offline â€” keep the user logged in optimistically
             // and retry the profile fetch in the background.
             console.warn("Profile service unreachable during startup, keeping session optimistic:", error instanceof Error ? error.message : error);
             setIsLoggedIn(true);
-            void refreshBooks().catch(() => setBooks(SEED_BOOKS));
+            void refreshBooks().catch(() => { });
             setTimeout(() => {
               void refreshProfile().catch(() => { });
             }, 5000);
           } else {
             console.warn("Profile validation failed, keeping Supabase session:", error instanceof Error ? error.message : error);
             setIsLoggedIn(true);
-            void refreshBooks().catch(() => setBooks(SEED_BOOKS));
+            void refreshBooks().catch(() => { });
           }
         }
       } else {
         setIsLoggedIn(false);
-        void refreshBooks().catch(() => setBooks(SEED_BOOKS));
+        void refreshBooks().catch(() => { });
       }
     } catch (e) {
       console.error("Load error:", e);
@@ -1601,7 +1859,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
               importance: notificationsModule.AndroidImportance.MAX,
               vibrationPattern: [0, 250, 250, 250],
               lightColor: "#2563EB",
-              sound: "default",
             });
           }
         } catch (err) {
@@ -1610,6 +1867,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       })();
     }
   }
+
+  const setNotificationPref = useCallback(async (patch: Partial<NotificationPrefs>) => {
+    const next = { ...notificationPrefsRef.current, ...patch };
+    // Update the ref first so a notification raised in the same tick already respects the change.
+    notificationPrefsRef.current = next;
+    setNotificationPrefsState(next);
+    await writeNotificationPrefs(next).catch(() => {});
+  }, []);
 
   async function setTheme(t: ThemeName) {
     setThemeState(t);
@@ -1637,12 +1902,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!auth.ok) {
         void trackFunnelStep("login", "failed", { reason: auth.reason || "auth_error", durationMs: Date.now() - startedAt });
         if (auth.message) console.warn(`[Auth] Sign-in rejected: ${auth.message}`);
+        if (auth.reason === "email_not_confirmed") {
+          throw new Error("Email not confirmed. Please check your inbox and verify your email.");
+        }
+        if (auth.reason === "rate_limited") {
+          throw new Error("Too many login attempts. Please wait a moment and try again.");
+        }
+        if (auth.reason === "network") {
+          throw new Error("Cannot reach server. Please check your network connection.");
+        }
         return false;
       }
       await applyAuthSession();
       void trackFunnelStep("login", "success", { durationMs: Date.now() - startedAt });
       return true;
     } catch (error) {
+      if (
+        error instanceof Error &&
+        (error.message.includes("Email not confirmed") ||
+          error.message.includes("Too many") ||
+          error.message.includes("Cannot reach"))
+      ) {
+        throw error;
+      }
       void trackFunnelStep("login", "failed", { reason: "api_error", durationMs: Date.now() - startedAt });
       void trackApiFailure("/auth/login", error, { stage: "login" });
       return false;
@@ -1662,6 +1944,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!auth.ok) {
         void trackFunnelStep("signup", "failed", { reason: auth.reason || "auth_error", durationMs: Date.now() - startedAt });
         if (auth.message) console.warn(`[Auth] Sign-up rejected: ${auth.message}`);
+        if (auth.reason === "network") {
+          throw new Error("Cannot reach server. Please check your network connection.");
+        }
+        if (auth.reason === "rate_limited") {
+          throw new Error("Too many requests. Please wait a moment and try again.");
+        }
         return false;
       }
       // When email confirmation is disabled in Supabase the sign-up already returns a
@@ -1671,6 +1959,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       void trackFunnelStep("signup", "success", { durationMs: Date.now() - startedAt });
       return true;
     } catch (error) {
+      if (
+        error instanceof Error &&
+        (error.message.includes("Cannot reach") || error.message.includes("Too many"))
+      ) {
+        throw error;
+      }
       console.error("Signup failed", error);
       void trackFunnelStep("signup", "failed", { reason: "api_error", durationMs: Date.now() - startedAt });
       void trackApiFailure("/auth/signup", error, { stage: "signup" });
@@ -1699,6 +1993,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     hasUserLoggedOutRef.current = false;
     setIsGoogleAuthInProgress(true);
     try {
+      const googleConfigured = await isGoogleAuthEnabled();
+      if (!googleConfigured) {
+        throw new Error(
+          "Google sign-in is not enabled on your Supabase project. Please enable Google provider in your Supabase Dashboard under Authentication -> Providers -> Google."
+        );
+      }
+
       const url = await startOAuth("google");
       if (!url) {
         throw new Error("Google sign-in is not configured. Enable the Google provider in Supabase Auth.");
@@ -1729,7 +2030,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       console.warn("Google login failed", error);
       void trackFunnelStep("login", "failed", { method: "google", reason: "oauth_error" });
       void trackApiFailure("/auth/google", error, { stage: "google_login" });
-      return false;
+      throw error;
     } finally {
       googleLoginProcessingRef.current = false;
       setTimeout(() => setIsGoogleAuthInProgress(false), 800);
@@ -1740,13 +2041,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Mark the explicit logout so a stale OAuth callback cannot sign the user back in.
     hasUserLoggedOutRef.current = true;
     disconnectRealtime();
+    // The device token is stored on the account row, so it has to go before the session does:
+    // otherwise the next person to sign in on this phone keeps receiving this account's pushes.
+    await clearPushToken().catch(() => {});
     try {
-      const auth = await supabaseSignOut();
-      if (!auth.ok) console.warn(`[Auth] Sign-out failed: ${auth.message}`);
+      await supabaseSignOut();
     } catch (error) {
       console.warn("[Auth] Sign-out failed", error);
     }
-    await AsyncStorage.removeItem(PUSH_TOKEN_CACHE_KEY);
+    // Guarantee local tokens are gone even if the server call above threw (shared, logged wipe).
+    await wipeLocalSession();
+    await AsyncStorage.removeItem(PUSH_TOKEN_CACHE_KEY).catch(() => {});
     setIsLoggedIn(false);
     setCart([]);
     setOrders([]);
@@ -1756,22 +2061,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       await refreshBooks();
     } catch {
-      setBooks(SEED_BOOKS);
+      // Keep whatever catalog is already on screen; there is no offline seed data to fall back to.
     }
     void trackEvent("logout", { screenName: "/settings" });
   }
 
   function addNotificationInternal(n: Omit<AppNotification, "id" | "createdAt" | "read">) {
+    // The in-app list always records the event; the switch only suppresses the OS banner/sound.
     setNotifications(prev => [
       { ...n, id: `notif-${Date.now()}-${Math.random()}`, createdAt: new Date().toISOString(), read: false },
       ...prev,
     ]);
     if (!notificationsModule) return;
+    if (!shouldDeliverSystemNotification(notificationPrefsRef.current, n.type)) return;
+    // The data payload is what makes a notification tap land on the right screen.
+    const notificationData: Record<string, string> = { type: n.type };
+    if (n.referenceId) {
+      if (n.type === "chat") notificationData.chatId = n.referenceId;
+      if (n.type === "order") notificationData.orderId = n.referenceId;
+    }
     notificationsModule.scheduleNotificationAsync({
       content: {
         title: n.title,
         body: n.body,
         sound: true,
+        data: notificationData,
       },
       trigger: { type: "timeInterval" as any, seconds: 1 } as any,
     }).catch(() => { });
@@ -1785,8 +2099,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setBrowseNewBooksCount(0);
   }
 
+  /**
+   * Called by marketplace screens (browse / home) on focus/blur. While active, the periodic
+   * catalog poll is allowed; while inactive the poll is skipped entirely and listings rely on
+   * realtime new_book events. On becoming active we opportunistically refresh once if the data
+   * is stale and realtime is not covering us, so returning to the screen feels current.
+   */
+  function setCatalogActive(active: boolean) {
+    catalogActiveRef.current = active;
+    if (!active) return;
+    if (!isAppActiveRef.current) return;
+    // A new_book arrived while we were focused away from listings — catch up now, even when
+    // realtime is live, because the event-driven refresh was intentionally suppressed.
+    if (catalogDirtyRef.current) {
+      catalogDirtyRef.current = false;
+      void refreshBooks().catch(() => {});
+      return;
+    }
+    if (realtimeRef.current) return; // realtime keeps the catalog fresh and nothing was missed
+    if (shouldRefresh("books")) {
+      void refreshBooks().catch(() => {});
+    }
+  }
+
   async function addBook(bookData: Omit<Book, "id" | "createdAt" | "isSold">, signal?: AbortSignal) {
-    const response = await createBookApi({
+    const response = await createBookRemote({
       title: bookData.title,
       author: bookData.author,
       description: bookData.description,
@@ -1799,6 +2136,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       is_softcopy: Boolean(bookData.isSoftcopy),
       imageUri: bookData.imageUri,
       pdfUri: bookData.pdfUri,
+      pdfPreviewUri: bookData.pdfPreviewUri,
       pickup_location: bookData.pickupLocation,
     }, signal);
     const createdId = asString((response as Record<string, unknown>).id, `local-${Date.now()}`);
@@ -1852,7 +2190,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ),
     );
     try {
-      await updateBookApi(id, payload);
+      await updateBookRemote(id, payload);
       void refreshBooks().catch(() => { });
     } catch (error) {
       if (previous) {
@@ -1868,7 +2206,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       prev.map((book) => (book.id === id ? { ...book, isSold: true } : book)),
     );
     try {
-      await updateBookApi(id, { status: "sold" });
+      await updateBookRemote(id, { status: "sold" });
       void refreshBooks().catch(() => { });
     } catch (error) {
       if (previous) {
@@ -1903,7 +2241,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return [...prev, { bookId, quantity: 1 }];
     });
     try {
-      await addToCartApi(bookId);
+      await addToCartRemote(bookId);
       void trackEvent("cart_add", {
         screenName: "/(tabs)/cart",
         properties: {
@@ -1913,7 +2251,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
     } catch (error) {
       setCart(previousCart);
-      void trackApiFailure("/api/cart", error, { action: "add", bookId });
+      void trackApiFailure("supabase.rpc:mk_add_to_cart", error, { action: "add", bookId });
       throw error;
     }
     void refreshCart().catch(() => { });
@@ -1938,14 +2276,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const previousCart = cart;
     setCart((prev) => prev.filter((item) => item.bookId !== bookId));
     try {
-      await removeFromCartApi(bookId);
+      await removeFromCartRemote(bookId);
       void trackEvent("cart_remove", {
         screenName: "/(tabs)/cart",
         properties: { bookId },
       });
     } catch (error) {
       setCart(previousCart);
-      void trackApiFailure(`/api/cart/${bookId}`, error, { action: "remove", bookId });
+      void trackApiFailure("supabase.rpc:mk_remove_from_cart", error, { action: "remove", bookId });
+      throw error;
+    }
+    void refreshCart().catch(() => { });
+  }
+
+  async function updateCartQuantity(bookId: string, quantity: number) {
+    // Backend clamps to 1..10 (mk_set_cart_quantity); mirror it so the optimistic UI never
+    // shows a value the server will reject.
+    const next = Math.min(10, Math.max(1, Math.floor(Number(quantity) || 1)));
+    const previousCart = cart;
+    let changed = false;
+    setCart((prev) => {
+      const exists = prev.some((item) => item.bookId === bookId);
+      if (!exists) return prev;
+      const mapped = prev.map((item) => (item.bookId === bookId ? { ...item, quantity: next } : item));
+      changed = true;
+      return mapped;
+    });
+    if (!changed) return;
+    try {
+      await setCartQuantityRemote(bookId, next);
+      void trackEvent("cart_update_quantity", {
+        screenName: "/(tabs)/cart",
+        properties: { bookId, quantity: next },
+      });
+    } catch (error) {
+      setCart(previousCart);
+      void trackApiFailure("supabase.rpc:mk_set_cart_quantity", error, { action: "set_quantity", bookId, quantity: next });
       throw error;
     }
     void refreshCart().catch(() => { });
@@ -1955,11 +2321,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const previousCart = cart;
     setCart([]);
     try {
-      await clearCartApi();
+      await clearCartRemote();
       void trackEvent("cart_clear", { screenName: "/(tabs)/cart" });
     } catch (error) {
       setCart(previousCart);
-      void trackApiFailure("/api/cart", error, { action: "clear" });
+      void trackApiFailure("supabase.rpc:mk_clear_cart", error, { action: "clear" });
       throw error;
     }
     void refreshCart().catch(() => { });
@@ -1974,11 +2340,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void trackFunnelStep("checkout", "started", { method, cartCount: cart.length });
 
     try {
-      const created = await trackMeasuredAsync("checkout.place_order", async () => placeOrderApi(method), {
+      const result = await trackMeasuredAsync("checkout.place_order", async () => placeOrderRemote(method), {
         category: "api",
         screenName: "/checkout",
         context: { method },
       });
+      // placeOrder returns Order directly, use as any for compatibility
+      const created = result as any as { orders: Array<{ id: string; orderNumber?: string; paymentReference?: string }> };
       const updatedOrders = await refreshOrders();
       await Promise.allSettled([refreshCart(), refreshBooks()]);
       addNotificationInternal({ title: "Order Confirmed! âœ…", body: `Your payment via ${method === "esewa" ? "eSewa" : "Khalti"} was successful. Your order is confirmed!`, type: "order" });
@@ -2009,12 +2377,72 @@ export function AppProvider({ children }: { children: ReactNode }) {
         method,
         durationMs: Date.now() - checkoutStartedAt,
       });
-      void trackApiFailure("/api/orders", error, { stage: "checkout", method });
+      void trackApiFailure("supabase.rpc:mk_place_order", error, { stage: "checkout", method });
       throw error;
     }
   }
 
-  async function updateProfile(p: UserProfile): Promise<{ avatarUploaded: boolean; avatarError?: string }> {
+  async function placeOrderForSeller(method: "esewa" | "khalti", sellerId: string): Promise<Order> {
+    const checkoutStartedAt = Date.now();
+    void trackButtonClick("checkout_place_order_for_seller", {
+      screenName: "/checkout",
+      properties: { method, sellerId },
+    });
+    void trackFunnelStep("checkout", "started", { method, sellerId });
+
+    try {
+      const result = await trackMeasuredAsync("checkout.place_order_for_seller", async () => placeOrderForSellerRemote(method, sellerId), {
+        category: "api",
+        screenName: "/checkout",
+        context: { method, sellerId },
+      });
+      const created = result as any as { orders: Array<{ id: string; orderNumber?: string; paymentReference?: string }> };
+      const updatedOrders = await refreshOrders();
+      // Only this seller's cart rows are cleared server-side; re-read cart + books so the
+      // remaining sellers' items stay visible and reserved books reflect their new status.
+      await Promise.allSettled([refreshCart(), refreshBooks()]);
+      addNotificationInternal({ title: "Order Confirmed! ✅", body: `Your payment via ${method === "esewa" ? "eSewa" : "Khalti"} was successful. Your order is confirmed!`, type: "order" });
+
+      void trackFunnelStep("checkout", "success", {
+        method,
+        durationMs: Date.now() - checkoutStartedAt,
+        orderId: created.orders?.[0]?.id || "",
+      });
+
+      const createdId = created.orders?.[0]?.id;
+      if (createdId) {
+        const exactOrder = updatedOrders.find((order) => order.id === createdId);
+        if (exactOrder) return exactOrder;
+      }
+
+      if (updatedOrders[0]) return updatedOrders[0];
+      return {
+        id: `order-${Date.now()}`,
+        items: [],
+        totalAmount: 0,
+        paymentMethod: method,
+        status: "pending",
+        createdAt: new Date().toISOString(),
+      };
+    } catch (error) {
+      void trackFunnelStep("checkout", "failed", {
+        method,
+        durationMs: Date.now() - checkoutStartedAt,
+        sellerId,
+      });
+      void trackApiFailure("supabase.rpc:mk_place_order_for_seller", error, { stage: "checkout", method, sellerId });
+      throw error;
+    }
+  }
+
+  async function updateProfile(p: UserProfile): Promise<{
+    ok: boolean;
+    avatarUploaded: boolean;
+    error?: string;
+    avatarError?: string;
+  }> {
+    let profileSaved = true;
+    let profileSaveError = "";
     const currentImage = (profile.imageUri || "").trim();
     const nextImage = (p.imageUri || "").trim();
     const hasNewLocalAvatar =
@@ -2024,6 +2452,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let avatarUploaded = false;
     let avatarError = "";
 
+    const phoneChanged = (p.phone || "").trim() !== (profile.phone || "").trim();
     const payload: Record<string, unknown> = {
       name: p.name,
       phone: p.phone,
@@ -2038,6 +2467,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       location: p.location,
       bio: p.bio,
       imageUri: !hasNewLocalAvatar ? (nextImage || profile.imageUri) : profile.imageUri,
+      ...(phoneChanged ? { phoneVerified: false } : {}),
     };
 
     const userId = await getCurrentUserId();
@@ -2058,32 +2488,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (error) throw new Error(error.message);
       const mapped = mapServerProfile(data);
       mappedProfile = { ...mappedProfile, ...mapped };
-      try {
-        await updateProfileApi(payload);
-      } catch (error) {
-        console.warn(
-          "[Profile] Local mirror sync failed:",
-          error instanceof Error ? error.message : error,
-        );
-      }
     } catch (error) {
+      // Showing "Profile Saved!" while this failed left users believing a change was stored.
       console.error("Profile update failed", error);
+      profileSaved = false;
+      profileSaveError = error instanceof Error ? error.message : "Profile update failed";
     }
 
     if (hasNewLocalAvatar) {
       try {
-        const avatar = await uploadAvatarApi(nextImage);
-        const avatarUrl = toAbsoluteImagePath(avatar.avatar_url);
+        const avatar = await uploadAvatar(nextImage);
+        const avatarUrl = resolvePublicMediaUrl(avatar.avatar_url);
         if (avatarUrl) {
           mappedProfile.imageUri = avatarUrl;
           avatarUploaded = true;
-          if (userId) {
-            const { error } = await supabase
-              .from("users")
-              .update({ avatar_url: avatar.avatar_url })
-              .eq("id", userId);
-            if (error) console.warn(`[Profile] Avatar URL not saved to Supabase: ${error.message}`);
-          }
         }
       } catch (error) {
         avatarError = error instanceof Error ? error.message : "Avatar upload failed";
@@ -2094,23 +2512,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setProfile((prev) => ({
       ...prev,
       ...mappedProfile,
-      phoneVerified: Boolean((mappedProfile.phone || "").trim()),
+      phoneVerified: phoneChanged ? false : mappedProfile.phoneVerified,
     }));
-    return { avatarUploaded, avatarError: avatarError || undefined };
+    return {
+      ok: profileSaved,
+      avatarUploaded,
+      error: profileSaveError || undefined,
+      avatarError: avatarError || undefined,
+    };
   }
 
-  async function verifyPhoneSendCode(phone: string): Promise<string> {
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    return code;
+  async function verifyWhatsAppSendCode(phone: string): Promise<{ ok: boolean; message?: string }> {
+    return sendWhatsAppOtp(phone);
   }
 
-  async function verifyPhoneCheckCode(code: string, expectedCode: string): Promise<boolean> {
-    if (code === expectedCode) {
-      const updated = { ...profile, phoneVerified: true };
-      setProfile(updated);
-      return true;
-    }
-    return false;
+  async function verifyWhatsAppCheckCode(code: string, phone: string): Promise<{ ok: boolean; message?: string }> {
+    const result = await verifyWhatsAppOtpCode(phone, code);
+    if (result.ok) await refreshProfile();
+    return result;
+  }
+
+  async function verifyPhoneSendCode(phone: string): Promise<{ ok: boolean; message?: string }> {
+    return sendPhoneOtp(phone);
+  }
+
+  async function verifyPhoneCheckCode(code: string, phone: string): Promise<{ ok: boolean; message?: string }> {
+    const result = await verifyPhoneOtpCode(phone, code);
+    if (result.ok) await refreshProfile();
+    return result;
   }
 
   async function startChat(bookId: string, sellerId: string, sellerName: string): Promise<ChatThread> {
@@ -2119,7 +2548,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
     if (existing) return existing;
 
-    const created = await createChatApi({ recipientId: sellerId, bookId });
+    const created = await createChat({ recipientId: sellerId, bookId });
     const chatList = await refreshChats();
     const serverChat = chatList.find((c) => c.id === created.chatId);
 
@@ -2142,15 +2571,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function sendMessage(chatId: string, text: string, options?: { replyToMessageId?: string }) {
-    const encryptedText = await encryptData(text);
-    const response = await sendChatMessageApi(chatId, {
-      content: encryptedText,
+    // Central policy gate: every chat screen uses this function, so links, OTP codes and spam
+    // never reach the server even if a UI check is bypassed.
+    const safeText = assertChatMessageAllowed(text);
+    const response = await sendChatMessage(chatId, {
+      content: safeText,
       type: "text",
       replyToMessageId: options?.replyToMessageId,
     });
     const rawMessage = (response.message as Record<string, unknown> | undefined) || {
       id: asString(response.id, `local-${Date.now()}`),
-      content: encryptedText,
+      content: safeText,
       message_type: "text",
       sender_id: profile.id || "me",
       is_read: 0,
@@ -2179,7 +2610,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     chatId: string,
     payload: { uri: string; name?: string; type?: string; file?: unknown; originalSize?: number; compressedSize?: number },
   ) {
-    const response = await sendChatImageApi(chatId, payload);
+    const response = await sendChatImage(chatId, payload);
     const originalSize = asNumber(response.originalSize, asNumber(payload.originalSize));
     const compressedSize = asNumber(response.compressedSize, asNumber(payload.compressedSize));
     const rawMessage = (response.message as Record<string, unknown> | undefined) || {
@@ -2213,11 +2644,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function editMessage(chatId: string, messageId: string, content: string) {
-    const encryptedContent = await encryptData(content);
-    const response = await editChatMessageApi(chatId, messageId, encryptedContent);
+    const safeContent = assertChatMessageAllowed(content);
+    const response = await editChatMessage(chatId, messageId, safeContent);
     const rawMessage = (response.message as Record<string, unknown> | undefined) || {
       id: messageId,
-      content: encryptedContent,
+      content: safeContent,
       message_type: "text",
       sender_id: profile.id || "me",
       is_read: 0,
@@ -2244,7 +2675,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function deleteMessage(chatId: string, messageId: string) {
-    const response = await deleteChatMessageApi(chatId, messageId);
+    const response = await deleteChatMessage(chatId, messageId);
     const rawMessage = (response.message as Record<string, unknown> | undefined) || {
       id: messageId,
       content: "",
@@ -2274,7 +2705,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function reactToMessage(chatId: string, messageId: string, emoji: string) {
-    const response = await reactChatMessageApi(chatId, messageId, emoji);
+    const response = await reactChatMessage(chatId, messageId, emoji);
     const rawMessage = (response.message as Record<string, unknown> | undefined) || null;
     if (!rawMessage) return;
     const mappedMessage = await mapServerChatMessage(rawMessage, profile.id);
@@ -2293,7 +2724,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function forwardMessage(chatId: string, messageId: string, targetChatId: string) {
-    const response = await forwardChatMessageApi(chatId, messageId, targetChatId);
+    // Forwarding must not become a way to pass a blocked link or OTP along.
+    const source = chats.find((chat) => chat.id === chatId)?.messages.find((message) => message.id === messageId);
+    if (source && source.type !== "image" && !source.isDeleted) {
+      assertChatMessageAllowed(source.text);
+    }
+    const response = await forwardChatMessage(chatId, messageId, targetChatId);
     const rawMessage = (response.message as Record<string, unknown> | undefined) || null;
     if (!rawMessage) return;
     const mappedMessage = await mapServerChatMessage(rawMessage, profile.id);
@@ -2311,19 +2747,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   function setChatTyping(chatId: string, isTyping: boolean) {
-    if (!chatId || !socketRef.current?.connected) return;
-    socketRef.current.emit("chat_message", {
-      type: "typing",
-      chatId,
-      isTyping,
-    });
+    if (!chatId || !realtimeRef.current) return;
+    realtimeRef.current.sendTyping(chatId, isTyping, profile.name);
   }
 
   async function markChatAsRead(
     chatId: string,
     options?: { limit?: number; before?: string },
   ): Promise<{ hasMore: boolean; loadedCount: number }> {
-    const messagesData = await getChatMessagesApi(chatId, options);
+    const messagesData = await getChatMessages(chatId, options);
     const mappedMessages = await Promise.all((messagesData.messages || []).map((m) =>
       mapServerChatMessage(m as Record<string, unknown>, profile.id),
     ));
@@ -2351,6 +2783,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function markNotificationRead(id: string) {
+    // Notifications are Supabase-pgsql-backed (user_id-scoped, RLS). Logged out there is no auth
+    // and no row to update, so do nothing — never mutate local UI state to diverge from the DB.
+    if (!isLoggedInRef.current) return;
     setNotifications((prev) =>
       prev.map((notification) =>
         notification.id === id ? { ...notification, read: true } : notification,
@@ -2358,7 +2793,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
 
     try {
-      await markNotificationReadApi(id);
+      await markNotificationReadRemote(id);
     } catch (error) {
       console.error("Failed to mark notification as read", error);
       await refreshNotifications();
@@ -2366,6 +2801,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function markNotificationsReadAll() {
+    // Same Supabase-only rule as markNotificationRead: skip entirely when there is no session.
+    if (!isLoggedInRef.current) return;
     setNotifications((prev) =>
       prev.map((notification) =>
         notification.read ? notification : { ...notification, read: true },
@@ -2373,7 +2810,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
 
     try {
-      await markNotificationsReadAllApi();
+      await markNotificationsReadAllRemote();
     } catch (error) {
       console.error("Failed to mark all notifications as read", error);
       await refreshNotifications();
@@ -2404,6 +2841,167 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [cart],
   );
 
+  // Keep action identities permanently stable across AppProvider renders so the split context
+  // memos below actually prevent cross-context re-renders, and screen focus/effect hooks never
+  // re-fire just because an unrelated state slice updated.
+  const contextActionsRef = useRef({
+    setNotificationPref,
+    setTheme,
+    setHasSeenOnboarding,
+    login,
+    signup,
+    googleLogin,
+    completeGoogleOAuthCallback,
+    logout,
+    refreshProfile,
+    updateProfile,
+    verifyPhoneSendCode,
+    verifyPhoneCheckCode,
+    verifyWhatsAppSendCode,
+    verifyWhatsAppCheckCode,
+    verifySignupOtp,
+    resendSignupCode,
+    loadMoreBooks,
+    addBook,
+    updateBook,
+    removeBook,
+    markBrowseSeen,
+    setCatalogActive,
+    toggleFavorite,
+    refreshBooks,
+    refreshFavorites,
+    setHasSeenCart,
+    addToCart,
+    removeFromCart,
+    updateCartQuantity,
+    clearCart,
+    placeOrder,
+    placeOrderForSeller,
+    refreshOrders,
+    refreshChats,
+    startChat,
+    sendMessage,
+    sendImageMessage,
+    editMessage,
+    deleteMessage,
+    reactToMessage,
+    forwardMessage,
+    setChatTyping,
+    markChatAsRead,
+    addNotification,
+    markNotificationRead,
+    markNotificationsReadAll,
+  });
+  contextActionsRef.current = {
+    setNotificationPref,
+    setTheme,
+    setHasSeenOnboarding,
+    login,
+    signup,
+    googleLogin,
+    completeGoogleOAuthCallback,
+    logout,
+    refreshProfile,
+    updateProfile,
+    verifyPhoneSendCode,
+    verifyPhoneCheckCode,
+    verifyWhatsAppSendCode,
+    verifyWhatsAppCheckCode,
+    verifySignupOtp,
+    resendSignupCode,
+    loadMoreBooks,
+    addBook,
+    updateBook,
+    removeBook,
+    markBrowseSeen,
+    setCatalogActive,
+    toggleFavorite,
+    refreshBooks,
+    refreshFavorites,
+    setHasSeenCart,
+    addToCart,
+    removeFromCart,
+    updateCartQuantity,
+    clearCart,
+    placeOrder,
+    placeOrderForSeller,
+    refreshOrders,
+    refreshChats,
+    startChat,
+    sendMessage,
+    sendImageMessage,
+    editMessage,
+    deleteMessage,
+    reactToMessage,
+    forwardMessage,
+    setChatTyping,
+    markChatAsRead,
+    addNotification,
+    markNotificationRead,
+    markNotificationsReadAll,
+  };
+
+  const stableSessionActions = useMemo(() => ({
+    setNotificationPref: (...args: Parameters<typeof setNotificationPref>) => contextActionsRef.current.setNotificationPref(...args),
+    setTheme: (...args: Parameters<typeof setTheme>) => contextActionsRef.current.setTheme(...args),
+    setHasSeenOnboarding: (...args: Parameters<typeof setHasSeenOnboarding>) => contextActionsRef.current.setHasSeenOnboarding(...args),
+    login: (...args: Parameters<typeof login>) => contextActionsRef.current.login(...args),
+    signup: (...args: Parameters<typeof signup>) => contextActionsRef.current.signup(...args),
+    googleLogin: (...args: Parameters<typeof googleLogin>) => contextActionsRef.current.googleLogin(...args),
+    completeGoogleOAuthCallback: (...args: Parameters<typeof completeGoogleOAuthCallback>) => contextActionsRef.current.completeGoogleOAuthCallback(...args),
+    logout: (...args: Parameters<typeof logout>) => contextActionsRef.current.logout(...args),
+    refreshProfile: (...args: Parameters<typeof refreshProfile>) => contextActionsRef.current.refreshProfile(...args),
+    updateProfile: (...args: Parameters<typeof updateProfile>) => contextActionsRef.current.updateProfile(...args),
+    verifyPhoneSendCode: (...args: Parameters<typeof verifyPhoneSendCode>) => contextActionsRef.current.verifyPhoneSendCode(...args),
+    verifyPhoneCheckCode: (...args: Parameters<typeof verifyPhoneCheckCode>) => contextActionsRef.current.verifyPhoneCheckCode(...args),
+    verifyWhatsAppSendCode: (...args: Parameters<typeof verifyWhatsAppSendCode>) => contextActionsRef.current.verifyWhatsAppSendCode(...args),
+    verifyWhatsAppCheckCode: (...args: Parameters<typeof verifyWhatsAppCheckCode>) => contextActionsRef.current.verifyWhatsAppCheckCode(...args),
+    verifySignupOtp: (...args: Parameters<typeof verifySignupOtp>) => contextActionsRef.current.verifySignupOtp(...args),
+    resendSignupCode: (...args: Parameters<typeof resendSignupCode>) => contextActionsRef.current.resendSignupCode(...args),
+  }), []);
+
+  const stableBooksActions = useMemo(() => ({
+    loadMoreBooks: (...args: Parameters<typeof loadMoreBooks>) => contextActionsRef.current.loadMoreBooks(...args),
+    addBook: (...args: Parameters<typeof addBook>) => contextActionsRef.current.addBook(...args),
+    updateBook: (...args: Parameters<typeof updateBook>) => contextActionsRef.current.updateBook(...args),
+    removeBook: (...args: Parameters<typeof removeBook>) => contextActionsRef.current.removeBook(...args),
+    markBrowseSeen: (...args: Parameters<typeof markBrowseSeen>) => contextActionsRef.current.markBrowseSeen(...args),
+    setCatalogActive: (...args: Parameters<typeof setCatalogActive>) => contextActionsRef.current.setCatalogActive(...args),
+    toggleFavorite: (...args: Parameters<typeof toggleFavorite>) => contextActionsRef.current.toggleFavorite(...args),
+    refreshBooks: (...args: Parameters<typeof refreshBooks>) => contextActionsRef.current.refreshBooks(...args),
+    refreshFavorites: (...args: Parameters<typeof refreshFavorites>) => contextActionsRef.current.refreshFavorites(...args),
+  }), []);
+
+  const stableCartActions = useMemo(() => ({
+    setHasSeenCart: (...args: Parameters<typeof setHasSeenCart>) => contextActionsRef.current.setHasSeenCart(...args),
+    addToCart: (...args: Parameters<typeof addToCart>) => contextActionsRef.current.addToCart(...args),
+    removeFromCart: (...args: Parameters<typeof removeFromCart>) => contextActionsRef.current.removeFromCart(...args),
+    updateCartQuantity: (...args: Parameters<typeof updateCartQuantity>) => contextActionsRef.current.updateCartQuantity(...args),
+    clearCart: (...args: Parameters<typeof clearCart>) => contextActionsRef.current.clearCart(...args),
+    placeOrder: (...args: Parameters<typeof placeOrder>) => contextActionsRef.current.placeOrder(...args),
+    placeOrderForSeller: (...args: Parameters<typeof placeOrderForSeller>) => contextActionsRef.current.placeOrderForSeller(...args),
+    refreshOrders: (...args: Parameters<typeof refreshOrders>) => contextActionsRef.current.refreshOrders(...args),
+  }), []);
+
+  const stableChatsActions = useMemo(() => ({
+    refreshChats: (...args: Parameters<typeof refreshChats>) => contextActionsRef.current.refreshChats(...args),
+    startChat: (...args: Parameters<typeof startChat>) => contextActionsRef.current.startChat(...args),
+    sendMessage: (...args: Parameters<typeof sendMessage>) => contextActionsRef.current.sendMessage(...args),
+    sendImageMessage: (...args: Parameters<typeof sendImageMessage>) => contextActionsRef.current.sendImageMessage(...args),
+    editMessage: (...args: Parameters<typeof editMessage>) => contextActionsRef.current.editMessage(...args),
+    deleteMessage: (...args: Parameters<typeof deleteMessage>) => contextActionsRef.current.deleteMessage(...args),
+    reactToMessage: (...args: Parameters<typeof reactToMessage>) => contextActionsRef.current.reactToMessage(...args),
+    forwardMessage: (...args: Parameters<typeof forwardMessage>) => contextActionsRef.current.forwardMessage(...args),
+    setChatTyping: (...args: Parameters<typeof setChatTyping>) => contextActionsRef.current.setChatTyping(...args),
+    markChatAsRead: (...args: Parameters<typeof markChatAsRead>) => contextActionsRef.current.markChatAsRead(...args),
+  }), []);
+
+  const stableNotificationActions = useMemo(() => ({
+    addNotification: (...args: Parameters<typeof addNotification>) => contextActionsRef.current.addNotification(...args),
+    markNotificationRead: (...args: Parameters<typeof markNotificationRead>) => contextActionsRef.current.markNotificationRead(...args),
+    markNotificationsReadAll: (...args: Parameters<typeof markNotificationsReadAll>) => contextActionsRef.current.markNotificationsReadAll(...args),
+  }), []);
+
   const sessionValue = useMemo<SessionStateValue>(() => ({
     profile,
     theme,
@@ -2412,18 +3010,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     isLoading,
     isGoogleAuthInProgress,
     hasSeenOnboarding,
-    setTheme,
-    setHasSeenOnboarding,
-    login,
-    signup,
-    googleLogin,
-    completeGoogleOAuthCallback,
-    logout,
-    updateProfile,
-    verifyPhoneSendCode,
-    verifyPhoneCheckCode,
-    verifySignupOtp,
-    resendSignupCode,
+    notificationPrefs,
+    ...stableSessionActions,
   }), [
     profile,
     theme,
@@ -2432,31 +3020,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
     isLoading,
     isGoogleAuthInProgress,
     hasSeenOnboarding,
-    setTheme,
-    setHasSeenOnboarding,
-    login,
-    signup,
-    googleLogin,
-    completeGoogleOAuthCallback,
-    logout,
-    updateProfile,
-    verifyPhoneSendCode,
-    verifyPhoneCheckCode,
-    verifySignupOtp,
-    resendSignupCode,
+    notificationPrefs,
+    stableSessionActions,
   ]);
 
   const booksValue = useMemo<BooksStateValue>(() => ({
     books,
-    addBook,
-    updateBook,
-    removeBook,
+    booksLoading,
+    booksTotal,
+    booksHasMore,
+    booksLoadingMore,
     browseNewBooksCount,
-    markBrowseSeen,
     favorites,
-    toggleFavorite,
     isFavorite,
-  }), [books, addBook, updateBook, removeBook, browseNewBooksCount, markBrowseSeen, favorites, toggleFavorite, isFavorite]);
+    ...stableBooksActions,
+  }), [
+    books,
+    booksLoading,
+    booksTotal,
+    booksHasMore,
+    booksLoadingMore,
+    browseNewBooksCount,
+    favorites,
+    isFavorite,
+    stableBooksActions,
+  ]);
 
   const cartValue = useMemo(() => ({
     cart,
@@ -2464,62 +3052,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     cartTotal,
     cartCount,
     hasSeenCart,
-    setHasSeenCart,
-    addToCart,
-    removeFromCart,
-    clearCart,
-    placeOrder,
+    ...stableCartActions,
   }), [
     cart,
     orders,
     cartTotal,
     cartCount,
     hasSeenCart,
-    setHasSeenCart,
-    addToCart,
-    removeFromCart,
-    clearCart,
-    placeOrder,
+    stableCartActions,
   ]);
 
   const chatsValue = useMemo(() => ({
     chats,
-    startChat,
-    sendMessage,
-    sendImageMessage,
-    editMessage,
-    deleteMessage,
-    reactToMessage,
-    forwardMessage,
-    setChatTyping,
-    markChatAsRead,
+    ...stableChatsActions,
   }), [
     chats,
-    startChat,
-    sendMessage,
-    sendImageMessage,
-    editMessage,
-    deleteMessage,
-    reactToMessage,
-    forwardMessage,
-    setChatTyping,
-    markChatAsRead,
+    stableChatsActions,
   ]);
 
   const notificationsValue = useMemo(() => ({
     notifications,
     setNotifications,
-    addNotification,
-    markNotificationRead,
-    markNotificationsReadAll,
     unreadNotifCount,
+    ...stableNotificationActions,
   }), [
     notifications,
     setNotifications,
-    addNotification,
-    markNotificationRead,
-    markNotificationsReadAll,
     unreadNotifCount,
+    stableNotificationActions,
   ]);
 
   return (

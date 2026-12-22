@@ -36,8 +36,8 @@ jest.mock('expo-haptics', () => ({
   NotificationFeedbackType: { Success: 'success' },
 }));
 
-jest.mock('@/lib/mobile-api', () => ({
-  updateLocationApi: jest.fn(),
+jest.mock('@/lib/supabase-data', () => ({
+  updateLocation: jest.fn(),
 }));
 
 jest.mock('@/lib/media-optimizer', () => ({
@@ -89,6 +89,21 @@ describe('EditProfileScreen', () => {
     });
     expect(getByText('Edit Profile')).toBeTruthy();
     expect(getByText('Basic Information')).toBeTruthy();
+  });
+
+  it('detects the location only once across re-renders', async () => {
+    const { getByPlaceholderText, getByText } = render(<EditProfileScreen />);
+
+    await waitFor(() => {
+      expect(requestPreciseLocation).toHaveBeenCalledTimes(1);
+    });
+    // The silent mount-time attempt must not leave the location button in its loading state.
+    expect(getByText('Use Current Exact Location')).toBeTruthy();
+
+    fireEvent.changeText(getByPlaceholderText('Your full name'), 'Changed Name');
+    await waitFor(() => {
+      expect(requestPreciseLocation).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('validates empty name on save', async () => {

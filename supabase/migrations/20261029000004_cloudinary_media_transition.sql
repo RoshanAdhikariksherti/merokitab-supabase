@@ -1,0 +1,2 @@
+-- Historical migration slot retained for deployed migration history.
+-- Media uploads and delivery are now provided by Cloudinary; no file bucket is created here.

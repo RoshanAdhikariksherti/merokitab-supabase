@@ -5,10 +5,12 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
+import { safeBack } from "@/lib/navigation";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import {
   sendPasswordReset,
+  signOut,
   updatePassword,
   verifyEmailOtp,
   verifyRecoveryTokenHash,
@@ -77,6 +79,9 @@ export default function ResetPasswordScreen() {
       if (!verified.ok) throw new Error(verified.message || "Invalid or expired reset code.");
       const updated = await updatePassword(newPassword);
       if (!updated.ok) throw new Error(updated.message || "Could not update password.");
+      if (typeof signOut === "function") {
+        await signOut().catch(() => {});
+      }
       showSuccess("Password Updated!", "Your password has been reset successfully.");
       router.replace("/login");
     } catch (error) {
@@ -90,12 +95,12 @@ export default function ResetPasswordScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
           <LinearGradient
             colors={[colors.gradient1, colors.gradient2]}
             style={styles.header}
           >
-            <Pressable style={styles.backBtn} onPress={() => router.back()}>
+            <Pressable style={styles.backBtn} onPress={() => safeBack("/login")}>
               <Ionicons name="arrow-back" size={24} color="#fff" />
             </Pressable>
             <View style={styles.logoCircle}>
@@ -199,7 +204,7 @@ export default function ResetPasswordScreen() {
               )}
             </Pressable>
 
-            <Pressable onPress={() => router.back()} style={styles.cancelBtn}>
+            <Pressable onPress={() => safeBack("/login")} style={styles.cancelBtn}>
               <Text style={[styles.cancelBtnText, { color: colors.textTertiary }]}>Wait, I remember it!</Text>
             </Pressable>
           </View>
@@ -223,7 +228,7 @@ const styles = StyleSheet.create({
   logoCircle: { width: 90, height: 90, borderRadius: 45, backgroundColor: "rgba(255,255,255,0.2)", alignItems: "center", justifyContent: "center", marginBottom: 16, borderWidth: 1, borderColor: "rgba(255,255,255,0.4)" },
   logoTitle: { fontSize: 26, fontFamily: "Poppins_800ExtraBold", color: "#fff" },
   logoSub: { fontSize: 13, fontFamily: "Poppins_500Medium", color: "rgba(255,255,255,0.9)", marginTop: 4 },
-  formWrap: { padding: 30 },
+  formWrap: { padding: 30, width: "100%", maxWidth: 480, alignSelf: "center" },
   formDesc: { fontSize: 14, fontFamily: "Poppins_400Regular", textAlign: "center", lineHeight: 22, color: "#666", marginBottom: 30 },
   inputGroup: { marginBottom: 25 },
   inputLabel: { fontSize: 13, fontFamily: "Poppins_600SemiBold", marginBottom: 8 },
@@ -233,9 +238,4 @@ const styles = StyleSheet.create({
   primaryBtnText: { fontSize: 16, fontFamily: "Poppins_700Bold", color: "#fff" },
   cancelBtn: { marginTop: 25, alignItems: "center" },
   cancelBtnText: { fontSize: 14, fontFamily: "Poppins_600SemiBold" },
-  successWrap: { flex: 1, alignItems: "center", justifyContent: "center", padding: 30 },
-  successIcon: { width: 120, height: 120, borderRadius: 60, alignItems: "center", justifyContent: "center", marginBottom: 24, elevation: 8 },
-  successTitle: { fontSize: 28, fontFamily: "Poppins_800ExtraBold", marginBottom: 12 },
-  successDesc: { fontSize: 15, fontFamily: "Poppins_400Regular", textAlign: "center", lineHeight: 24 },
-  resendText: { fontSize: 14, fontFamily: "Poppins_700Bold" },
 });

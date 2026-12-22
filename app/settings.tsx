@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   View, Text, StyleSheet, ScrollView, Pressable, Switch, Platform, Image, TextInput, Modal, KeyboardAvoidingView, Linking, ActivityIndicator,
 } from "react-native";
@@ -7,13 +7,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
+import { safeBack } from "@/lib/navigation";
 import * as Haptics from "expo-haptics";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { type ThemeName } from "@/constants/colors";
 
 import { runRewardedAd } from "@/lib/ads-util";
-import { sendSupportChatApi } from "@/lib/mobile-api";
+import { buildSupportBotReply, supportBotSuggestions } from "@/lib/support-bot";
+import { deleteAccount } from "@/lib/supabase-data";
 
 const THEME_OPTIONS: { key: ThemeName; label: string; color: string; icon: string }[] = [
   { key: "system", label: "System", color: "#4A6B5B", icon: "book" },
@@ -36,45 +38,74 @@ const PREMIUM_THEMES: { key: ThemeName; label: string; color: string; icon: stri
   { key: "premium-mint", label: "Aether Mint", color: "#BFF29E", icon: "leaf" },
 ];
 
+// Wallet points and premium unlocks are implemented but still backed by on-device storage.
+// Flip this on once mk_* wallet RPCs back those balances (see audit report §8.2).
+const SHOW_REWARDS_UI = false;
+
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
-  const { colors, theme, setTheme, profile, logout } = useSessionState();
+  const {
+    colors,
+    theme,
+    setTheme,
+    profile,
+    logout,
+    notificationPrefs,
+    setNotificationPref,
+  } = useSessionState();
   const { showAlert, showLogoutConfirm, showToast } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
-  const [notifs, setNotifs] = useState(true);
-  const [orderNotifs, setOrderNotifs] = useState(true);
-  const [chatNotifs, setChatNotifs] = useState(true);
+  // These switches used to be local-only state: they reset on remount and no delivery path read
+  // them. They now read and write the persisted session preferences.
+  const prefs = notificationPrefs ?? { all: true, orders: true, chats: true };
+  const notifs = prefs.all;
+  const orderNotifs = prefs.orders;
+  const chatNotifs = prefs.chats;
   const [showChatbot, setShowChatbot] = useState(false);
   const [chatbotInput, setChatbotInput] = useState("");
   const [chatbotLoading, setChatbotLoading] = useState(false);
   const [adLoading, setAdLoading] = useState(false);
+  const unlockInFlightRef = useRef(false);
   const [unlockedThemes, setUnlockedThemes] = useState<string[]>([]);
   const [chatbotSuggestions, setChatbotSuggestions] = useState<string[]>([]);
   const [showAccountInfoModal, setShowAccountInfoModal] = useState(false);
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [chatbotMessages, setChatbotMessages] = useState<{ role: "user" | "bot"; text: string }[]>([
     { role: "bot", text: "Namaste! I am Mero Kitab Support Bot. Ask me about second-hand books, softcopy/PDF, buying, selling, reporting, and account help." }
   ]);
 
   useEffect(() => {
+    async function loadUnlockedThemes() {
+      try {
+        const saved = await AsyncStorage.getItem("mk_unlocked_themes");
+        if (!saved) return;
+        // Corrupt or hand-edited storage used to reach .includes()/[...spread] and crash the screen.
+        const parsed: unknown = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setUnlockedThemes(parsed.filter((key): key is string => typeof key === "string"));
+        }
+      } catch (e) {
+        if (__DEV__) console.log("Error loading unlocked themes", e);
+      }
+    }
+
     loadUnlockedThemes();
   }, []);
 
-  async function loadUnlockedThemes() {
-    try {
-      const saved = await AsyncStorage.getItem("mk_unlocked_themes");
-      if (saved) setUnlockedThemes(JSON.parse(saved));
-    } catch (e) {
-      if (__DEV__) console.log("Error loading unlocked themes", e);
-    }
-  }
-
   async function unlockTheme(key: string) {
+    // Two taps within the same frame used to start two rewarded ads, and the second completion
+    // rebuilt the list from a stale closure, dropping the first unlock.
+    if (unlockInFlightRef.current) return;
+    unlockInFlightRef.current = true;
     setAdLoading(true);
     showToast("Preparing Ad...", "info", 1500);
     try {
       const result = await runRewardedAd();
       if (result === true) {
-        const updated = [...unlockedThemes, key];
+        const updated = unlockedThemes.includes(key) ? unlockedThemes : [...unlockedThemes, key];
         setUnlockedThemes(updated);
         await AsyncStorage.setItem("mk_unlocked_themes", JSON.stringify(updated));
         await setTheme(key as ThemeName);
@@ -105,6 +136,7 @@ export default function SettingsScreen() {
       console.error("Theme unlock error:", err);
       showToast("Theme unlock failed. Please try again later.", "error");
     } finally {
+      unlockInFlightRef.current = false;
       setAdLoading(false);
     }
   }
@@ -118,7 +150,7 @@ export default function SettingsScreen() {
     setChatbotMessages((prev) => [...prev, { role: "user" as const, text: q }]);
     setChatbotLoading(true);
     try {
-      const response = await sendSupportChatApi(q);
+      const response = { answer: buildSupportBotReply(q), suggestions: supportBotSuggestions() };
       setChatbotMessages((prev) => [
         ...prev,
         { role: "bot", text: String(response.answer || "Please ask with a little more detail.") },
@@ -152,9 +184,33 @@ export default function SettingsScreen() {
     await setTheme(key);
   }
 
+  async function handleDeleteAccount() {
+    if (!deletePassword.trim()) {
+      setDeleteError("Enter your password to continue.");
+      return;
+    }
+    setDeletingAccount(true);
+    setDeleteError("");
+    try {
+      await deleteAccount(deletePassword);
+      setShowDeleteAccount(false);
+      setDeletePassword("");
+      showToast("Your account and data have been deleted.", "success", 3000, "Account Deleted");
+      await logout();
+      router.replace("/login");
+    } catch (error) {
+      // The function returns readable reasons ("Password is incorrect", social-login account, ...).
+      setDeleteError(error instanceof Error ? error.message : "Could not delete the account.");
+    } finally {
+      setDeletingAccount(false);
+    }
+  }
+
   function handleLogout() {
     showLogoutConfirm(async () => {
       await logout();
+      showToast("Logged out successfully.", "info");
+      router.replace("/login");
     });
   }
 
@@ -184,7 +240,7 @@ export default function SettingsScreen() {
           style={[styles.header, { paddingTop: topInset + 20 }]}
         >
           <View style={styles.headerTop}>
-            <Pressable onPress={() => router.back()} style={styles.backBtn}>
+            <Pressable onPress={() => safeBack()} style={styles.backBtn}>
               <Ionicons name="arrow-back" size={24} color="#fff" />
             </Pressable>
             <Text style={styles.headerTitle}>Settings</Text>
@@ -234,11 +290,11 @@ export default function SettingsScreen() {
           <SectionTitle title="Notifications" icon="notifications-outline" colors={colors} />
           <View style={[styles.card, { backgroundColor: colors.card }]}>
             <SettingRow icon="notifications-outline" label="All Notifications" colors={colors}
-              right={<Switch value={notifs} onValueChange={setNotifs} trackColor={{ false: colors.border, true: colors.primary }} thumbColor="#fff" />} />
+              right={<Switch value={notifs} onValueChange={(value) => { void setNotificationPref?.({ all: value }); }} trackColor={{ false: colors.border, true: colors.primary }} thumbColor="#fff" />} />
             <SettingRow icon="bag-outline" label="Order Updates" colors={colors}
-              right={<Switch value={orderNotifs} onValueChange={setOrderNotifs} trackColor={{ false: colors.border, true: colors.primary }} thumbColor="#fff" />} />
+              right={<Switch value={orderNotifs} onValueChange={(value) => { void setNotificationPref?.({ orders: value }); }} trackColor={{ false: colors.border, true: colors.primary }} thumbColor="#fff" />} />
             <SettingRow icon="chatbubble-outline" label="New Messages" colors={colors} last
-              right={<Switch value={chatNotifs} onValueChange={setChatNotifs} trackColor={{ false: colors.border, true: colors.primary }} thumbColor="#fff" />} />
+              right={<Switch value={chatNotifs} onValueChange={(value) => { void setNotificationPref?.({ chats: value }); }} trackColor={{ false: colors.border, true: colors.primary }} thumbColor="#fff" />} />
           </View>
 
           {/* Account */}
@@ -248,14 +304,25 @@ export default function SettingsScreen() {
               onPress={() => setShowAccountInfoModal(true)} />
             <SettingRow icon="create-outline" label="Edit Profile" colors={colors}
               onPress={() => router.push("/edit-profile")} />
-            <SettingRow icon="disc-outline" label="Collect & Grab points" colors={colors}
-              onPress={() => router.push("/features" as any)} />
-            <SettingRow icon="receipt-outline" label="Transaction History" colors={colors}
-              onPress={() => router.push("/transactions")} />
-            <SettingRow icon="document-text-outline" label="Print Statement" colors={colors}
-              onPress={() => router.push("/transactions")} />
-            <SettingRow icon="wallet-outline" label="Wallet" colors={colors}
-              onPress={() => router.push("/wallet")} />
+            <SettingRow icon="logo-whatsapp" label="WhatsApp & Phone Verification" colors={colors}
+              onPress={() => router.push("/verify-phone" as any)} />
+            
+            
+              <SettingRow icon="receipt-outline" label="Transaction History" colors={colors}
+                onPress={() => router.push("/transactions")} />
+
+              {/* Rewards UI (wallet points + premium unlocks) is implemented but its ledger is
+                  device-local today; it stays hidden until those balances are server-owned.
+                  See report/PRODUCTION-AUDIT-2026-11-01.md §8.2 before enabling. */}
+              {SHOW_REWARDS_UI && (
+                <SettingRow icon="wallet-outline" label="Wallet" colors={colors}
+                  onPress={() => router.push("/wallet")} />
+              )}
+              {SHOW_REWARDS_UI && (
+                <SettingRow icon="disc-outline" label="Collect & Grab points" colors={colors}
+                  onPress={() => router.push("/features")} />
+              )}
+
             <SettingRow icon="shield-checkmark-outline" label="Privacy Policy" colors={colors}
               onPress={() => showAlert({ title: "Privacy Policy", message: "We respect your privacy. Your data is secure.", type: "info", confirmText: "OK" })} last />
           </View>
@@ -271,13 +338,67 @@ export default function SettingsScreen() {
               onPress={() => showAlert({ title: "Terms of Service", message: "By using the app you agree to our terms of service.", type: "info", confirmText: "OK" })} />
             <SettingRow icon="star-outline" label="Rate Our App" colors={colors}
               onPress={handleRateApp} />
+            <SettingRow icon="trash-outline" label="Delete Account" colors={colors} color={colors.error}
+              onPress={() => { setDeletePassword(""); setDeleteError(""); setShowDeleteAccount(true); }} />
             <SettingRow icon="log-out-outline" label="Logout" colors={colors} color={colors.error} last
               onPress={handleLogout} />
+
           </View>
+
+          {/* Delete Account Modal */}
+          <Modal
+            visible={showDeleteAccount}
+            animationType="fade"
+            transparent
+            onRequestClose={() => { if (!deletingAccount) setShowDeleteAccount(false); }}
+          >
+            <View style={styles.deleteOverlay}>
+              <View style={[styles.deleteCard, { backgroundColor: colors.card }]}>
+                <View style={[styles.deleteIconWrap, { backgroundColor: colors.error + "18" }]}>
+                  <Ionicons name="warning-outline" size={26} color={colors.error} />
+                </View>
+                <Text style={[styles.deleteTitle, { color: colors.textPrimary }]}>Delete your account?</Text>
+                <Text style={[styles.deleteBody, { color: colors.textSecondary }]}>
+                  This permanently removes your listings, orders, messages and profile. It cannot be undone.
+                </Text>
+                <TextInput
+                  style={[styles.deleteInput, { borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.inputBg }]}
+                  placeholder="Enter your password to confirm"
+                  placeholderTextColor={colors.textTertiary}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  value={deletePassword}
+                  onChangeText={(text) => { setDeletePassword(text); if (deleteError) setDeleteError(""); }}
+                  editable={!deletingAccount}
+                />
+                {deleteError ? (
+                  <Text style={[styles.deleteError, { color: colors.error }]}>{deleteError}</Text>
+                ) : null}
+                <View style={styles.deleteActions}>
+                  <Pressable
+                    style={[styles.deleteCancelBtn, { borderColor: colors.border }]}
+                    onPress={() => setShowDeleteAccount(false)}
+                    disabled={deletingAccount}
+                  >
+                    <Text style={[styles.deleteCancelText, { color: colors.textSecondary }]}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.deleteConfirmBtn, { backgroundColor: colors.error, opacity: deletingAccount ? 0.7 : 1 }]}
+                    onPress={() => { void handleDeleteAccount(); }}
+                    disabled={deletingAccount}
+                  >
+                    {deletingAccount
+                      ? <ActivityIndicator size="small" color="#fff" />
+                      : <Text style={styles.deleteConfirmText}>Delete</Text>}
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          </Modal>
 
           {/* Chatbot Modal */}
           <Modal visible={showChatbot} animationType="slide" transparent>
-            <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+            <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
               <View style={[styles.chatbotOverlay]}>
                 <View style={[styles.chatbotContainer, { backgroundColor: colors.background }]}>
                   <View style={[styles.chatbotHeader, { backgroundColor: colors.primary }]}>
@@ -289,7 +410,7 @@ export default function SettingsScreen() {
                       <Ionicons name="close" size={22} color="#fff" />
                     </Pressable>
                   </View>
-                  <ScrollView style={styles.chatbotMessages} contentContainerStyle={{ padding: 12, gap: 10 }}>
+                  <ScrollView style={styles.chatbotMessages} contentContainerStyle={{ padding: 12, gap: 10 }} keyboardShouldPersistTaps="handled">
                     {chatbotMessages.map((m, i) => (
                       <View key={i} style={[styles.chatbotMsgRow, m.role === "user" ? { alignItems: "flex-end" } : { alignItems: "flex-start" }]}>
                         <View style={[styles.chatbotBubble, { backgroundColor: m.role === "user" ? colors.primary : colors.card }]}>
@@ -441,6 +562,18 @@ function SettingRow({ icon, label, colors, right, onPress, color, last }: any) {
 }
 
 const styles = StyleSheet.create({
+  deleteOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: 24 },
+  deleteCard: { width: "100%", maxWidth: 360, borderRadius: 22, padding: 20, gap: 10 },
+  deleteIconWrap: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", alignSelf: "center" },
+  deleteTitle: { fontSize: 17, fontFamily: "Poppins_700Bold", textAlign: "center" },
+  deleteBody: { fontSize: 12, fontFamily: "Poppins_400Regular", textAlign: "center", lineHeight: 18 },
+  deleteInput: { borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, fontFamily: "Poppins_400Regular", marginTop: 6 },
+  deleteError: { fontSize: 12, fontFamily: "Poppins_500Medium", textAlign: "center" },
+  deleteActions: { flexDirection: "row", gap: 10, marginTop: 6 },
+  deleteCancelBtn: { flex: 1, borderWidth: 1.5, borderRadius: 12, paddingVertical: 12, alignItems: "center" },
+  deleteCancelText: { fontSize: 14, fontFamily: "Poppins_600SemiBold" },
+  deleteConfirmBtn: { flex: 1, borderRadius: 12, paddingVertical: 12, alignItems: "center", justifyContent: "center" },
+  deleteConfirmText: { fontSize: 14, fontFamily: "Poppins_700Bold", color: "#fff" },
   container: { flex: 1 },
   header: { paddingBottom: 30, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
   headerTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20 },
@@ -454,7 +587,7 @@ const styles = StyleSheet.create({
   name: { fontSize: 17, fontFamily: "Poppins_700Bold", color: "#fff" },
   email: { fontSize: 12, fontFamily: "Poppins_400Regular", color: "rgba(255,255,255,0.8)" },
   editBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: "rgba(255,255,255,0.2)", justifyContent: "center", alignItems: "center" },
-  content: { padding: 16 },
+  content: { padding: 16, width: "100%", maxWidth: 560, alignSelf: "center" },
   sectionTitleRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 16, marginBottom: 8, paddingHorizontal: 4 },
   sectionTitleText: { fontSize: 11, fontFamily: "Poppins_700Bold", letterSpacing: 0.8 },
   card: { borderRadius: 20, paddingHorizontal: 16, paddingVertical: 4, marginBottom: 4, elevation: 2, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4 },
@@ -465,12 +598,6 @@ const styles = StyleSheet.create({
   themeText: { fontSize: 10, fontFamily: "Poppins_700Bold" },
   activeDot: { height: 3, width: 16, borderRadius: 2, position: "absolute", bottom: 6 },
   divider: { height: 1, marginVertical: 14 },
-  settingRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 12 },
-  settingLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
-  settingLabel: { fontSize: 14, fontFamily: "Poppins_600SemiBold" },
-  langToggle: { flexDirection: "row", backgroundColor: "rgba(0,0,0,0.04)", borderRadius: 10, padding: 2, gap: 2 },
-  langBtn: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 8 },
-  langBtnText: { fontSize: 12, fontFamily: "Poppins_700Bold" },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 14 },
   rowLeft: { flexDirection: "row", alignItems: "center", gap: 12 },
   rowIconWrap: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center" },
@@ -501,15 +628,8 @@ const styles = StyleSheet.create({
   premiumModalHeader: { height: 140, alignItems: "center", justifyContent: "center", gap: 8 },
   premiumModalTitle: { color: "#fff", fontSize: 22, fontFamily: "Poppins_700Bold" },
   premiumModalBody: { padding: 24, alignItems: "center" },
-  premiumModalText: { fontSize: 16, fontFamily: "Poppins_600SemiBold", textAlign: "center", marginBottom: 20 },
-  premiumPreviewContainer: { marginBottom: 24, alignItems: "center", justifyContent: "center" },
-  premiumPreviewCircle: { width: 80, height: 80, borderRadius: 40, alignItems: "center", justifyContent: "center", elevation: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, zIndex: 2 },
-  premiumPreviewGlow: { position: "absolute", width: 100, height: 100, borderRadius: 50, backgroundColor: "rgba(255,255,255,0.1)", zIndex: 1 },
-  premiumModalSubtext: { fontSize: 13, fontFamily: "Poppins_400Regular", textAlign: "center", lineHeight: 20, marginBottom: 24, paddingHorizontal: 10 },
   premiumActionBtn: { width: "100%", height: 56, borderRadius: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, elevation: 4, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 4 },
   premiumActionText: { color: "#fff", fontSize: 16, fontFamily: "Poppins_700Bold" },
-  premiumCancelBtn: { marginTop: 16, padding: 8 },
-  premiumCancelText: { fontSize: 14, fontFamily: "Poppins_600SemiBold" },
 
   /* Info List */
   infoList: { width: "100%", gap: 16, marginBottom: 20 },

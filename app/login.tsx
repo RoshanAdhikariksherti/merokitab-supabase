@@ -69,11 +69,15 @@ export default function LoginScreen() {
       showToast("Invalid email or password.", "error");
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Login failed";
-      // Show user-friendly message based on error type
       if (msg.includes("Cannot reach server") || msg.includes("Network request failed")) {
         showToast("Cannot connect to server. Make sure the server is running.", "error");
+      } else if (msg.includes("Too many")) {
+        showToast("Too many login attempts. Please wait a moment and try again.", "error");
       } else {
-        showToast(msg, "error");
+        // A wrong password, an address with no account here and an unconfirmed address all
+        // read the same. Any wording that separated them would tell an attacker which of
+        // its guesses is a real account (user enumeration).
+        showToast("Invalid email or password.", "error");
       }
     } finally {
       setLoading(false);
@@ -201,7 +205,7 @@ const s = StyleSheet.create({
   appLogo: { width: 46, height: 46, borderRadius: 10 },
   logoTitle: { fontSize: 24, fontFamily: "Poppins_800ExtraBold", color: "#fff", letterSpacing: 0.3 },
   logoSub: { fontSize: 11, fontFamily: "Poppins_500Medium", color: "rgba(255,255,255,0.9)", marginTop: 2 },
-  form: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28 },
+  form: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28, width: "100%", maxWidth: 480, alignSelf: "center" },
   title: { fontSize: 20, fontFamily: "Poppins_700Bold" },
   subtitle: { fontSize: 12, fontFamily: "Poppins_400Regular", marginBottom: 14 },
   label: { fontSize: 11, fontFamily: "Poppins_600SemiBold", marginBottom: 4 },

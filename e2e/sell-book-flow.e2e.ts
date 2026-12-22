@@ -1,5 +1,5 @@
 import { by, element, expect } from 'detox';
-import { isVisibleByText, launchAndReachApp, openTab } from './helpers';
+import { launchAndReachApp, openTab } from './helpers';
 
 describe('Sell book flow', () => {
   it('opens sell page and enters draft fields', async () => {
