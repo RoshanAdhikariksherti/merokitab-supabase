@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
-import { Shimmer, ShimmerCard, ShimmerRows } from "@/components/Shimmer";
+import { ShimmerWalletScreen } from "@/components/Shimmer";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "expo-router";
 import { safeBack } from "@/lib/navigation";
@@ -59,25 +59,27 @@ export default function WalletScreen() {
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [loading, setLoading] = useState(true);
   const [donating, setDonating] = useState(false);
+  const hasLoadedWalletRef = useRef(false);
 
   const [donatePointsInput, setDonatePointsInput] = useState("");
   const [selectedReason, setSelectedReason] = useState<string>(DONATION_REASONS[0]);
   const [donationDescription, setDonationDescription] = useState("");
   const [reasonModalOpen, setReasonModalOpen] = useState(false);
 
-  const loadWallet = useCallback(async () => {
+  const loadWallet = useCallback(async (opts?: { silent?: boolean }) => {
     try {
-      setLoading(true);
+      if (!opts?.silent) setLoading(true);
       const data = await getWalletData();
+      hasLoadedWalletRef.current = true;
       setWallet(data);
     } finally {
-      setLoading(false);
+      if (!opts?.silent) setLoading(false);
     }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      void loadWallet();
+      void loadWallet({ silent: hasLoadedWalletRef.current });
     }, [loadWallet]),
   );
 
@@ -113,18 +115,8 @@ export default function WalletScreen() {
 
   if (loading || !wallet) {
     return (
-      <View style={[styles.container, { backgroundColor: colors.background, paddingTop: topInset + 14, paddingHorizontal: 16, gap: 14 }]}>
-        <Shimmer width={140} height={24} borderRadius={8} />
-        <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
-          <View style={{ flex: 1 }}><ShimmerCard height={78} /></View>
-          <View style={{ flex: 1 }}><ShimmerCard height={78} /></View>
-        </View>
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <View style={{ flex: 1 }}><ShimmerCard height={78} /></View>
-          <View style={{ flex: 1 }}><ShimmerCard height={78} /></View>
-        </View>
-        <ShimmerCard height={150} />
-        <ShimmerRows count={3} avatarSize={32} />
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <ShimmerWalletScreen topInset={topInset} colors={colors} />
       </View>
     );
   }

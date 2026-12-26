@@ -60,6 +60,11 @@ latest.html
 appinfo.txt
 opencode.json
 eas
+report.txt
+.qodana-idea-bundle.js
+.qodana-report.json
+.qodana-ui-bundle.js
 
 /android
+/android-backup
 /ios

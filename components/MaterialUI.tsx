@@ -426,7 +426,7 @@ function OrderReceiptModal({ visible, order, onClose }: {
   if (!order) return null;
 
   const statusColors: Record<string, string> = {
-    delivered: "#16A34A", confirmed: "#5899ac", pending: "#D97706",
+    delivered: "#16A34A", confirmed: "#5899ac", pending: "#D97706", cancelled: "#EF4444",
   };
   const sc = statusColors[order.status] || "#6B7280";
 
@@ -447,7 +447,11 @@ function OrderReceiptModal({ visible, order, onClose }: {
                 <Text style={s.receiptHeaderId}>#{order.orderId.slice(-8).toUpperCase()}</Text>
               </View>
               <View style={[s.receiptStatusBadge, { backgroundColor: sc + "30", borderColor: sc }]}>
-                <Ionicons name={order.status === "delivered" ? "checkmark-circle" : "time"} size={13} color={sc} />
+                <Ionicons
+                  name={order.status === "delivered" ? "checkmark-circle" : order.status === "cancelled" ? "close-circle" : "time"}
+                  size={13}
+                  color={sc}
+                />
                 <Text style={[s.receiptStatusText, { color: sc }]}>
                   {order.status.charAt(0).toUpperCase() + order.status.slice(1)}
                 </Text>

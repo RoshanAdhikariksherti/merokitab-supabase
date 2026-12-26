@@ -202,4 +202,44 @@ describe('ProfileScreen data refresh (focus + pull-to-refresh)', () => {
     expect(r.refreshProfile).not.toHaveBeenCalled();
     expect(r.refreshBooks).not.toHaveBeenCalled();
   });
+
+  it('refreshes orders when switching to the Orders tab and navigates to /edit-profile from Verify & Details', async () => {
+    const r = setupLoggedIn();
+    const { getByTestId } = render(<ProfileScreen />);
+
+    await waitFor(() => expect(r.refreshProfile).toHaveBeenCalled());
+    fireEvent.press(getByTestId('profile-tab-orders'));
+    await waitFor(() => expect(r.refreshOrders).toHaveBeenCalled());
+
+    fireEvent.press(getByTestId('profile-full-edit-button'));
+    expect(router.push).toHaveBeenCalledWith('/edit-profile');
+  });
+
+  it('validates non-empty name before saving inline profile edits', async () => {
+    const showToast = jest.fn();
+    const updateProfile = jest.fn().mockResolvedValue({ ok: true, avatarUploaded: false });
+    (useMUI as jest.Mock).mockReturnValue({
+      showLogoutConfirm: jest.fn(),
+      showSuccess: jest.fn(),
+      showAlert: jest.fn(),
+      showToast,
+      showOrderReceipt: jest.fn(),
+    });
+    (useSessionState as jest.Mock).mockReturnValue({
+      profile: { name: 'User One', email: 'user@example.com', phone: '9800', location: 'Kathmandu', bio: 'Reader' },
+      updateProfile,
+      colors: mockColors,
+      isLoggedIn: true,
+      logout: jest.fn(),
+      refreshProfile: jest.fn().mockResolvedValue({ name: 'User One' }),
+    });
+
+    const { getByText, getByTestId } = render(<ProfileScreen />);
+    fireEvent.press(getByText('Edit Profile'));
+    fireEvent.changeText(getByTestId('profile-name-input'), '   ');
+    fireEvent.press(getByTestId('profile-save-button'));
+
+    expect(updateProfile).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith('Name is required.', 'warning');
+  });
 });

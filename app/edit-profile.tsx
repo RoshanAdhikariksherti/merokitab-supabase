@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, Image,
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform,
   Modal, FlatList, ActivityIndicator,
 } from "react-native";
+import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -84,7 +85,7 @@ function formatPreciseLocation(place: ExpoLocation.LocationGeocodedAddress | nul
 
 export default function EditProfileScreen() {
   const insets = useSafeAreaInsets();
-  const { profile, updateProfile, colors } = useSessionState();
+  const { profile, updateProfile, refreshProfile, colors } = useSessionState();
   const { showToast, showSuccess } = useMUI();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
 
@@ -94,17 +95,21 @@ export default function EditProfileScreen() {
   const [email] = useState(profile.email || "");
   const [phone, setPhone] = useState(profile.phone || "");
   const [address, setAddress] = useState(profile.location || "");
-  const [bio, setBio] = useState((profile as any).bio || "");
-  const [imageUri, setImageUri] = useState((profile as any).imageUri || "");
-  const [gender, setGender] = useState("");
-  const [university, setUniversity] = useState("");
-  const [customUniversity, setCustomUniversity] = useState("");
-  const [school, setSchool] = useState("");
-  const [interests, setInterests] = useState<string[]>([]);
-  const [hobbies, setHobbies] = useState("");
+  const [bio, setBio] = useState(profile.bio || "");
+  const [imageUri, setImageUri] = useState(profile.imageUri || "");
+  const [gender, setGender] = useState(profile.gender || "");
+  const [university, setUniversity] = useState(profile.university || "");
+  const [customUniversity, setCustomUniversity] = useState(profile.customUniversity || "");
+  const [school, setSchool] = useState(profile.school || "");
+  const [interests, setInterests] = useState<string[]>(profile.interests || []);
+  const [hobbies, setHobbies] = useState(profile.hobbies || "");
   const [locating, setLocating] = useState(false);
   const [exactLocation, setExactLocation] = useState(profile.location || "");
-  const [coordinatesLabel, setCoordinatesLabel] = useState("");
+  const [coordinatesLabel, setCoordinatesLabel] = useState(
+    Number.isFinite(profile.latitude) && Number.isFinite(profile.longitude)
+      ? `${profile.latitude}, ${profile.longitude}`
+      : "",
+  );
   const [detectedCoords, setDetectedCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [deviceInfo, setDeviceInfo] = useState("");
   // FIXED: university picker is a proper Modal now — not inline in scroll
@@ -122,14 +127,37 @@ export default function EditProfileScreen() {
   );
 
   useEffect(() => {
-    AsyncStorage.getItem("mk_profile_extras").then(d => {
-      if (d) {
-        const p = JSON.parse(d);
-        setGender(p.gender || ""); setUniversity(p.university || ""); setCustomUniversity(p.customUniversity || "");
-        setSchool(p.school || ""); setInterests(p.interests || []); setHobbies(p.hobbies || "");
-      }
-    });
+    void refreshProfile?.().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem("mk_profile_extras").then(d => {
+      if (!active || !d) return;
+      try {
+        const p = JSON.parse(d);
+        if (!profile.gender && p.gender) setGender(p.gender);
+        if (!profile.university && p.university) setUniversity(p.university);
+        if (!profile.customUniversity && p.customUniversity) setCustomUniversity(p.customUniversity);
+        if (!profile.school && p.school) setSchool(p.school);
+        if (!(profile.interests?.length) && Array.isArray(p.interests)) setInterests(p.interests);
+        if (!profile.hobbies && p.hobbies) setHobbies(p.hobbies);
+      } catch {
+        // Ignore malformed local cache.
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [profile.gender, profile.university, profile.customUniversity, profile.school, profile.interests, profile.hobbies]);
+
+  useEffect(() => {
+    if (profile.gender) setGender(prev => prev || profile.gender || "");
+    if (profile.university) setUniversity(prev => prev || profile.university || "");
+    if (profile.customUniversity) setCustomUniversity(prev => prev || profile.customUniversity || "");
+    if (profile.school) setSchool(prev => prev || profile.school || "");
+    if (profile.interests?.length) setInterests(prev => prev.length ? prev : (profile.interests || []));
+    if (profile.hobbies) setHobbies(prev => prev || profile.hobbies || "");
+  }, [profile.gender, profile.university, profile.customUniversity, profile.school, profile.interests, profile.hobbies]);
 
   const profileImageUri = (profile as any).imageUri || "";
 
@@ -214,16 +242,16 @@ export default function EditProfileScreen() {
   }
 
   async function pickPhoto() {
-    const changedAtRaw = await AsyncStorage.getItem(PROFILE_IMAGE_CHANGED_AT_KEY);
-    if (changedAtRaw) {
-      const changedAt = Number(changedAtRaw);
-      if (Number.isFinite(changedAt)) {
-        const elapsedDays = (Date.now() - changedAt) / (1000 * 60 * 60 * 24);
-        if (elapsedDays < PROFILE_IMAGE_CHANGE_LOCK_DAYS) {
-          const daysLeft = Math.ceil(PROFILE_IMAGE_CHANGE_LOCK_DAYS - elapsedDays);
-          showToast(`You can change your profile image again in ${daysLeft} day${daysLeft > 1 ? "s" : ""}.`, "warning");
-          return;
-        }
+    const serverChangedAt = profile.avatarUpdatedAt ? Date.parse(profile.avatarUpdatedAt) : NaN;
+    const localChangedAtRaw = await AsyncStorage.getItem(PROFILE_IMAGE_CHANGED_AT_KEY);
+    const localChangedAt = localChangedAtRaw ? Number(localChangedAtRaw) : NaN;
+    const changedAt = Number.isFinite(serverChangedAt) ? serverChangedAt : localChangedAt;
+    if (Number.isFinite(changedAt)) {
+      const elapsedDays = (Date.now() - changedAt) / (1000 * 60 * 60 * 24);
+      if (elapsedDays < PROFILE_IMAGE_CHANGE_LOCK_DAYS) {
+        const daysLeft = Math.ceil(PROFILE_IMAGE_CHANGE_LOCK_DAYS - elapsedDays);
+        showToast(`You can change your profile image again in ${daysLeft} day${daysLeft > 1 ? "s" : ""}.`, "warning");
+        return;
       }
     }
 
@@ -252,24 +280,44 @@ export default function EditProfileScreen() {
         ? Math.round(optimizedImage.originalSize / 1024)
         : "?";
       showToast(
-        `Photo updated! ${originalKb}KB -> ${Math.round(optimizedImage.compressedSize / 1024)}KB`,
+        `Photo ready! ${originalKb}KB -> ${Math.round(optimizedImage.compressedSize / 1024)}KB`,
         "success",
       );
-    } catch { showToast("Photo updated!", "success"); }
-    finally { setUploading(false); }
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Could not process selected photo. Please try another image.",
+        "error",
+      );
+    } finally { setUploading(false); }
   }
 
   async function handleSave() {
+    if (saving) return;
     if (!name.trim()) { showToast("Name is required.", "warning"); return; }
     setSaving(true);
     try {
-      const locationToSave = (exactLocation || address).trim();
-      const result = await updateProfile({ ...profile, name: name.trim(), phone: phone.trim(), location: locationToSave, bio: bio.trim(), imageUri, email: email.trim() } as any);
+      const locationToSave = (address || exactLocation).trim();
+      const result = await updateProfile({
+        ...profile,
+        name: name.trim(),
+        phone: phone.trim(),
+        location: locationToSave,
+        bio: bio.trim(),
+        gender,
+        university,
+        customUniversity: customUniversity.trim(),
+        school: school.trim(),
+        interests,
+        hobbies: hobbies.trim(),
+        imageUri,
+        email: email.trim(),
+      });
       if (result?.ok === false) {
         // Do not claim success (or persist the extras) when the server rejected the update.
         showToast(result.error || "Profile could not be saved. Please try again.", "error");
         return;
       }
+      let locationSyncFailed = false;
       if (detectedCoords) {
         try {
           await updateLocation({
@@ -278,7 +326,7 @@ export default function EditProfileScreen() {
             locationName: locationToSave || undefined,
           });
         } catch {
-          // Do not block profile save if location sync fails.
+          locationSyncFailed = true;
         }
       }
       if (result.avatarUploaded) {
@@ -286,8 +334,11 @@ export default function EditProfileScreen() {
       }
       if (result.avatarError) {
         showToast(result.avatarError, "warning");
+      } else if (locationSyncFailed) {
+        showToast("Profile saved, but GPS coordinates could not be synced right now.", "warning");
       }
       await AsyncStorage.setItem("mk_profile_extras", JSON.stringify({ gender, university, customUniversity, school, interests, hobbies }));
+      void refreshProfile?.().catch(() => {});
       if (Platform.OS !== "web") await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       showSuccess(
         "Profile Updated!",
@@ -319,9 +370,9 @@ export default function EditProfileScreen() {
 
           {/* Avatar */}
           <View style={{ alignItems: "center", paddingBottom: 4 }}>
-            <Pressable style={s.avatarWrap} onPress={pickPhoto} disabled={uploading}>
+            <Pressable testID="edit-profile-avatar-button" style={s.avatarWrap} onPress={pickPhoto} disabled={uploading}>
               {imageUri
-                ? <Image source={{ uri: imageUri }} style={s.avatar} />
+                ? <Image source={{ uri: imageUri }} style={s.avatar} contentFit="cover" cachePolicy="memory-disk" />
                 : <View style={[s.avatar, { backgroundColor: "rgba(255,255,255,0.25)", alignItems: "center", justifyContent: "center" }]}>
                   <Text style={s.avatarLetter}>{(name || "U").charAt(0).toUpperCase()}</Text>
                 </View>

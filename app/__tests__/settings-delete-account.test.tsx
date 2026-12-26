@@ -3,11 +3,19 @@ import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import { useSessionState } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
 import { deleteAccount } from "@/lib/supabase-data";
+import { supabase } from "@/lib/supabase";
 import SettingsScreen from "../settings";
 
 jest.mock("@/context/AppContext", () => ({ useSessionState: jest.fn() }));
 jest.mock("@/components/MaterialUI", () => ({ useMUI: jest.fn() }));
 jest.mock("@/lib/supabase-data", () => ({ deleteAccount: jest.fn() }));
+jest.mock("@/lib/supabase", () => ({
+  supabase: {
+    auth: {
+      getSession: jest.fn().mockResolvedValue({ data: { session: null } }),
+    },
+  },
+}));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -42,6 +50,7 @@ describe("Settings — delete account", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    (supabase.auth.getSession as jest.Mock).mockResolvedValue({ data: { session: null } });
     (useSessionState as jest.Mock).mockReturnValue({
       colors,
       theme: "light-green",
@@ -102,5 +111,30 @@ describe("Settings — delete account", () => {
 
     await waitFor(() => expect(screen.getByText("Password is incorrect")).toBeTruthy());
     expect(logout).not.toHaveBeenCalled();
+  });
+
+  it("allows Google OAuth-only users to delete with typed DELETE confirmation", async () => {
+    (supabase.auth.getSession as jest.Mock).mockResolvedValueOnce({
+      data: {
+        session: {
+          user: {
+            id: "oauth-user-1",
+            email: "google@example.com",
+            app_metadata: { provider: "google", providers: ["google"] },
+            identities: [{ provider: "google" }],
+          },
+        },
+      },
+    });
+    (deleteAccount as jest.Mock).mockResolvedValueOnce({ message: "Your data has been removed." });
+    const screen = render(<SettingsScreen />);
+
+    fireEvent.press(screen.getByText("Delete Account"));
+    const input = await screen.findByPlaceholderText("Type DELETE to confirm");
+    fireEvent.changeText(input, "delete");
+    fireEvent.press(screen.getByText("Delete"));
+
+    await waitFor(() => expect(deleteAccount).toHaveBeenCalledWith({ confirmation: "DELETE" }));
+    await waitFor(() => expect(logout).toHaveBeenCalled());
   });
 });

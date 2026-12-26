@@ -120,4 +120,73 @@ describe('EditProfileScreen', () => {
       expect(mockShowToast).toHaveBeenCalledWith('Name is required.', 'warning');
     });
   });
+
+  it('persists extended profile fields (gender, school, interests, hobbies) through updateProfile', async () => {
+    const updateProfile = jest.fn().mockResolvedValue({ ok: true, avatarUploaded: false });
+    const showSuccess = jest.fn();
+    (useSessionState as jest.Mock).mockReturnValue({
+      profile: {
+        name: 'Test User',
+        email: 'user@example.com',
+        phone: '9800',
+        location: 'Kathmandu',
+      },
+      updateProfile,
+      refreshProfile: jest.fn().mockResolvedValue({}),
+      colors,
+    });
+    (useMUI as jest.Mock).mockReturnValue({
+      showToast: mockShowToast,
+      showSuccess,
+    });
+
+    const { getByText, getByPlaceholderText } = render(<EditProfileScreen />);
+    await waitFor(() => {
+      expect(requestPreciseLocation).toHaveBeenCalled();
+    });
+
+    fireEvent.press(getByText('Male'));
+    fireEvent.press(getByText('Fiction'));
+    fireEvent.changeText(getByPlaceholderText('e.g. XYZ Secondary School'), 'St. Xavier');
+    fireEvent.changeText(getByPlaceholderText('e.g. Reading, Photography...'), 'Chess');
+    fireEvent.press(getByText('Save'));
+
+    await waitFor(() => {
+      expect(updateProfile).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Test User',
+          gender: 'Male',
+          interests: ['Fiction'],
+          school: 'St. Xavier',
+          hobbies: 'Chess',
+        }),
+      );
+    });
+    expect(showSuccess).toHaveBeenCalled();
+  });
+
+  it('blocks photo change when server avatarUpdatedAt is within 60 days', async () => {
+    const recentIso = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
+    (useSessionState as jest.Mock).mockReturnValue({
+      profile: {
+        name: 'Test User',
+        email: 'user@example.com',
+        phone: '9800',
+        location: 'Kathmandu',
+        avatarUpdatedAt: recentIso,
+      },
+      updateProfile: jest.fn().mockResolvedValue({ ok: true, avatarUploaded: false }),
+      colors,
+    });
+
+    const { getByTestId } = render(<EditProfileScreen />);
+    fireEvent.press(getByTestId('edit-profile-avatar-button'));
+
+    await waitFor(() => {
+      expect(mockShowToast).toHaveBeenCalledWith(
+        expect.stringMatching(/You can change your profile image again in \d+ days?\./),
+        'warning',
+      );
+    });
+  });
 });

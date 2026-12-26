@@ -1,6 +1,6 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, TextInput, Pressable, FlatList, Platform,
+  View, Text, StyleSheet, ScrollView, TextInput, Pressable, FlatList, Platform, RefreshControl, Keyboard,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,7 +8,7 @@ import { useLocalSearchParams, useFocusEffect } from "expo-router";
 import { useBooksState, useSessionState } from "@/context/AppContext";
 import { BookCard } from "@/components/BookCard";
 import { QuickChat } from "@/components/QuickChat";
-import { ShimmerBookGrid, Shimmer } from "@/components/Shimmer";
+import { ShimmerBookGrid } from "@/components/Shimmer";
 import { rankBooks } from "@/lib/discovery";
 import { useResponsive } from "@/lib/responsive";
 import { AdBanner } from "@/components/AdBanner";
@@ -51,6 +51,7 @@ export default function BrowseScreen() {
     booksLoading,
     markBrowseSeen,
     setCatalogActive,
+    refreshBooks,
     loadMoreBooks,
     booksHasMore,
     booksLoadingMore,
@@ -67,7 +68,18 @@ export default function BrowseScreen() {
   const [isSoftcopy, setIsSoftcopy] = useState(params.filter === "softcopy");
   const [sortBy, setSortBy] = useState(params.sort === "near" ? "Near Me" : "Newest");
   const [showFilters, setShowFilters] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const deferredSearch = useDeferredValue(search);
+
+  const handleRefresh = useCallback(async () => {
+    if (typeof refreshBooks !== "function" || refreshing) return;
+    setRefreshing(true);
+    try {
+      await refreshBooks();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshBooks, refreshing]);
 
   // A stable identity keeps the filtering memo from re-running on every unrelated re-render.
   const isOwnListingBook = useCallback(
@@ -139,7 +151,8 @@ export default function BrowseScreen() {
         const categoryText = Array.isArray(b.categories) ? b.categories.join(" ") : b.category;
         const matchesText = b.title.toLowerCase().includes(q) ||
                           b.author.toLowerCase().includes(q) ||
-                          categoryText.toLowerCase().includes(q);
+                          categoryText.toLowerCase().includes(q) ||
+                          (b.sellerLocation || "").toLowerCase().includes(q);
         
         // Smart keywords
         const isCheapMatch = (q.includes("cheap") || q.includes("sasto")) && b.price < 150;
@@ -180,11 +193,19 @@ export default function BrowseScreen() {
     return result;
   }, [availableBooks, deferredSearch, selectedCategory, selectedCondition, isSoftcopy, sortBy, isOwnListingBook]);
 
+  const activeFilterCount =
+    (selectedCondition ? 1 : 0) +
+    (isSoftcopy ? 1 : 0) +
+    (sortBy !== "Newest" ? 1 : 0);
+
+  const hasAnyFilter = Boolean(search.trim() || selectedCategory || activeFilterCount > 0);
+
   const clearAllFilters = useCallback(() => {
     setSearch("");
     setSelectedCategory(null);
     setSelectedCondition(null);
     setIsSoftcopy(false);
+    setSortBy("Newest");
     setShowFilters(false);
   }, []);
 
@@ -201,13 +222,30 @@ export default function BrowseScreen() {
     () => (
       <View style={styles.empty}>
         <Ionicons name="book-outline" size={60} color={colors.border} />
-        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No books found</Text>
-        <Pressable style={[styles.clearBtn, { borderColor: colors.primary }]} onPress={clearAllFilters}>
-          <Text style={{ color: colors.primary, fontFamily: "Poppins_700Bold" }}>Clear filters</Text>
-        </Pressable>
+        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+          {hasAnyFilter ? "No matching books in loaded results" : "No books found"}
+        </Text>
+        <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
+          {hasAnyFilter && (
+            <Pressable style={[styles.clearBtn, { borderColor: colors.primary }]} onPress={clearAllFilters}>
+              <Text style={{ color: colors.primary, fontFamily: "Poppins_700Bold" }}>Clear filters</Text>
+            </Pressable>
+          )}
+          {booksHasMore && loadMoreBooks && (
+            <Pressable
+              style={[styles.clearBtn, { borderColor: colors.primary, backgroundColor: colors.primary }]}
+              onPress={() => { void loadMoreBooks(); }}
+              disabled={booksLoadingMore}
+            >
+              <Text style={{ color: "#fff", fontFamily: "Poppins_700Bold" }}>
+                {booksLoadingMore ? "Loading..." : "Load more"}
+              </Text>
+            </Pressable>
+          )}
+        </View>
       </View>
     ),
-    [clearAllFilters, colors.border, colors.primary, colors.textSecondary],
+    [hasAnyFilter, clearAllFilters, colors.border, colors.primary, colors.textSecondary, booksHasMore, loadMoreBooks, booksLoadingMore],
   );
 
   const keyExtractor = useCallback((item: (typeof filtered)[number]) => item.id, []);
@@ -222,11 +260,10 @@ export default function BrowseScreen() {
     if (!booksLoadingMore) return null;
     return (
       <View style={styles.listFooter}>
-        <Shimmer width={132} height={12} borderRadius={6} />
-        <Shimmer width={88} height={10} borderRadius={5} style={{ marginTop: 8 }} />
+        <ShimmerBookGrid columns={numColumns} rows={1} gap={gap} colors={colors} />
       </View>
     );
-  }, [booksLoadingMore]);
+  }, [booksLoadingMore, numColumns, gap, colors]);
 
   const listHeader = useMemo(
     () => (
@@ -260,7 +297,8 @@ export default function BrowseScreen() {
               placeholderTextColor={colors.textTertiary}
               value={search}
               onChangeText={setSearch}
-              onSubmitEditing={() => {}}
+              returnKeyType="search"
+              onSubmitEditing={() => Keyboard.dismiss()}
             />
             {search ? (
               <Pressable onPress={() => setSearch("")}>
@@ -269,10 +307,15 @@ export default function BrowseScreen() {
             ) : null}
           </View>
           <Pressable 
-            style={[styles.filterBtn, { backgroundColor: showFilters ? colors.primary : colors.card, borderColor: colors.border }]} 
+            style={[styles.filterBtn, { backgroundColor: showFilters || activeFilterCount > 0 ? colors.primary : colors.card, borderColor: showFilters || activeFilterCount > 0 ? colors.primary : colors.border }]} 
             onPress={() => setShowFilters(!showFilters)}
           >
-            <Ionicons name="options-outline" size={20} color={showFilters ? "#fff" : colors.textPrimary} />
+            <Ionicons name="options-outline" size={20} color={showFilters || activeFilterCount > 0 ? "#fff" : colors.textPrimary} />
+            {activeFilterCount > 0 && (
+              <View style={[styles.filterBadge, { backgroundColor: colors.accent || "#F59E0B" }]}>
+                <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
+              </View>
+            )}
           </Pressable>
         </View>
 
@@ -356,7 +399,7 @@ export default function BrowseScreen() {
         renderItem={renderBookItem}
         ListEmptyComponent={
           booksLoading ? (
-            <ShimmerBookGrid columns={numColumns} rows={4} />
+            <ShimmerBookGrid columns={numColumns} rows={4} gap={gap} colors={colors} />
           ) : renderEmptyState
         }
         ListHeaderComponent={listHeader}
@@ -365,10 +408,18 @@ export default function BrowseScreen() {
         onEndReachedThreshold={0.4}
         removeClippedSubviews={Platform.OS === "android"}
         initialNumToRender={8}
-        maxToRenderPerBatch={8}
-        updateCellsBatchingPeriod={60}
-        windowSize={9}
+        maxToRenderPerBatch={6}
+        updateCellsBatchingPeriod={40}
+        windowSize={5}
         keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => { void handleRefresh(); }}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       />
 
       {/* Floating messages: connected chats first, nearby sellers when there are none. */}
@@ -387,7 +438,9 @@ const styles = StyleSheet.create({
   searchContainer: { flexDirection: "row", gap: 10, paddingHorizontal: 16, marginBottom: 15 },
   searchBar: { flex: 1, flexDirection: "row", alignItems: "center", borderRadius: 16, borderWidth: 1.5, paddingHorizontal: 15, height: 50, gap: 10 },
   searchInput: { flex: 1, height: "100%", fontSize: 14, fontFamily: "Poppins_500Medium" },
-  filterBtn: { width: 50, height: 50, borderRadius: 16, alignItems: "center", justifyContent: "center", borderWidth: 1.5 },
+  filterBtn: { width: 50, height: 50, borderRadius: 16, alignItems: "center", justifyContent: "center", borderWidth: 1.5, position: "relative" },
+  filterBadge: { position: "absolute", top: -4, right: -4, minWidth: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
+  filterBadgeText: { color: "#fff", fontSize: 10, fontFamily: "Poppins_700Bold" },
   chipRow: { paddingLeft: 16, paddingRight: 10, gap: 8, paddingBottom: 12 },
   chip: { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 12, borderWidth: 1.5 },
   chipText: { fontSize: 13, fontFamily: "Poppins_700Bold" },

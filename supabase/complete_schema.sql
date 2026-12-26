@@ -9,7 +9,6 @@
 -- auth.users bootstrap trigger, RLS policies, Realtime publication, and RPCs. File media
 -- uses Cloudinary and stays outside this database schema.
 
-
 -- ============================================================================
 -- 20261029000001_core_schema.sql
 -- ============================================================================
@@ -7346,3 +7345,18 @@ $$;
 
 revoke all on function public.mk_place_order_for_seller(text, uuid, text) from public, anon;
 grant execute on function public.mk_place_order_for_seller(text, uuid, text) to authenticated;
+
+
+-- ============================================================================
+-- 20261225000023_user_profile_extras.sql
+-- ============================================================================
+
+-- Persist extended profile fields (gender, education, interests, hobbies) on public.users
+-- so Edit Profile is fully backed by Supabase rather than device-only AsyncStorage.
+alter table public.users
+  add column if not exists gender text not null default '',
+  add column if not exists university text not null default '',
+  add column if not exists custom_university text not null default '',
+  add column if not exists school text not null default '',
+  add column if not exists interests text[] not null default '{}'::text[],
+  add column if not exists hobbies text not null default '';

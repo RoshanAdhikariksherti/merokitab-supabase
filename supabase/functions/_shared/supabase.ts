@@ -32,8 +32,10 @@ export function serviceHeaders(extra: Record<string, string> = {}): HeadersInit 
   };
 }
 
+const CONFIGURED_ALLOWED_ORIGIN = optionalEnv("ALLOWED_ORIGIN");
 const CORS_HEADERS: Record<string, string> = {
-  "Access-Control-Allow-Origin": optionalEnv("ALLOWED_ORIGIN") || "*",
+  "Access-Control-Allow-Origin": CONFIGURED_ALLOWED_ORIGIN || "*",
+  ...(CONFIGURED_ALLOWED_ORIGIN && CONFIGURED_ALLOWED_ORIGIN !== "*" ? { Vary: "Origin" } : {}),
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-khalti-signature, x-signature",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Max-Age": "86400",

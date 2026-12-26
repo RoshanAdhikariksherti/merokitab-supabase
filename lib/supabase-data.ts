@@ -422,6 +422,24 @@ export async function getBooks(params?: CatalogQuery) {
   );
 }
 
+export async function getMyBooks() {
+  const userId = await requireUserId();
+  return dedupeInFlight(`my-books:${userId}`, () =>
+    withTransientRetry(async () => {
+      const { data, error } = await withTimeout(
+        supabase
+          .from("books")
+          .select("*")
+          .eq("seller_id", userId)
+          .order("created_at", { ascending: false }),
+        "Load my listings",
+      );
+      if (error) throw new Error(`Failed to load your listings: ${error.message}`);
+      return { books: (data ?? []) as JsonRecord[] };
+    }),
+  );
+}
+
 export async function getRecommendations(limit = 12) {
   try {
     return await cachedRpcRead<{ books: JsonRecord[] }>("mk_recommendations", { p_limit: limit }, 45_000);
@@ -679,13 +697,13 @@ export async function uploadAvatar(imageUri: string) {
 }
 
 /**
- * Deletes the signed-in account. The Edge Function re-verifies the password, purges user data via
- * mk_purge_account and removes the auth user; the client only receives the outcome.
+ * Deletes the signed-in account. Password accounts re-verify their password; OAuth-only accounts
+ * (e.g. Google Sign-In) confirm by passing `{ confirmation: "DELETE" }`. The Edge Function purges
+ * user data via mk_purge_account and removes the auth user.
  */
-export async function deleteAccount(password: string) {
-  return invokeFunction<{ message: string; purged?: Record<string, number> }>("account/delete", {
-    password,
-  });
+export async function deleteAccount(input: string | { password?: string; confirmation?: string }) {
+  const payload = typeof input === "string" ? { password: input } : input;
+  return invokeFunction<{ message: string; purged?: Record<string, number> }>("account/delete", payload);
 }
 
 export async function getFavorites() {
@@ -695,13 +713,20 @@ export async function getFavorites() {
       const { data, error } = await withTimeout(
         supabase
           .from("favorites")
-          .select("book_id")
+          .select("book_id, books(*)")
           .eq("user_id", userId)
           .order("created_at", { ascending: false }),
         "Load favorites",
       );
       if (error) throw new Error(`Failed to load favorites: ${error.message}`);
-      return (data ?? []).map((row) => ({ id: String(row.book_id) }));
+      return (data ?? []).map((row) => {
+        const joined = (row as unknown as { books?: JsonRecord | JsonRecord[] | null }).books;
+        const book = Array.isArray(joined) ? joined[0] ?? null : joined ?? null;
+        return {
+          id: String(row.book_id),
+          book,
+        };
+      });
     }),
   );
 }

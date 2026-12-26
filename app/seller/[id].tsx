@@ -9,8 +9,8 @@ import {
   Modal,
   TextInput,
   ActivityIndicator,
-  Image,
 } from "react-native";
+import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, router, useFocusEffect } from "expo-router";
@@ -19,7 +19,7 @@ import { useResponsive, centeredContent } from "@/lib/responsive";
 import { LinearGradient } from "expo-linear-gradient";
 import { useBooksState, useChatsState, useSessionState } from "@/context/AppContext";
 import { BookCard } from "@/components/BookCard";
-import { ShimmerRows } from "@/components/Shimmer";
+import { ShimmerSellerReviews } from "@/components/Shimmer";
 import { useMUI } from "@/components/MaterialUI";
 import { getSellerReviews, submitReport, submitSellerReview } from "@/lib/supabase-data";
 
@@ -233,7 +233,7 @@ export default function SellerProfileScreen() {
           <View style={styles.profileInfo}>
             <View style={[styles.avatar, { backgroundColor: colors.card }]}>
               {sellerInfo.avatar ? (
-                <Image source={{ uri: sellerInfo.avatar }} style={styles.avatarImg} />
+                <Image source={{ uri: sellerInfo.avatar }} style={styles.avatarImg} contentFit="cover" cachePolicy="memory-disk" />
               ) : (
                 <Text style={[styles.avatarText, { color: colors.primary }]}>{sellerInfo.name.charAt(0)}</Text>
               )}
@@ -332,7 +332,7 @@ export default function SellerProfileScreen() {
 
             {loadingReviews ? (
               <View style={styles.reviewLoading}>
-                <ShimmerRows count={2} avatarSize={32} />
+                <ShimmerSellerReviews count={3} colors={colors} />
               </View>
             ) : reviews.length === 0 ? (
               <View style={[styles.reviewEmpty, { borderColor: colors.border, backgroundColor: colors.card }]}>

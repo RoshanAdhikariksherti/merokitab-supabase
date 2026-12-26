@@ -84,7 +84,7 @@ describe('CartScreen', () => {
       showAlert: mockShowAlert,
       showToast: mockShowToast,
     });
-    (useBooksState as jest.Mock).mockReturnValue({ books: [] });
+    (useBooksState as jest.Mock).mockReturnValue({ books: [], refreshBooks: jest.fn().mockResolvedValue([]) });
     (useCartState as jest.Mock).mockReturnValue(cartState());
     (useSessionState as jest.Mock).mockReturnValue({
       colors: mockColors,
@@ -114,8 +114,8 @@ describe('CartScreen', () => {
     expect(router.push).toHaveBeenCalledWith('/checkout');
   });
 
-  it('increments and decrements quantity via updateCartQuantity', () => {
-    (useBooksState as jest.Mock).mockReturnValue({ books: [sampleBook] });
+  it('increments and decrements quantity via updateCartQuantity', async () => {
+    (useBooksState as jest.Mock).mockReturnValue({ books: [sampleBook], refreshBooks: jest.fn().mockResolvedValue([]) });
     (useCartState as jest.Mock).mockReturnValue(cartState({
       cart: [{ bookId: 'book-1', quantity: 2 }],
       cartTotal: 1000,
@@ -124,10 +124,14 @@ describe('CartScreen', () => {
 
     const { getByTestId } = render(<CartScreen />);
 
-    fireEvent.press(getByTestId('qty-increase-book-1'));
+    await act(async () => {
+      fireEvent.press(getByTestId('qty-increase-book-1'));
+    });
     expect(mockUpdateCartQuantity).toHaveBeenCalledWith('book-1', 3);
 
-    fireEvent.press(getByTestId('qty-decrease-book-1'));
+    await act(async () => {
+      fireEvent.press(getByTestId('qty-decrease-book-1'));
+    });
     expect(mockUpdateCartQuantity).toHaveBeenCalledWith('book-1', 1);
   });
 
@@ -162,5 +166,54 @@ describe('CartScreen', () => {
 
     expect(getByText('Sold out')).toBeTruthy();
     expect(queryByTestId('qty-increase-book-1')).toBeNull();
+    expect(getByText('No available items')).toBeTruthy();
+  });
+
+  it('groups items from different sellers using sellerPhone and allows per-seller checkout', () => {
+    const sellerA = '11111111-1111-1111-1111-111111111111';
+    const sellerB = '22222222-2222-2222-2222-222222222222';
+    (useBooksState as jest.Mock).mockReturnValue({
+      books: [
+        { ...sampleBook, id: 'b1', title: 'Book A', sellerPhone: sellerA, sellerName: 'Seller A', price: 300 },
+        { ...sampleBook, id: 'b2', title: 'Book B', sellerPhone: sellerB, sellerName: 'Seller B', price: 450 },
+      ],
+      refreshBooks: jest.fn().mockResolvedValue([]),
+    });
+    (useCartState as jest.Mock).mockReturnValue(cartState({
+      cart: [{ bookId: 'b1', quantity: 1 }, { bookId: 'b2', quantity: 1 }],
+      cartTotal: 750,
+      cartCount: 2,
+    }));
+
+    const { getByText } = render(<CartScreen />);
+
+    expect(getByText('Checkout one seller at a time')).toBeTruthy();
+    fireEvent.press(getByText('Checkout this seller · Rs. 300'));
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/checkout',
+      params: { seller: sellerA, sellerName: 'Seller A' },
+    });
+  });
+
+  it('removes all unavailable items in one tap', async () => {
+    (useBooksState as jest.Mock).mockReturnValue({
+      books: [
+        { ...sampleBook, id: 'b1', isSold: true },
+      ],
+      refreshBooks: jest.fn().mockResolvedValue([]),
+    });
+    (useCartState as jest.Mock).mockReturnValue(cartState({
+      cart: [{ bookId: 'b1', quantity: 1 }, { bookId: 'missing-id', quantity: 1 }],
+      cartTotal: 0,
+      cartCount: 2,
+    }));
+
+    const { getByTestId } = render(<CartScreen />);
+    await act(async () => {
+      fireEvent.press(getByTestId('remove-unavailable'));
+    });
+
+    expect(mockRemoveFromCart).toHaveBeenCalledWith('b1');
+    expect(mockRemoveFromCart).toHaveBeenCalledWith('missing-id');
   });
 });

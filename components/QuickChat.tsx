@@ -19,7 +19,7 @@ import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { useBooksState, useChatsState, useSessionState, type ChatMessage, type ChatThread } from "@/context/AppContext";
 import { useMUI } from "@/components/MaterialUI";
-import { Shimmer, ShimmerRows } from "@/components/Shimmer";
+import { Shimmer, ShimmerChatThread } from "@/components/Shimmer";
 import { buildChatRoster, rosterEntryForChat, rosterPreview, type RosterEntry } from "@/lib/chat-roster";
 import { redactSensitiveText } from "@/lib/redact";
 import { checkChatMessagePolicy } from "@/lib/chat-policy";
@@ -375,7 +375,7 @@ export function QuickChat() {
               <View style={{ flex: 1 }}>
                 {loadingThread && messages.length === 0 ? (
                   <View style={{ padding: 16 }}>
-                    <ShimmerRows count={4} avatarSize={32} />
+                    <ShimmerChatThread count={5} colors={colors} />
                   </View>
                 ) : (
                   <FlatList
@@ -396,7 +396,7 @@ export function QuickChat() {
                       uploading ? (
                         <View style={[styles.bubbleRow, styles.bubbleRowMine]}>
                           <View style={[styles.bubble, { backgroundColor: colors.card }]}>
-                            <Shimmer width={168} height={168} borderRadius={12} />
+                            <Shimmer width={168} height={168} borderRadius={12} colors={colors} />
                           </View>
                         </View>
                       ) : null

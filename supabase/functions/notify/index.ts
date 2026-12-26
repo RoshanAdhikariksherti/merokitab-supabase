@@ -123,10 +123,18 @@ async function sendFcm(tokens: PushRecipient[], title: string, body: string, dat
   };
 }
 
+function timingSafeEqualString(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const aBuf = Buffer.from(a, "utf8");
+  const bBuf = Buffer.from(b, "utf8");
+  if (aBuf.length !== bBuf.length) return false;
+  return crypto.timingSafeEqual(aBuf, bBuf);
+}
+
 async function authorized(req: Request) {
   const header = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   const cronSecret = optionalEnv("NOTIFY_CRON_SECRET");
-  if (cronSecret && (req.headers.get("x-notify-secret") || "") === cronSecret) return true;
+  if (cronSecret && timingSafeEqualString(req.headers.get("x-notify-secret") || "", cronSecret)) return true;
   return hasServiceAccess(header);
 }
 

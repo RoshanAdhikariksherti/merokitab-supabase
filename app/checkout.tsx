@@ -384,7 +384,7 @@ export default function CheckoutScreen() {
         <View style={[styles.sellerBanner, { backgroundColor: colors.primary + "15" }]}>
           <Ionicons name="storefront-outline" size={15} color={colors.primary} />
           <Text style={[styles.sellerBannerText, { color: colors.primary }]} numberOfLines={1}>
-            Ordering from {sellerLabel || "this seller"} — other sellers' items stay in your cart.
+            Ordering from {sellerLabel || "this seller"} — other sellers&apos; items stay in your cart.
           </Text>
         </View>
       )}

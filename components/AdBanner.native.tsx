@@ -31,6 +31,9 @@ export function AdBanner({ size = "banner", style }: { size?: "banner" | "medium
 
     const { BannerAd, BannerAdSize } = adsModule;
     const unitId = getAdMobBannerUnitId();
+    if (!unitId) {
+        return null;
+    }
     const bannerSize =
         size === "medium"
             ? BannerAdSize.MEDIUM_RECTANGLE

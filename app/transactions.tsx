@@ -1,6 +1,6 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useCallback } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Modal, Animated, ActivityIndicator,
+  View, Text, StyleSheet, ScrollView, Pressable, Modal, Animated, ActivityIndicator, RefreshControl, Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,22 +14,43 @@ import { useMUI } from "@/components/MaterialUI";
 import { formatBookPriceLabel } from "@/lib/book-price";
 import { useAnimatedValue } from "@/hooks/useAnimatedValue";
 
-const NATIVE_DRIVER = true;
+const NATIVE_DRIVER = Platform.OS !== "web";
+type OrderFilter = "all" | "pending" | "delivered" | "cancelled";
 
 export default function TransactionHistoryScreen() {
   const insets = useSafeAreaInsets();
-  const { orders } = useCartState();
+  const { orders, refreshOrders } = useCartState();
   const { colors, profile } = useSessionState();
   const r = useResponsive();
-  const { showToast } = useMUI();
+  const { showToast, showAlert } = useMUI();
   const topInset = insets.top;
   const [statementVisible, setStatementVisible] = useState(false);
   const [statementAction, setStatementAction] = useState<"print" | "download" | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<OrderFilter>("all");
   const statementScale = useAnimatedValue(0.9);
   const statementOpacity = useAnimatedValue(0);
 
-  const totalSpent = useMemo(() =>
-    orders.reduce((sum, o) => sum + o.totalAmount, 0), [orders]
+  const handleRefresh = useCallback(async () => {
+    if (typeof refreshOrders !== "function" || refreshing) return;
+    setRefreshing(true);
+    try {
+      await refreshOrders();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshOrders, refreshing]);
+
+  useEffect(() => {
+    if (typeof refreshOrders === "function") {
+      void refreshOrders();
+    }
+  }, [refreshOrders]);
+
+  const totalSpent = useMemo(
+    () => orders.filter((o) => o.status !== "cancelled").reduce((sum, o) => sum + o.totalAmount, 0),
+    [orders],
   );
 
   const completedOrders = useMemo(
@@ -37,9 +58,50 @@ export default function TransactionHistoryScreen() {
     [orders],
   );
   const pendingOrders = useMemo(
-    () => orders.filter((o) => o.status !== "delivered"),
+    () => orders.filter((o) => o.status !== "delivered" && o.status !== "cancelled"),
     [orders],
   );
+  const cancelledOrders = useMemo(
+    () => orders.filter((o) => o.status === "cancelled"),
+    [orders],
+  );
+
+  const filteredOrders = useMemo(() => {
+    if (statusFilter === "delivered") return completedOrders;
+    if (statusFilter === "cancelled") return cancelledOrders;
+    if (statusFilter === "pending") return pendingOrders;
+    return orders;
+  }, [statusFilter, orders, completedOrders, pendingOrders, cancelledOrders]);
+
+  function handleCancelOrder(orderId: string) {
+    const confirmCancel = async () => {
+      setCancellingId(orderId);
+      try {
+        const { cancelOrder } = await import("@/lib/supabase-data");
+        await cancelOrder(orderId);
+        if (typeof refreshOrders === "function") await refreshOrders();
+        showToast("Order cancelled successfully.", "success");
+      } catch (e: any) {
+        showToast(e?.message || "Failed to cancel order.", "error");
+      } finally {
+        setCancellingId(null);
+      }
+    };
+
+    if (typeof showAlert === "function") {
+      showAlert({
+        title: "Cancel Order",
+        message: "Are you sure you want to cancel this pending order?",
+        type: "warning",
+        confirmText: "Yes, Cancel",
+        cancelText: "No",
+        destructive: true,
+        onConfirm: () => { void confirmCancel(); },
+      });
+    } else {
+      void confirmCancel();
+    }
+  }
 
   useEffect(() => {
     if (!statementVisible) return;
@@ -184,18 +246,31 @@ export default function TransactionHistoryScreen() {
   function getStatusColor(status: string) {
     if (status === "delivered") return colors.success;
     if (status === "confirmed") return colors.primary;
+    if (status === "cancelled") return colors.error || "#EF4444";
     return colors.warning;
   }
 
   function getStatusIcon(status: string) {
     if (status === "delivered") return "checkmark-circle";
     if (status === "confirmed") return "time";
+    if (status === "cancelled") return "close-circle";
     return "hourglass";
   }
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100, ...centeredContent(r.width) }}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: 100, ...centeredContent(r.width) }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => { void handleRefresh(); }}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
+          }
+        >
         {/* Header */}
         <LinearGradient
           colors={[colors.gradient1, colors.gradient2]}
@@ -239,6 +314,38 @@ export default function TransactionHistoryScreen() {
             <Ionicons name="chevron-forward" size={16} color={colors.primary} />
           </Pressable>
 
+          {orders.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+              {(
+                [
+                  { key: "all", label: `All (${orders.length})` },
+                  { key: "pending", label: `Pending (${pendingOrders.length})` },
+                  { key: "delivered", label: `Completed (${completedOrders.length})` },
+                  { key: "cancelled", label: `Cancelled (${cancelledOrders.length})` },
+                ] as { key: OrderFilter; label: string }[]
+              ).map((chip) => {
+                const active = statusFilter === chip.key;
+                return (
+                  <Pressable
+                    key={chip.key}
+                    onPress={() => setStatusFilter(chip.key)}
+                    style={[
+                      styles.filterChip,
+                      {
+                        borderColor: active ? colors.primary : colors.border,
+                        backgroundColor: active ? colors.primary : colors.card,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.filterChipText, { color: active ? "#fff" : colors.textSecondary }]}>
+                      {chip.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          )}
+
           {orders.length === 0 ? (
             <View style={styles.empty}>
               <Ionicons name="receipt-outline" size={56} color={colors.border} />
@@ -247,9 +354,17 @@ export default function TransactionHistoryScreen() {
                 Your purchase history will appear here
               </Text>
             </View>
+          ) : filteredOrders.length === 0 ? (
+            <View style={styles.empty}>
+              <Ionicons name="filter-outline" size={44} color={colors.border} />
+              <Text style={[styles.emptyTitle, { color: colors.textSecondary }]}>No {statusFilter} orders</Text>
+              <Pressable onPress={() => setStatusFilter("all")}>
+                <Text style={{ color: colors.primary, fontFamily: "Poppins_700Bold", marginTop: 4 }}>Show all orders</Text>
+              </Pressable>
+            </View>
           ) : (
             <>
-              {orders.map(order => (
+              {filteredOrders.map(order => (
                 <View key={order.id} style={[styles.orderCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
                   {/* Order header */}
                   <View style={styles.orderHeader}>
@@ -294,11 +409,26 @@ export default function TransactionHistoryScreen() {
 
                   {/* Total row */}
                   <View style={[styles.totalRow, { borderTopColor: colors.border }]}>
-                    <View style={styles.paymentBadge}>
-                      <Ionicons name="card-outline" size={12} color={colors.textTertiary} />
-                      <Text style={[styles.paymentText, { color: colors.textTertiary }]}>
-                        {order.paymentMethod?.toUpperCase()}
-                      </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                      <View style={styles.paymentBadge}>
+                        <Ionicons name="card-outline" size={12} color={colors.textTertiary} />
+                        <Text style={[styles.paymentText, { color: colors.textTertiary }]}>
+                          {order.paymentMethod?.toUpperCase()}
+                        </Text>
+                      </View>
+                      {order.status === "pending" && (
+                        <Pressable
+                          onPress={() => handleCancelOrder(order.id)}
+                          disabled={cancellingId === order.id}
+                          style={[styles.cancelOrderBtn, { borderColor: colors.error || "#EF4444" }]}
+                        >
+                          {cancellingId === order.id ? (
+                            <ActivityIndicator size="small" color={colors.error || "#EF4444"} />
+                          ) : (
+                            <Text style={[styles.cancelOrderText, { color: colors.error || "#EF4444" }]}>Cancel</Text>
+                          )}
+                        </Pressable>
+                      )}
                     </View>
                     <Text style={[styles.totalAmount, { color: colors.textPrimary }]}>
                       Total: <Text style={{ color: colors.primary }}>Rs. {order.totalAmount}</Text>
@@ -407,6 +537,11 @@ const styles = StyleSheet.create({
   itemTitle: { fontSize: 13, fontFamily: "Poppins_600SemiBold" },
   itemAuthor: { fontSize: 11, fontFamily: "Poppins_400Regular" },
   itemPrice: { fontSize: 13, fontFamily: "Poppins_700Bold" },
+  filterRow: { flexDirection: "row", gap: 8, paddingBottom: 4 },
+  filterChip: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 6 },
+  filterChipText: { fontSize: 12, fontFamily: "Poppins_600SemiBold" },
+  cancelOrderBtn: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, minWidth: 54, alignItems: "center" },
+  cancelOrderText: { fontSize: 10, fontFamily: "Poppins_700Bold" },
   totalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 14, paddingVertical: 12, borderTopWidth: 1 },
   paymentBadge: { flexDirection: "row", alignItems: "center", gap: 4 },
   paymentText: { fontSize: 11, fontFamily: "Poppins_500Medium" },

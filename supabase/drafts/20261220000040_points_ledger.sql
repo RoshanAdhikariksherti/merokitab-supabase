@@ -30,20 +30,26 @@ create table if not exists public.user_points (
 -- 2. Append-only ledger (audit + history rendering)
 -- ─────────────────────────────────────────────
 create table if not exists public.points_ledger (
-  id         uuid primary key default gen_random_uuid(),
-  user_id    uuid not null references public.users (id) on delete cascade,
-  kind       text not null,
-  points     integer not null,
-  source     text not null default '',
-  recipient  text not null default '',
-  note       text not null default '',
-  created_at timestamptz not null default now(),
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null references public.users (id) on delete cascade,
+  kind         text not null,
+  points       integer not null,
+  source       text not null default '',
+  recipient    text not null default '',
+  note         text not null default '',
+  external_ref text not null default '',
+  created_at   timestamptz not null default now(),
   constraint points_ledger_kind_enum   check (kind in ('earn', 'donate')),
   constraint points_ledger_points_pos  check (points > 0)
 );
 
 create index if not exists idx_points_ledger_user_time
   on public.points_ledger (user_id, created_at desc);
+
+-- Idempotency key for server-verified rewards (e.g. AdMob SSV transaction_id).
+create unique index if not exists idx_points_ledger_user_external_ref
+  on public.points_ledger (user_id, external_ref)
+  where external_ref <> '';
 
 -- ─────────────────────────────────────────────
 -- 3. RLS — clients read their own ledger/balance, never write directly.
@@ -141,12 +147,16 @@ end;
 $$;
 
 -- ─────────────────────────────────────────────
--- 6. Award points (replaces awardEarningPoints).
+-- 6. Award points — SERVICE-ROLE ONLY (called by AdMob SSV / verified reward Edge Function).
+--    Never grant EXECUTE to authenticated/anon: otherwise any client could mint unlimited points.
+--    Enforces per-award cap (<= 500), daily earn cap (<= 2000/UTC day), and external_ref idempotency.
 -- ─────────────────────────────────────────────
 create or replace function public.mk_award_points(
-  p_points integer,
-  p_source text default 'Rewarded Ad',
-  p_note   text default ''
+  p_user_id      uuid,
+  p_points       integer,
+  p_source       text default 'Rewarded Ad',
+  p_note         text default '',
+  p_external_ref text default ''
 )
 returns jsonb
 language plpgsql
@@ -154,37 +164,77 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_uid uuid := auth.uid();
   v_points integer;
+  v_ref text := btrim(coalesce(p_external_ref, ''));
+  v_daily_earned integer := 0;
   v_entry public.points_ledger;
 begin
-  if v_uid is null then
-    raise exception 'Not authenticated' using errcode = '42501';
+  if coalesce(auth.role(), '') <> 'service_role' and current_user <> 'postgres' then
+    raise exception 'Forbidden: service role required' using errcode = '42501';
+  end if;
+
+  if p_user_id is null then
+    raise exception 'p_user_id is required' using errcode = '22023';
   end if;
 
   v_points := floor(coalesce(p_points, 0))::integer;
   if v_points <= 0 then
     return null; -- match client: no-op for non-positive awards
   end if;
+  if v_points > 500 then
+    raise exception 'Single reward exceeds maximum allowed points (500).' using errcode = '22023';
+  end if;
 
-  perform public.mk_ensure_user_points_row(v_uid);
+  perform public.mk_ensure_user_points_row(p_user_id);
 
-  insert into public.points_ledger (user_id, kind, points, source, note)
-  values (v_uid, 'earn', v_points, btrim(coalesce(p_source, 'Rewarded Ad')), btrim(coalesce(p_note, '')))
+  -- Serialize concurrent awards for this user on the aggregate row.
+  perform 1 from public.user_points where user_id = p_user_id for update;
+
+  -- Idempotency: if this external_ref was already credited, return the existing ledger row.
+  if v_ref <> '' then
+    select * into v_entry
+    from public.points_ledger
+    where user_id = p_user_id and external_ref = v_ref
+    limit 1;
+    if found then
+      return jsonb_build_object(
+        'id', v_entry.id::text,
+        'createdAt', to_char(v_entry.created_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        'points', v_entry.points,
+        'source', v_entry.source,
+        'note', nullif(v_entry.note, ''),
+        'alreadyAwarded', true
+      );
+    end if;
+  end if;
+
+  select coalesce(sum(points), 0)::integer into v_daily_earned
+  from public.points_ledger
+  where user_id = p_user_id
+    and kind = 'earn'
+    and created_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc';
+
+  if v_daily_earned + v_points > 2000 then
+    raise exception 'Daily points earning limit reached.' using errcode = 'P0001';
+  end if;
+
+  insert into public.points_ledger (user_id, kind, points, source, note, external_ref)
+  values (p_user_id, 'earn', v_points, btrim(coalesce(p_source, 'Rewarded Ad')), btrim(coalesce(p_note, '')), v_ref)
   returning * into v_entry;
 
   update public.user_points
   set available_points     = available_points + v_points,
       total_earned_points  = total_earned_points + v_points,
       updated_at           = now()
-  where user_id = v_uid;
+  where user_id = p_user_id;
 
   return jsonb_build_object(
     'id', v_entry.id::text,
     'createdAt', to_char(v_entry.created_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
     'points', v_entry.points,
     'source', v_entry.source,
-    'note', nullif(v_entry.note, '')
+    'note', nullif(v_entry.note, ''),
+    'alreadyAwarded', false
   );
 end;
 $$;
@@ -246,12 +296,17 @@ end;
 $$;
 
 -- ─────────────────────────────────────────────
--- 8. Grants — authenticated may execute the RPCs; no direct table writes.
+-- 8. Grants — explicit least-privilege (closing default PUBLIC execute grants).
+--    Clients can read snapshots and donate their own balance; ONLY service_role can award points.
 -- ─────────────────────────────────────────────
-grant execute on function public.mk_points_snapshot()  to authenticated;
-grant execute on function public.mk_award_points(integer, text, text)  to authenticated;
-grant execute on function public.mk_donate_points(integer, text, text)  to authenticated;
 revoke execute on function public.mk_ensure_user_points_row(uuid) from public, anon, authenticated;
+revoke execute on function public.mk_points_snapshot() from public, anon;
+revoke execute on function public.mk_donate_points(integer, text, text) from public, anon;
+revoke execute on function public.mk_award_points(uuid, integer, text, text, text) from public, anon, authenticated;
+
+grant execute on function public.mk_points_snapshot() to authenticated;
+grant execute on function public.mk_donate_points(integer, text, text) to authenticated;
+grant execute on function public.mk_award_points(uuid, integer, text, text, text) to service_role;
 
 -- =============================================================================
 -- END DRAFT. Rollout order is in the accompanying plan (docs / chat). Do not push

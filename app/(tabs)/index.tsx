@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useEffect, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform,
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, RefreshControl,
 } from "react-native";
 import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,9 +8,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect } from "expo-router";
 import { getOptimizedImageUrl } from "@/lib/media";
+import { formatBookPriceLabel } from "@/lib/book-price";
 import { useResponsive, centeredContent } from "@/lib/responsive";
 import {
+  mapServerBook,
   useBooksState,
+  useCartState,
   useNotificationsState,
   useSessionState,
 } from "@/context/AppContext";
@@ -29,7 +32,7 @@ import {
 } from "@/lib/discovery";
 import { BookCard } from "@/components/BookCard";
 import { AdBanner } from "@/components/AdBanner";
-import { Shimmer, ShimmerRail } from "@/components/Shimmer";
+import { ShimmerHomeSections } from "@/components/Shimmer";
 import type { BookCategory } from "@/context/AppContext";
 
 const CATEGORIES: { label: BookCategory; icon: string }[] = [
@@ -92,21 +95,30 @@ function toGridRows<T>(items: T[], columns: number): T[][] {
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
-  const { books, booksLoading, setCatalogActive } = useBooksState();
-  const { profile, colors } = useSessionState();
+  const { books, booksLoading, refreshBooks, setCatalogActive } = useBooksState();
+  const { profile, colors, isLoggedIn, refreshProfile } = useSessionState();
+  const { cartCount } = useCartState();
   const { unreadNotifCount } = useNotificationsState();
   const [searchText, setSearchText] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [showProfilePrompt, setShowProfilePrompt] = useState(false);
-  const [apiRecommendedBooks, setApiRecommendedBooks] = useState<any[]>([]);
+  const [apiRecommendedBooks, setApiRecommendedBooks] = useState<Record<string, unknown>[]>([]);
   const [interestProfile, setInterestProfile] = useState<InterestProfile>(EMPTY_INTEREST_PROFILE);
+  const [refreshing, setRefreshing] = useState(false);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const topInset = Platform.OS === "web" ? 67 : insets.top;
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    };
+  }, []);
 
   // The profile object is recreated by several providers paths (location sync, edits). Keying the
   // bootstrap effect on its primitive fields avoids re-reading storage and re-fetching
   // recommendations every time an equal-but-new object arrives.
-  const profileKey = [profile.id, profile.name, profile.phone, profile.location].join("|");
+  const profileKey = [isLoggedIn ? "in" : "out", profile.id, profile.name, profile.phone, profile.location].join("|");
 
   // Re-checked on focus so completing the profile in /edit-profile clears the nudge immediately.
   // The previous version parsed stored JSON without a catch, so a corrupt value produced an
@@ -138,7 +150,7 @@ export default function HomeScreen() {
         }
 
         const isCoreComplete = Boolean(profile.phone && profile.location && profile.name);
-        const shouldPrompt = (!isCoreComplete || !isExtrasComplete) && dismissedRaw !== "true";
+        const shouldPrompt = Boolean(isLoggedIn) && (!isCoreComplete || !isExtrasComplete) && dismissedRaw !== "true";
         setShowProfilePrompt(shouldPrompt);
 
         // Ranking signal: the form says what the user studies / likes, behaviour refines it.
@@ -160,7 +172,7 @@ export default function HomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [profile.phone, profile.location, profile.name]);
+  }, [isLoggedIn, profile.phone, profile.location, profile.name]);
 
   useFocusEffect(refreshProfilePrompt);
 
@@ -172,6 +184,17 @@ export default function HomeScreen() {
       return () => setCatalogActive?.(false);
     }, [setCatalogActive])
   );
+
+  const loadRecommendations = useCallback(async () => {
+    try {
+      const res = await getRecommendations(12);
+      if (Array.isArray(res?.books)) {
+        setApiRecommendedBooks(res.books as Record<string, unknown>[]);
+      }
+    } catch {
+      // Non-blocking recommendation fetch - fallback to local feed silently
+    }
+  }, []);
 
   useEffect(() => {
     AsyncStorage.getItem(RECENT_SEARCHES_KEY).then(d => {
@@ -185,16 +208,20 @@ export default function HomeScreen() {
       }
     });
 
-    // Fetch API Recommendations
-    getRecommendations(12)
-      .then(res => {
-        if (res?.books) setApiRecommendedBooks(res.books);
-      })
-      .catch(() => {
-        // Non-blocking recommendation fetch - fallback to local feed silently
-      });
-     
-  }, [profileKey]);
+    void loadRecommendations();
+  }, [profileKey, loadRecommendations]);
+
+  const handleRefresh = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      const tasks: Promise<unknown>[] = [refreshBooks(), loadRecommendations()];
+      if (isLoggedIn) tasks.push(Promise.resolve(refreshProfile()).catch(() => {}));
+      await Promise.allSettled(tasks);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshing, refreshBooks, loadRecommendations, isLoggedIn, refreshProfile]);
 
   function handleDismissProfilePrompt() {
     setShowProfilePrompt(false);
@@ -243,12 +270,13 @@ export default function HomeScreen() {
   const nearYouScrollable = nearby.books;
   const usedNearFallback = nearby.usedFallback;
 
-  // Recommended: interest/course match + proximity + freshness, with server picks merged first.
+  // Recommended: interest/course match + proximity + freshness, with mapped server picks merged first.
   const recommendedBooks = useMemo(() => {
     const localRanked = rankBooks(otherSellersBooks, "recommended", { profile: interestProfile });
-    const serverPicks = (apiRecommendedBooks || []).filter(
-      (book) => book && book.id && !book.isSold,
-    ) as typeof localRanked;
+    const serverPicks = (apiRecommendedBooks || [])
+      .filter((raw) => raw && typeof raw === "object" && Boolean((raw as Record<string, unknown>).id))
+      .map((raw) => mapServerBook(raw as Record<string, unknown>, Boolean(isLoggedIn)))
+      .filter((book) => !book.isSold && !selfIdSet.has(String(book.sellerPhone || "").trim()));
     if (serverPicks.length === 0) return localRanked.slice(0, 8);
 
     const seen = new Set(serverPicks.map((book) => book.id));
@@ -261,7 +289,7 @@ export default function HomeScreen() {
       }
     }
     return merged;
-  }, [apiRecommendedBooks, interestProfile, otherSellersBooks]);
+  }, [apiRecommendedBooks, interestProfile, isLoggedIn, otherSellersBooks, selfIdSet]);
 
   // Top sellers: more than one live listing, volume first, proximity as a small bonus.
   const topSellers = useMemo(
@@ -318,6 +346,7 @@ export default function HomeScreen() {
       AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next)).catch(() => {});
       return next;
     });
+    void recordInterestSignal({ keywords: [query], weight: 2 });
     router.push({ pathname: "/browse", params: { q: query } });
   }
 
@@ -369,7 +398,19 @@ export default function HomeScreen() {
 
   return (
     <View testID="home-screen" style={[styles.container, { backgroundColor: colors.background }]}> 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100, ...centeredContent(r.width) }} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 100, ...centeredContent(r.width) }}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
+      >
         {/* Header (Top Nav + User Info) */}
         <View style={[styles.header, { backgroundColor: colors.primary, paddingTop: topInset + 10 }]}>
           <View style={styles.headerTop}>
@@ -382,12 +423,17 @@ export default function HomeScreen() {
                 <Ionicons name="notifications-outline" size={20} color="#fff" />
                 {unreadNotifCount > 0 && (
                   <View style={[styles.badge, { backgroundColor: colors.error }]}>
-                    <Text style={styles.badgeNum}>{unreadNotifCount > 9 ? '9+' : unreadNotifCount}</Text>
+                    <Text style={styles.badgeNum}>{unreadNotifCount > 9 ? "9+" : unreadNotifCount}</Text>
                   </View>
                 )}
               </Pressable>
               <Pressable style={styles.roundBtn} onPress={() => router.push("/cart")}>
                 <Ionicons name="cart-outline" size={20} color="#fff" />
+                {cartCount > 0 && (
+                  <View style={[styles.badge, { backgroundColor: colors.error }]}>
+                    <Text style={styles.badgeNum}>{cartCount > 9 ? "9+" : cartCount}</Text>
+                  </View>
+                )}
               </Pressable>
             </View>
           </View>
@@ -402,8 +448,13 @@ export default function HomeScreen() {
                 placeholderTextColor={colors.textTertiary}
                 value={searchText}
                 onChangeText={setSearchText}
-                onFocus={() => setSearchFocused(true)}
-                onBlur={() => setSearchFocused(false)}
+                onFocus={() => {
+                  if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                  setSearchFocused(true);
+                }}
+                onBlur={() => {
+                  blurTimerRef.current = setTimeout(() => setSearchFocused(false), 180);
+                }}
                 onSubmitEditing={handleSearchSubmit}
                 returnKeyType="search"
                 autoCorrect={false}
@@ -458,18 +509,24 @@ export default function HomeScreen() {
         )}
 
         {/* First load: keep the page shape instead of showing an empty screen */}
-        {booksLoading && availableBooks.length === 0 && (
-          <View style={{ marginTop: 20, gap: 16 }}>
-            <View style={styles.sectionHeader}>
-              <Shimmer width={150} height={18} borderRadius={6} />
+        {booksLoading && availableBooks.length === 0 ? (
+          <ShimmerHomeSections colors={colors} />
+        ) : !booksLoading && availableBooks.length === 0 ? (
+          <View style={{ paddingHorizontal: 16, marginTop: 20 }}>
+            <View style={[styles.emptySoftcopyCard, { backgroundColor: colors.card, borderColor: colors.border, justifyContent: "space-between" }]}>
+              <Ionicons name="cloud-offline-outline" size={22} color={colors.textTertiary} />
+              <Text style={[styles.emptySoftcopyText, { color: colors.textSecondary }]}>
+                No live books loaded yet. Pull down or tap retry to sync.
+              </Text>
+              <Pressable
+                onPress={() => void handleRefresh()}
+                style={[styles.sellerBadge, { backgroundColor: colors.primary, marginTop: 0 }]}
+              >
+                <Text style={{ color: "#fff", fontSize: 11, fontFamily: "Poppins_700Bold" }}>Retry</Text>
+              </Pressable>
             </View>
-            <ShimmerRail items={3} />
-            <View style={[styles.sectionHeader, { marginTop: 8 }]}>
-              <Shimmer width={120} height={18} borderRadius={6} />
-            </View>
-            <ShimmerRail items={3} />
           </View>
-        )}
+        ) : null}
 
         {/* Categories Grid (Upgraded) */}
         <View style={styles.section}>
@@ -575,7 +632,9 @@ export default function HomeScreen() {
                       <Text style={[styles.offerItemTitle, { color: colors.textPrimary }]} numberOfLines={1}>{book.title}</Text>
                       <Text style={[styles.offerItemSub, { color: colors.textSecondary }]} numberOfLines={1}>{book.author}</Text>
                       <View style={styles.dealPriceRow}>
-                        <Text style={[styles.dealPrice, { color: colors.primary }]} numberOfLines={1}>Rs. {book.price}</Text>
+                        <Text style={[styles.dealPrice, { color: colors.primary }]} numberOfLines={1}>
+                          {formatBookPriceLabel(book.price, book.isSoftcopy)}
+                        </Text>
                         <Text style={[styles.dealOriginalPrice, { color: colors.textTertiary }]} numberOfLines={1}>Rs. {book.originalPrice}</Text>
                       </View>
                     </Pressable>
@@ -671,7 +730,7 @@ export default function HomeScreen() {
         <View style={styles.bannerSection}>
           <LinearGradient colors={[colors.primary, colors.primaryDark]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.banner}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.bannerTag}>Material Premium Interface</Text>
+              <Text style={styles.bannerTag}>DIRECT • BROKER-FREE</Text>
               <Text style={styles.bannerTitle}>Buy & Sell Books</Text>
               <Text style={styles.bannerSub}>Turn your old books into someone&apos;s new story.</Text>
               <Pressable style={styles.bannerBtn} onPress={() => router.push("/sell")}>
@@ -750,8 +809,8 @@ const styles = StyleSheet.create({
   userName: { fontSize: 22, fontFamily: "Poppins_700Bold", color: "#fff" },
   headerIcons: { flexDirection: "row", alignItems: "center", gap: 12 },
   roundBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.15)", alignItems: "center", justifyContent: "center" },
-  badgeNum: { color: "#fff", fontSize: 8, fontFamily: "Poppins_700Bold" },
-  badge: { position: "absolute", top: 10, right: 10, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: "#fff" },
+  badgeNum: { color: "#fff", fontSize: 9, fontFamily: "Poppins_700Bold", lineHeight: 11 },
+  badge: { position: "absolute", top: 3, right: 3, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, borderWidth: 1.5, borderColor: "#fff", alignItems: "center", justifyContent: "center" },
   logoWrap: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#fff", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 },
   logoText: { fontSize: 13, fontFamily: "Poppins_700Bold", color: "#1B5E20" },
   searchContainer: { flexDirection: "row", gap: 10, alignItems: "center" },

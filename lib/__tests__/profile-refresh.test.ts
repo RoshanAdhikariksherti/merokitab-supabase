@@ -7,6 +7,7 @@ function makeFns(): ProfileRefreshFns & Record<keyof ProfileRefreshFns, jest.Moc
   return {
     refreshProfile: jest.fn().mockResolvedValue({}),
     refreshBooks: jest.fn().mockResolvedValue([]),
+    refreshMyBooks: jest.fn().mockResolvedValue([]),
     refreshFavorites: jest.fn().mockResolvedValue([]),
     refreshOrders: jest.fn().mockResolvedValue([]),
     refreshChats: jest.fn().mockResolvedValue([]),

@@ -3,6 +3,7 @@ export type ProfileTab = "listings" | "favorites" | "orders" | "messages";
 export type ProfileRefreshFns = {
   refreshProfile: () => Promise<unknown>;
   refreshBooks: () => Promise<unknown>;
+  refreshMyBooks?: () => Promise<unknown>;
   refreshFavorites: () => Promise<unknown>;
   refreshOrders: () => Promise<unknown>;
   refreshChats: () => Promise<unknown>;
@@ -21,8 +22,10 @@ export async function refreshForActiveTab(
 ): Promise<void> {
   const tasks: Promise<unknown>[] = [];
   if (isLoggedIn) tasks.push(Promise.resolve(fns.refreshProfile()).catch(() => {}));
-  if (tab === "listings") tasks.push(fns.refreshBooks());
-  else if (tab === "favorites") tasks.push(Promise.allSettled([fns.refreshFavorites(), fns.refreshBooks()]));
+  if (tab === "listings") {
+    tasks.push(fns.refreshBooks());
+    if (fns.refreshMyBooks) tasks.push(fns.refreshMyBooks());
+  } else if (tab === "favorites") tasks.push(Promise.allSettled([fns.refreshFavorites(), fns.refreshBooks()]));
   else if (tab === "orders") tasks.push(fns.refreshOrders());
   else if (tab === "messages") tasks.push(fns.refreshChats());
   await Promise.allSettled(tasks);

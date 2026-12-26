@@ -6,7 +6,7 @@ import { router, useFocusEffect } from "expo-router";
 import { safeBack } from "@/lib/navigation";
 import { useResponsive, centeredContent } from "@/lib/responsive";
 import { useBooksState, useSessionState } from "@/context/AppContext";
-import { Shimmer } from "@/components/Shimmer";
+import { ShimmerCategoriesGrid } from "@/components/Shimmer";
 import type { BookCategory } from "@/context/AppContext";
 
 const CATEGORY_CARDS: {
@@ -124,9 +124,7 @@ export default function CategoriesScreen() {
 
         <View style={styles.grid}>
           {booksLoading && availableBooks.length === 0
-            ? Array.from({ length: 9 }, (_, index) => (
-                <Shimmer key={"category-skeleton-" + index} width="23%" height={98} borderRadius={12} />
-              ))
+            ? <ShimmerCategoriesGrid count={12} colors={colors} />
             : filteredCards.map((card) => {
                 const count = countsByCategory.get(card.label) || 0;
                 return (

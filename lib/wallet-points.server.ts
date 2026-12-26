@@ -80,23 +80,33 @@ export async function getWalletData(): Promise<WalletData> {
   };
 }
 
+/**
+ * Points are NEVER minted directly from client RPCs (mk_award_points is service_role-only).
+ * When the server-backed points system goes live, rewarded ads should credit points via an
+ * AdMob SSV callback or verified Edge Function that verifies the reward token and calls
+ * mk_award_points(p_user_id, p_points, p_source, p_note, p_external_ref) using the service key.
+ */
 export async function awardEarningPoints(input: {
   points: number;
   source: string;
   note?: string;
+  verificationToken?: string;
 }): Promise<WalletEarningEntry | null> {
   const points = Math.floor(Number(input.points || 0));
   if (points <= 0) return null;
 
   await requireSession();
-  const { data, error } = await supabase.rpc("mk_award_points", {
-    p_points: points,
-    p_source: input.source.trim() || "Rewarded Ad",
-    p_note: input.note?.trim() || "",
+  const { data, error } = await supabase.functions.invoke<WalletEarningEntry>("rewards/award", {
+    body: {
+      points,
+      source: input.source.trim() || "Rewarded Ad",
+      note: input.note?.trim() || "",
+      verificationToken: input.verificationToken || "",
+    },
   });
   if (error) throw new Error(error.message);
   if (!data) return null;
-  return data as WalletEarningEntry;
+  return data;
 }
 
 export async function donatePoints(input: {

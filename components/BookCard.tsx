@@ -85,6 +85,7 @@ export const BookCard = React.memo(function BookCard({ book, horizontal, fullWid
               style={styles.image}
               contentFit="cover"
               cachePolicy="memory-disk"
+              recyclingKey={book.id}
               transition={120}
             />
           ) : (
@@ -143,7 +144,13 @@ export const BookCard = React.memo(function BookCard({ book, horizontal, fullWid
       style={({ pressed }) => [
         styles.card,
         fullWidth ? { width: "100%" } : { width: 156 },
-        { opacity: pressed ? 0.85 : 1, backgroundColor: colors.card, shadowColor: colors.cardShadow },
+        {
+          opacity: pressed ? 0.9 : 1,
+          transform: [{ scale: pressed ? 0.985 : 1 }],
+          backgroundColor: colors.card,
+          shadowColor: colors.cardShadow,
+          borderColor: colors.border,
+        },
       ]}
       onPress={handlePress}
     >
@@ -154,6 +161,7 @@ export const BookCard = React.memo(function BookCard({ book, horizontal, fullWid
             style={styles.cardImage}
             contentFit="cover"
             cachePolicy="memory-disk"
+            recyclingKey={book.id}
             transition={120}
           />
         ) : (
@@ -201,7 +209,7 @@ export const BookCard = React.memo(function BookCard({ book, horizontal, fullWid
 }, areBookCardPropsEqual);
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 16, overflow: "hidden", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 1, shadowRadius: 10, elevation: 5, marginBottom: 8 },
+  card: { borderRadius: 16, overflow: "hidden", borderWidth: 1, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 1, shadowRadius: 10, elevation: 4, marginBottom: 8 },
   cardImageWrap: { width: "100%", height: 160, position: "relative" },
   cardImage: { width: "100%", height: "100%" },
   cardImageFallback: { width: "100%", height: "100%", alignItems: "center", justifyContent: "center" },

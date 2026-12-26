@@ -6,7 +6,6 @@ import {
   ScrollView,
   TextInput,
   Pressable,
-  Image,
   Platform,
   ActivityIndicator,
   Switch,
@@ -14,6 +13,7 @@ import {
   KeyboardAvoidingView,
   Alert,
 } from "react-native";
+import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -139,6 +139,7 @@ export default function SellScreen() {
   const submitInFlightRef = React.useRef(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [submitStatus, setSubmitStatus] = useState("");
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [negotiable, setNegotiable] = useState(false);
   const [isSoftcopy, setIsSoftcopy] = useState(false);
@@ -372,6 +373,7 @@ export default function SellScreen() {
       if (category === "Softcopy") {
         setIsSoftcopy(false);
         setPdfFile(null);
+        setPdfPreviewUri(null);
       }
       return;
     }
@@ -459,7 +461,17 @@ export default function SellScreen() {
   );
 
   async function pickPdfFile() {
-    // Login check disabled.
+    if (!isLoggedIn) {
+      showAlert({
+        title: "Sign in required",
+        message: "Please sign in to upload a PDF and list a book.",
+        type: "info",
+        confirmText: "Sign In",
+        cancelText: "Cancel",
+        onConfirm: () => router.push("/login"),
+      });
+      return;
+    }
 
     setPickingPdf(true);
     try {
@@ -574,7 +586,17 @@ export default function SellScreen() {
   }
 
   async function pickImageInternal() {
-    // Login check disabled.
+    if (!isLoggedIn) {
+      showAlert({
+        title: "Sign in required",
+        message: "Please sign in to upload a book cover photo.",
+        type: "info",
+        confirmText: "Sign In",
+        cancelText: "Cancel",
+        onConfirm: () => router.push("/login"),
+      });
+      return;
+    }
     if (isSoftcopyActive) return;
     if (imageUri) {
       showAlert({
@@ -808,7 +830,10 @@ export default function SellScreen() {
   }
 
   async function handleSubmit() {
-    // Login check disabled.
+    if (!isLoggedIn) {
+      showWarning("Listing not ready", "Sign in to list a book for sale.");
+      return;
+    }
 
     if (!form.title.trim()) {
       showWarning("Missing fields", "Book title is required.");
@@ -897,6 +922,7 @@ export default function SellScreen() {
     if (submitInFlightRef.current) return;
     submitInFlightRef.current = true;
     setSubmitting(true);
+    setSubmitStatus("Preparing listing...");
 
     // Use controller for submission
     abortControllerRef.current?.abort();
@@ -911,6 +937,7 @@ export default function SellScreen() {
 
       // OPTIMIZATION: Only update location if we actually have some NEW location data
       if (locationPayload) {
+        setSubmitStatus("Syncing location...");
         try {
           // If we are calling it here, it's fine unless signal aborts
           await updateLocation({
@@ -923,6 +950,8 @@ export default function SellScreen() {
           // Do not block listing if profile-location sync fails.
         }
       }
+
+      setSubmitStatus(isSoftcopyActive ? "Uploading PDF & publishing..." : "Uploading & publishing...");
 
       const normalizedAuthor = form.author.trim().length >= 2 ? form.author.trim() : "";
       const normalizedOriginalPrice = (() => {
@@ -968,6 +997,7 @@ export default function SellScreen() {
     } finally {
       submitInFlightRef.current = false;
       setSubmitting(false);
+      setSubmitStatus("");
     }
   }
 
@@ -980,6 +1010,12 @@ export default function SellScreen() {
     if (!form.title.trim()) return "Add the book title.";
     if (form.title.trim().length < 2) return "The title needs at least 2 characters.";
     if (!form.price.trim()) return "Add a price.";
+    if (isSoftcopyActive) {
+      const parsed = Number.parseInt(form.price, 10);
+      if (Number.isNaN(parsed) || (parsed !== SOFTCOPY_FREE_PRICE && (parsed < SOFTCOPY_MIN_PRICE || parsed > SOFTCOPY_MAX_PRICE))) {
+        return "Softcopy price must be Free (1) or between Rs. 9 and Rs. 29.";
+      }
+    }
     if (!selectedCategories.length) return "Select at least one category.";
     if (descWordCount < 20) {
       return "The description needs at least 20 words (currently " + descWordCount + ").";
@@ -1004,10 +1040,12 @@ export default function SellScreen() {
     setShowErrors(false);
     showAlert({
       title: "Before Uploading",
-      message: "When you once upload image you cannot re-upload or edit option.",
+      message: isSoftcopyActive
+        ? "Please confirm your PDF is readable and you have the right to share or sell this softcopy."
+        : "When you once upload image you cannot re-upload or edit option.",
       type: "warning",
-        confirmText: "Continue",
-        cancelText: "Cancel",
+      confirmText: "Continue",
+      cancelText: "Cancel",
       onConfirm: () => {
         void handleSubmit();
       },
@@ -1067,7 +1105,7 @@ export default function SellScreen() {
               {isSoftcopyActive ? (
                 <Ionicons name="document-text" size={30} color="#fff" />
               ) : imageUri ? (
-                <Image source={{ uri: imageUri }} style={styles.previewThumbImg} />
+                <Image source={{ uri: imageUri }} style={styles.previewThumbImg} contentFit="cover" cachePolicy="memory-disk" />
               ) : (
                 <Ionicons name="book-outline" size={28} color={colors.textTertiary} />
               )}
@@ -1108,6 +1146,14 @@ export default function SellScreen() {
                     </View>
                   ))}
               </View>
+              {(detectedExactLocation.trim() || secondaryAddress.trim()) ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 }}>
+                  <Ionicons name="location-outline" size={11} color={colors.textTertiary} />
+                  <Text style={{ fontSize: 10, fontFamily: "Poppins_400Regular", color: colors.textTertiary, flex: 1 }} numberOfLines={1}>
+                    {formatLocationForDisplay(detectedExactLocation) || secondaryAddress.trim()}
+                  </Text>
+                </View>
+              ) : null}
             </View>
           </View>
         </View>
@@ -1143,6 +1189,9 @@ export default function SellScreen() {
                     <Text style={[styles.pdfFileSize, { color: colors.textSecondary }]}>
                       Compressed: {(pdfFile.compressedSize / 1024 / 1024).toFixed(2)} MB / {MAX_PDF_UPLOAD_MB} MB upload limit
                     </Text>
+                    <Text style={[styles.pdfFileSize, { color: pdfPreviewUri ? colors.success : colors.textTertiary }]}>
+                      {pdfPreviewUri ? "20% sample preview ready" : "Cover will be generated on upload"}
+                    </Text>
                     <View style={[styles.pdfChangeTap, { backgroundColor: colors.primary }]}>
                       <Ionicons name="swap-horizontal" size={14} color="#fff" />
                       <Text style={styles.pdfChangeTapText}>Change PDF</Text>
@@ -1172,7 +1221,7 @@ export default function SellScreen() {
                 <ActivityIndicator size="large" color={colors.primary} />
               ) : imageUri ? (
                 <View style={styles.imageWrap}>
-                  <Image source={{ uri: imageUri }} style={styles.image} />
+                  <Image source={{ uri: imageUri }} style={styles.image} contentFit="cover" cachePolicy="memory-disk" />
                   <View style={styles.imageOverlay}>
                     <Ionicons name="camera" size={24} color="#fff" />
                     <Text style={styles.changeText}>Image locked</Text>
@@ -1234,30 +1283,22 @@ export default function SellScreen() {
                   color={colors}
                   onChange={(value) => {
                     const numeric = value.replace(/[^0-9]/g, "");
-                    if (isSoftcopyActive) {
-                      if (!numeric) {
-                        setForm((f) => ({ ...f, price: "" }));
-                        return;
-                      }
-                      const num = Number.parseInt(numeric, 10);
-                      if (num <= SOFTCOPY_FREE_PRICE) {
-                        setForm((f) => ({ ...f, price: String(SOFTCOPY_FREE_PRICE) }));
-                        return;
-                      }
-                      if (num < SOFTCOPY_MIN_PRICE) {
-                        setForm((f) => ({ ...f, price: String(SOFTCOPY_MIN_PRICE) }));
-                        return;
-                      }
-                      if (num > SOFTCOPY_MAX_PRICE) {
-                        setForm((f) => ({ ...f, price: String(SOFTCOPY_MAX_PRICE) }));
-                        return;
-                      }
-                    }
-                    setForm((f) => ({ ...f, price: numeric }));
+                    setForm((f) => ({ ...f, price: isSoftcopyActive ? numeric.slice(0, 2) : numeric }));
                   }}
                   keyboardType="numeric"
-                  editable={!isFreeSoftcopySelected}
-                  error={showErrors && !form.price.trim() ? "Add a price." : undefined}
+                  editable={true}
+                  error={
+                    showErrors && !form.price.trim()
+                      ? "Add a price."
+                      : showErrors &&
+                          isSoftcopyActive &&
+                          (() => {
+                            const n = Number.parseInt(form.price, 10);
+                            return Number.isNaN(n) || (n !== SOFTCOPY_FREE_PRICE && (n < SOFTCOPY_MIN_PRICE || n > SOFTCOPY_MAX_PRICE));
+                          })()
+                        ? "Use 1 (Free) or Rs. 9–29."
+                        : undefined
+                  }
                 />
                 {isSoftcopyActive && (
                   <View style={styles.softcopyPricePresets}>
@@ -1524,7 +1565,14 @@ export default function SellScreen() {
             disabled={submitting}
           >
             {submitting ? (
-              <ActivityIndicator color="#fff" size="small" />
+              <>
+                <ActivityIndicator color="#fff" size="small" />
+                {submitStatus ? (
+                  <Text style={[styles.submitBtnText, { fontSize: 13 }]} numberOfLines={1}>
+                    {submitStatus}
+                  </Text>
+                ) : null}
+              </>
             ) : (
               <>
                 <Text style={styles.submitBtnText}>Add to Listing</Text>

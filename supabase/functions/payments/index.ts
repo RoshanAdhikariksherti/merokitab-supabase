@@ -34,12 +34,25 @@ interface OrderRow {
   payment_provider_data: string;
 }
 
+function allowSandboxFallback(): boolean {
+  return (
+    optionalEnv("ALLOW_SANDBOX_PAYMENTS") === "true" ||
+    optionalEnv("PAYMENT_ENV").toLowerCase() === "sandbox"
+  );
+}
+
 function esewaBaseUrl() {
-  return (optionalEnv("ESEWA_BASE_URL") || "https://rc-epay.esewa.com.np").replace(/\/+$/, "");
+  const configured = optionalEnv("ESEWA_BASE_URL");
+  if (configured) return configured.replace(/\/+$/, "");
+  if (allowSandboxFallback()) return "https://rc-epay.esewa.com.np";
+  throw new Error("ESEWA_BASE_URL is not configured (set ALLOW_SANDBOX_PAYMENTS=true for sandbox)");
 }
 
 function khaltiBaseUrl() {
-  return (optionalEnv("KHALTI_BASE_URL") || "https://dev.khalti.com").replace(/\/+$/, "");
+  const configured = optionalEnv("KHALTI_BASE_URL");
+  if (configured) return configured.replace(/\/+$/, "");
+  if (allowSandboxFallback()) return "https://dev.khalti.com";
+  throw new Error("KHALTI_BASE_URL is not configured (set ALLOW_SANDBOX_PAYMENTS=true for sandbox)");
 }
 
 function esewaProductCode() {
@@ -56,6 +69,123 @@ function khaltiSecret() {
 
 function formatAmount(value: number) {
   return Number(value).toFixed(2);
+}
+
+function timingSafeEqualString(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const aBuf = Buffer.from(a, "utf8");
+  const bBuf = Buffer.from(b, "utf8");
+  if (aBuf.length !== bBuf.length) return false;
+  return crypto.timingSafeEqual(aBuf, bBuf);
+}
+
+function parseNumericAmount(raw: unknown): number | null {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  if (typeof raw === "string") {
+    const cleaned = raw.replace(/,/g, "").trim();
+    if (!cleaned) return null;
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function esewaAmountMatches(payload: Record<string, unknown>, orderTotal: number): boolean {
+  const raw = payload.total_amount ?? payload.amount;
+  const parsed = parseNumericAmount(raw);
+  if (parsed === null) return false;
+  return Math.round(parsed * 100) === Math.round(Number(orderTotal) * 100);
+}
+
+function khaltiAmountMatches(payload: Record<string, unknown>, orderTotal: number): boolean {
+  const parsed = parseNumericAmount(payload.total_amount);
+  if (parsed === null) return false;
+  return Math.round(parsed) === Math.round(Number(orderTotal) * 100);
+}
+
+function isSandboxProvider(provider: Provider): boolean {
+  if (provider === "esewa") return /rc-epay\.esewa\.com\.np/i.test(esewaBaseUrl());
+  return /dev\.khalti\.com/i.test(khaltiBaseUrl());
+}
+
+const CANONICAL_APP_HOSTS = new Set([
+  "merokitab.com",
+  "www.merokitab.com",
+  "merokitab.app",
+  "www.merokitab.app",
+]);
+
+function buildAllowedOrigins(req: Request): Set<string> {
+  const origins = new Set<string>();
+  try {
+    origins.add(new URL(functionBase(req)).origin);
+  } catch {
+    // ignore
+  }
+  const allowedOrigin = optionalEnv("ALLOWED_ORIGIN");
+  if (allowedOrigin && allowedOrigin !== "*") {
+    try {
+      origins.add(new URL(allowedOrigin).origin);
+    } catch {
+      // ignore
+    }
+  }
+  const extra = optionalEnv("ALLOWED_PAYMENT_REDIRECT_ORIGINS");
+  if (extra) {
+    for (const entry of extra.split(",")) {
+      const trimmed = entry.trim();
+      if (!trimmed) continue;
+      try {
+        origins.add(new URL(trimmed).origin);
+      } catch {
+        // ignore invalid origin entries
+      }
+    }
+  }
+  return origins;
+}
+
+function isAllowedRedirectUrl(
+  candidate: string,
+  req: Request,
+  opts: { allowAppScheme?: boolean; allowDevSchemes?: boolean },
+): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return false;
+  }
+  const protocol = parsed.protocol.toLowerCase();
+  if (protocol === "merokitab:") {
+    return Boolean(opts.allowAppScheme);
+  }
+  if (protocol === "exp:") {
+    return Boolean(opts.allowAppScheme && opts.allowDevSchemes);
+  }
+  if (protocol !== "https:" && protocol !== "http:") {
+    return false;
+  }
+  if (protocol === "http:") {
+    const isLocalHost = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (!isLocalHost || !opts.allowDevSchemes) return false;
+    return true;
+  }
+  if (CANONICAL_APP_HOSTS.has(parsed.hostname.toLowerCase())) {
+    return true;
+  }
+  return buildAllowedOrigins(req).has(parsed.origin);
+}
+
+function resolveValidatedRedirectUrl(
+  raw: string | undefined,
+  fallback: string,
+  req: Request,
+  opts: { allowAppScheme?: boolean; allowDevSchemes?: boolean },
+): string | null {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return fallback;
+  return isAllowedRedirectUrl(trimmed, req, opts) ? trimmed : null;
 }
 
 function mapProviderStatus(provider: Provider, statusValue: unknown): VerifyStatus {
@@ -168,8 +298,7 @@ async function verifyKhalti(pidx: string) {
 function verifyKhaltiWebhookSignature(rawBody: string, signatureHeader: string, secret: string) {
   const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
   const normalized = signatureHeader.replace(/^sha256=/i, "").trim();
-  if (!normalized || normalized.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(normalized), Buffer.from(expected));
+  return timingSafeEqualString(normalized, expected);
 }
 
 async function loadOrder(orderId: string): Promise<OrderRow | null> {
@@ -213,7 +342,7 @@ function functionBase(req: Request) {
 
 // ─── handlers ───
 
-async function handleEsewaInitiate(req: Request, url: URL) {
+async function handleEsewaInitiate(req: Request) {
   const auth = await authenticateUser(req);
   if (!auth) return errorResponse("Unauthorized", 401);
   const body = (await req.json().catch(() => ({}))) as { orderId?: string; successUrl?: string; failureUrl?: string };
@@ -225,9 +354,24 @@ async function handleEsewaInitiate(req: Request, url: URL) {
   if (order.payment_method !== "esewa") return errorResponse("Order is not an eSewa order");
   if (order.payment_status === "completed") return errorResponse("Payment already completed", 400);
 
-  const callbackBase = url.searchParams.get("callbackBase") || functionBase(req);
-  const successUrl = (body.successUrl || `${callbackBase}/esewa-callback`).trim();
-  const failureUrl = (body.failureUrl || `${callbackBase}/esewa-callback?status=failed`).trim();
+  // Always derive callbackBase from the canonical function URL — never trust client query params.
+  const callbackBase = functionBase(req);
+  const allowDev = isSandboxProvider("esewa") || optionalEnv("PAYMENT_ALLOW_DEV_REDIRECTS") === "true";
+  const successUrl = resolveValidatedRedirectUrl(
+    body.successUrl,
+    `${callbackBase}/esewa-callback`,
+    req,
+    { allowAppScheme: true, allowDevSchemes: allowDev },
+  );
+  const failureUrl = resolveValidatedRedirectUrl(
+    body.failureUrl,
+    `${callbackBase}/esewa-callback?status=failed`,
+    req,
+    { allowAppScheme: true, allowDevSchemes: allowDev },
+  );
+  if (!successUrl || !failureUrl) {
+    return errorResponse("Invalid eSewa redirect URL", 400);
+  }
   const sessionToken = crypto.randomUUID();
   const checkoutUrl = `${callbackBase}/esewa-checkout/${encodeURIComponent(order.id)}?session=${encodeURIComponent(sessionToken)}`;
   const form = buildEsewaForm(order, successUrl, failureUrl);
@@ -264,22 +408,34 @@ async function handleEsewaCheckout(req: Request, url: URL, orderId: string) {
   if (!order) return htmlResponse("Order not found", 404);
 
   const providerData = parseJsonSafe(order.payment_provider_data);
-  if (typeof providerData.sessionToken !== "string" || providerData.sessionToken !== session) {
+  if (typeof providerData.sessionToken !== "string" || !timingSafeEqualString(providerData.sessionToken, session)) {
     return htmlResponse("Invalid or expired checkout session", 403);
   }
 
+  const allowDev = isSandboxProvider("esewa") || optionalEnv("PAYMENT_ALLOW_DEV_REDIRECTS") === "true";
+  const defaultSuccess = `${functionBase(req)}/esewa-callback`;
+  const defaultFailure = `${functionBase(req)}/esewa-callback?status=failed`;
+  const safeSuccessUrl = resolveValidatedRedirectUrl(
+    typeof providerData.successUrl === "string" ? providerData.successUrl : undefined,
+    defaultSuccess,
+    req,
+    { allowAppScheme: true, allowDevSchemes: allowDev },
+  ) || defaultSuccess;
+  const safeFailureUrl = resolveValidatedRedirectUrl(
+    typeof providerData.failureUrl === "string" ? providerData.failureUrl : undefined,
+    defaultFailure,
+    req,
+    { allowAppScheme: true, allowDevSchemes: allowDev },
+  ) || defaultFailure;
+
   // The form is re-signed on every request so a stale page cannot post an old amount.
-  const form = buildEsewaForm(
-    order,
-    String(providerData.successUrl || `${functionBase(req)}/esewa-callback`),
-    String(providerData.failureUrl || `${functionBase(req)}/esewa-callback?status=failed`),
-  );
+  const form = buildEsewaForm(order, safeSuccessUrl, safeFailureUrl);
   const hiddenInputs = Object.entries(form.fields)
     .map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(String(value))}" />`)
     .join("");
 
   return htmlResponse(
-    `<!doctype html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Redirecting to eSewa</title></head><body style="font-family: Arial, sans-serif; padding: 24px;"><p>Redirecting to eSewa payment...</p><form id="esewaForm" action="${form.paymentUrl}" method="POST">${hiddenInputs}<noscript><button type="submit">Continue</button></noscript></form><script>document.getElementById("esewaForm").submit();</script></body></html>`,
+    `<!doctype html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Redirecting to eSewa</title></head><body style="font-family: Arial, sans-serif; padding: 24px;"><p>Redirecting to eSewa payment...</p><form id="esewaForm" action="${escapeHtml(form.paymentUrl)}" method="POST">${hiddenInputs}<noscript><button type="submit">Continue</button></noscript></form><script>document.getElementById("esewaForm").submit();</script></body></html>`,
   );
 }
 
@@ -307,10 +463,7 @@ async function handleEsewaCallback(req: Request, url: URL) {
     .map((field) => `${field.trim()}=${decoded[field.trim()] ?? ""}`)
     .join(",");
   const expected = crypto.createHmac("sha256", esewaSecret()).update(message).digest("base64");
-  const signatureMatches =
-    expected.length === receivedSignature.length &&
-    crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(receivedSignature));
-  if (!signatureMatches) return errorResponse("Invalid eSewa signature", 401);
+  if (!timingSafeEqualString(expected, receivedSignature)) return errorResponse("Invalid eSewa signature", 401);
 
   const transactionUuid = String(decoded.transaction_uuid || "");
   if (!transactionUuid) return errorResponse("transaction_uuid is required");
@@ -323,9 +476,7 @@ async function handleEsewaCallback(req: Request, url: URL) {
 
   const verification = await verifyEsewa(transactionUuid, Number(order.total_amount));
   if (verification.status === "completed") {
-    const payloadAmount = String(verification.payload.total_amount ?? "");
-    const expectedAmount = formatAmount(Number(order.total_amount));
-    if (payloadAmount && payloadAmount !== expectedAmount) {
+    if (!esewaAmountMatches(verification.payload, Number(order.total_amount))) {
       return errorResponse("Payment amount mismatch");
     }
     await markCompleted(order.id, "esewa", verification.reference, { callback: decoded, verification: verification.payload }, "callback");
@@ -334,11 +485,16 @@ async function handleEsewaCallback(req: Request, url: URL) {
   }
 
   const latest = await loadOrder(order.id);
+  const allowDev = isSandboxProvider("esewa") || optionalEnv("PAYMENT_ALLOW_DEV_REDIRECTS") === "true";
+  const rawRedirect = String(decoded.success_url || decoded.failure_url || "");
+  const safeRedirectUrl = rawRedirect && isAllowedRedirectUrl(rawRedirect, req, { allowAppScheme: true, allowDevSchemes: allowDev })
+    ? rawRedirect
+    : "";
   return jsonResponse({
     status: latest?.payment_status || "pending",
     orderId: order.id,
     orderNumber: order.order_number,
-    redirectUrl: String(decoded.success_url || decoded.failure_url || ""),
+    redirectUrl: safeRedirectUrl,
   });
 }
 
@@ -354,18 +510,33 @@ async function handleKhaltiInitiate(req: Request) {
   if (order.payment_method !== "khalti") return errorResponse("Order is not a Khalti order");
   if (order.payment_status === "completed") return errorResponse("Payment already completed", 400);
 
-  const initiated = await initiateKhalti(
-    order,
-    (body.returnUrl || "").trim(),
-    (body.websiteUrl || "").trim(),
+  const allowDev = isSandboxProvider("khalti") || optionalEnv("PAYMENT_ALLOW_DEV_REDIRECTS") === "true";
+  const defaultWebsiteUrl = "https://merokitab.com";
+  const defaultReturnUrl = `${defaultWebsiteUrl}/checkout`;
+  const returnUrl = resolveValidatedRedirectUrl(
+    body.returnUrl,
+    defaultReturnUrl,
+    req,
+    { allowAppScheme: true, allowDevSchemes: allowDev },
   );
+  const websiteUrl = resolveValidatedRedirectUrl(
+    body.websiteUrl,
+    defaultWebsiteUrl,
+    req,
+    { allowAppScheme: false, allowDevSchemes: allowDev },
+  );
+  if (!returnUrl || !websiteUrl) {
+    return errorResponse("Invalid Khalti redirect URL", 400);
+  }
+
+  const initiated = await initiateKhalti(order, returnUrl, websiteUrl);
   await saveProviderData(order.id, {
     payment_reference: initiated.pidx,
     payment_provider_data: JSON.stringify({
       ...parseJsonSafe(order.payment_provider_data),
       khaltiInitiatedAt: new Date().toISOString(),
-      returnUrl: body.returnUrl || "",
-      websiteUrl: body.websiteUrl || "",
+      returnUrl,
+      websiteUrl,
       paymentUrl: initiated.payment_url,
       raw: initiated,
     }),
@@ -385,12 +556,10 @@ async function handleKhaltiInitiate(req: Request) {
 async function finalizeFromProvider(order: OrderRow, provider: Provider, reference: string, eventType: string) {
   if (provider === "esewa") {
     const verification = await verifyEsewa(reference || order.id, Number(order.total_amount));
-    const payloadAmount = String(verification.payload.total_amount ?? verification.payload.amount ?? "");
-    const expectedAmount = formatAmount(Number(order.total_amount));
-    if (verification.status === "completed" && payloadAmount && payloadAmount !== expectedAmount) {
-      return errorResponse("Payment amount mismatch");
-    }
     if (verification.status === "completed") {
+      if (!esewaAmountMatches(verification.payload, Number(order.total_amount))) {
+        return errorResponse("Payment amount mismatch");
+      }
       const result = await markCompleted(order.id, "esewa", verification.reference, verification.payload, eventType);
       return jsonResponse({ order: (await loadOrder(order.id)) || order, alreadyProcessed: result?.alreadyProcessed });
     }
@@ -405,12 +574,10 @@ async function finalizeFromProvider(order: OrderRow, provider: Provider, referen
   const verification = await verifyKhalti(pidx);
   const payload = verification.payload;
   const purchaseOrderId = String(payload.purchase_order_id || "");
-  const payloadAmount = payload.total_amount;
-  const expectedAmountPaisa = Math.round(Number(order.total_amount) * 100);
 
   if (verification.status === "completed") {
     if (purchaseOrderId && purchaseOrderId !== order.id) return errorResponse("Payment order mismatch");
-    if (payloadAmount !== undefined && Number(payloadAmount) !== expectedAmountPaisa) return errorResponse("Payment amount mismatch");
+    if (!khaltiAmountMatches(payload, Number(order.total_amount))) return errorResponse("Payment amount mismatch");
     if (pidx !== order.payment_reference) await saveProviderData(order.id, { payment_reference: pidx });
     const result = await markCompleted(order.id, "khalti", verification.reference, payload, eventType);
     return jsonResponse({ order: (await loadOrder(order.id)) || order, alreadyProcessed: result?.alreadyProcessed });
@@ -479,9 +646,8 @@ async function handleKhaltiWebhook(req: Request) {
 
   if (verification.status === "completed") {
     const purchaseOrderIdFromPayload = String(payload.purchase_order_id || "");
-    const expectedAmountPaisa = Math.round(Number(order.total_amount) * 100);
     if (purchaseOrderIdFromPayload && purchaseOrderIdFromPayload !== order.id) return errorResponse("Payment order mismatch");
-    if (payload.total_amount !== undefined && Number(payload.total_amount) !== expectedAmountPaisa) return errorResponse("Payment amount mismatch");
+    if (!khaltiAmountMatches(payload, Number(order.total_amount))) return errorResponse("Payment amount mismatch");
     await markCompleted(order.id, "khalti", verification.reference, webhookRecord, "webhook");
   } else if (verification.status === "failed") {
     await markFailed(order.id, "khalti", verification.message || "Khalti webhook verification failed", webhookRecord, "webhook");
@@ -526,6 +692,9 @@ async function reconcileOne(order: OrderRow): Promise<string> {
   if (order.payment_method === "esewa") {
     const verification = await verifyEsewa(order.payment_reference || order.id, Number(order.total_amount));
     if (verification.status === "completed") {
+      if (!esewaAmountMatches(verification.payload, Number(order.total_amount))) {
+        return "amount_mismatch";
+      }
       await markCompleted(order.id, "esewa", verification.reference, verification.payload, "reconciliation");
       return "completed";
     }
@@ -539,6 +708,9 @@ async function reconcileOne(order: OrderRow): Promise<string> {
   const verification = await verifyKhalti(order.payment_reference);
   if (verification.status === "completed") {
     if (String(verification.payload.purchase_order_id || "") !== order.id) return "pending";
+    if (!khaltiAmountMatches(verification.payload, Number(order.total_amount))) {
+      return "amount_mismatch";
+    }
     await markCompleted(order.id, "khalti", verification.reference, verification.payload, "reconciliation");
     return "completed";
   }
@@ -575,10 +747,10 @@ Deno.serve(async (req) => {
   const segment = routePath(req, "payments");
 
   try {
-    if (segment[0] === "esewa-initiate" || segment.join("/") === "esewa/initiate") return await handleEsewaInitiate(req, url);
+    if (segment[0] === "esewa-initiate" || segment.join("/") === "esewa/initiate") return await handleEsewaInitiate(req);
     if (segment[0] === "esewa-checkout") return await handleEsewaCheckout(req, url, segment[1] || "");
     if (segment[0] === "esewa-callback") return await handleEsewaCallback(req, url);
-    if (segment.join("/") === "khalti/initiate") return await handleKhaltiInitiate(req);
+    if (segment[0] === "khalti-initiate" || segment.join("/") === "khalti/initiate") return await handleKhaltiInitiate(req);
     if (segment.join("/") === "khalti/verify") {
       const auth = await authenticateUser(req);
       if (!auth) return errorResponse("Unauthorized", 401);

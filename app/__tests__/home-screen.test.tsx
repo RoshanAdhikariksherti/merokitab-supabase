@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getRecommendations } from "@/lib/supabase-data";
 import {
   useBooksState,
+  useCartState,
   useNotificationsState,
   useSessionState,
 } from "@/context/AppContext";
@@ -11,8 +12,25 @@ import HomeScreen from "../(tabs)/index";
 
 jest.mock("@/context/AppContext", () => ({
   useBooksState: jest.fn(),
+  useCartState: jest.fn(),
   useNotificationsState: jest.fn(),
   useSessionState: jest.fn(),
+  mapServerBook: (raw: Record<string, unknown>) => ({
+    id: String(raw.id || ""),
+    title: String(raw.title || ""),
+    author: String(raw.author || ""),
+    price: Number(raw.price ?? 0),
+    originalPrice: Number(raw.original_price ?? raw.originalPrice ?? 0),
+    condition: String(raw.condition || "Good"),
+    category: String(raw.category || "Fiction"),
+    isSold: Boolean(raw.is_sold ?? raw.isSold),
+    isSoftcopy: Boolean(raw.is_softcopy ?? raw.isSoftcopy),
+    imageUri: String(raw.image_url ?? raw.imageUri ?? ""),
+    createdAt: String(raw.created_at ?? raw.createdAt ?? new Date().toISOString()),
+    sellerPhone: String(raw.seller_id ?? raw.sellerPhone ?? ""),
+    sellerName: String(raw.seller_name ?? raw.sellerName ?? ""),
+    sellerLocation: String(raw.seller_location ?? raw.sellerLocation ?? ""),
+  }),
 }));
 
 jest.mock("@/components/BookCard", () => ({
@@ -86,16 +104,22 @@ describe("Home/Index screen", () => {
           sellerLocation: "Kathmandu",
         },
       ],
+      booksLoading: false,
+      refreshBooks: jest.fn().mockResolvedValue([]),
+      setCatalogActive: jest.fn(),
     });
 
-    (useNotificationsState as jest.Mock).mockReturnValue({ unreadNotifCount: 0 });
+    (useCartState as jest.Mock).mockReturnValue({ cartCount: 2 });
+    (useNotificationsState as jest.Mock).mockReturnValue({ unreadNotifCount: 3 });
     (useSessionState as jest.Mock).mockReturnValue({
       profile: { id: "me", userId: "me", phone: "9800", name: "Reader", location: "Kathmandu" },
+      isLoggedIn: true,
+      refreshProfile: jest.fn().mockResolvedValue(undefined),
       colors,
     });
   });
 
-  it("renders shell and triggers recommendations fetch", async () => {
+  it("renders shell, badges, and triggers recommendations fetch", async () => {
     const { getByText, getByPlaceholderText } = render(<HomeScreen />);
 
     await waitFor(() => {
@@ -105,5 +129,23 @@ describe("Home/Index screen", () => {
     expect(getByText("Browse by Category")).toBeTruthy();
     expect(getByText("Softcopy Category")).toBeTruthy();
     expect(getByPlaceholderText("Search books, authors...")).toBeTruthy();
+    expect(getByText("2")).toBeTruthy();
+    expect(getByText("3")).toBeTruthy();
+  });
+
+  it("shows empty retry state when backend returns no books", async () => {
+    const mockRefreshBooks = jest.fn().mockResolvedValue([]);
+    (useBooksState as jest.Mock).mockReturnValue({
+      books: [],
+      booksLoading: false,
+      refreshBooks: mockRefreshBooks,
+      setCatalogActive: jest.fn(),
+    });
+
+    const { getByText } = render(<HomeScreen />);
+
+    await waitFor(() => {
+      expect(getByText("Retry")).toBeTruthy();
+    });
   });
 });

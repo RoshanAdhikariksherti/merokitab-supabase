@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Image, Platform, TextInput, Modal, Linking, ActivityIndicator, useWindowDimensions,
+  View, Text, StyleSheet, ScrollView, Pressable, Platform, TextInput, Modal, Linking, ActivityIndicator, useWindowDimensions,
 } from "react-native";
+import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, router } from "expo-router";
@@ -19,7 +20,7 @@ import { optimizeImageForUpload, optimizePdfForUpload } from "@/lib/media-optimi
 import { runRewardedAd } from "@/lib/ads-util";
 import { getSimilarBooks, getSoftcopyDownloadUrl, getSoftcopyPreviewUrl } from "@/lib/supabase-data";
 import { BookCard } from "@/components/BookCard";
-import { ShimmerPage } from "@/components/Shimmer";
+import { ShimmerBookDetail } from "@/components/Shimmer";
 import {
   isPremiumFeatureActive,
   PREMIUM_FEATURE_DURATIONS_MS,
@@ -134,8 +135,8 @@ export default function BookDetailScreen() {
   if (!book) {
     if (booksLoading) {
       return (
-        <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: topInset }}>
-          <ShimmerPage rows={4} />
+        <View style={{ flex: 1, backgroundColor: colors.background }}>
+          <ShimmerBookDetail topInset={topInset} colors={colors} />
         </View>
       );
     }
@@ -537,7 +538,7 @@ export default function BookDetailScreen() {
               <Ionicons name={isFavorite(currentBook.id) ? "heart" : "heart-outline"} size={22} color={isFavorite(currentBook.id) ? "#E53935" : colors.textPrimary} />
             </Pressable>
           {currentBook.imageUri ? (
-            <Image source={{ uri: currentBook.imageUri }} style={styles.bookImage} resizeMode="cover" />
+            <Image source={{ uri: currentBook.imageUri }} style={styles.bookImage} contentFit="cover" cachePolicy="memory-disk" transition={150} />
           ) : (
             <View style={[styles.imageFallback, { backgroundColor: colors.gradientLight }]}>
               <Ionicons name="book" size={80} color={colors.primary} />
@@ -648,7 +649,7 @@ export default function BookDetailScreen() {
           <View style={[styles.sellerCard, { backgroundColor: colors.card, shadowColor: colors.cardShadow }]}>
             <View style={[styles.sellerAvatar, { backgroundColor: colors.primary }]}>
               {currentBook.sellerAvatar ? (
-                <Image source={{ uri: currentBook.sellerAvatar }} style={styles.sellerAvatarImage} />
+                <Image source={{ uri: currentBook.sellerAvatar }} style={styles.sellerAvatarImage} contentFit="cover" cachePolicy="memory-disk" />
               ) : (
                 <Text style={styles.sellerAvatarText}>{currentBook.sellerName.charAt(0).toUpperCase()}</Text>
               )}

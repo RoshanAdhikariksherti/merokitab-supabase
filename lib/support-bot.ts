@@ -16,9 +16,24 @@ export function buildSupportBotReply(message: string): string {
   if (/chat|negotiat|bargain|price/.test(q)) {
     return "Best negotiation flow: ask condition, edition, delivery area, and final price. Confirm meeting place and payment method before checkout.";
   }
-  return "MeroKitab helps with second-hand and digital books: listing guidance, buyer safety, payments, and seller trust. Ask about selling, buying, PDF, or reports.";
+  if (/password|reset|login|account|delete/.test(q)) {
+    return "You can update your profile in Edit Profile, verify WhatsApp/phone in Settings, reset your password from the Login screen, or permanently delete your account under Settings > Support & Legal.";
+  }
+  if (/theme|dark|color|notification|mute|alert/.test(q)) {
+    return "Appearance themes and notification switches in Settings are saved locally and synced to your account. Turning off All Notifications mutes OS banners while keeping your in-app inbox updated.";
+  }
+  if (/verify|whatsapp|phone|otp/.test(q)) {
+    return "Open Settings > WhatsApp & Phone Verification to link and verify your number. Verified sellers earn stronger buyer trust.";
+  }
+  return "MeroKitab helps with second-hand and digital books: listing guidance, buyer safety, payments, account settings, and seller trust. Ask about selling, buying, PDF, verification, themes, or reports.";
 }
 
 export function supportBotSuggestions(): string[] {
-  return ["How do I sell a book?", "How do I pay with eSewa?", "How do digital PDFs work?", "How do I report a listing?"];
+  return [
+    "How do I sell a book?",
+    "How do I pay with eSewa?",
+    "How do digital PDFs work?",
+    "How do I verify my phone?",
+    "How do I report a listing?",
+  ];
 }

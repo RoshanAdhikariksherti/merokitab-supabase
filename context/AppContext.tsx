@@ -18,6 +18,7 @@ import {
   editChatMessage,
   forwardChatMessage,
   getBooks,
+  getMyBooks,
   getCart,
   getChatMessages,
   getChats,
@@ -114,107 +115,41 @@ if (notificationsModule) {
 }
 
 
-export type BookCondition = "Like New" | "Good" | "Fair" | "Used";
-export type BookCategory = "Fiction" | "Science" | "Education" | "Technology" | "Literature" | "Children" | "History" | "Self-Help" | "Biography" | "Comics" | "Religion" | "Philosophy" | "Psychology" | "Business" | "Finance" | "Health" | "Travel" | "Art" | "Language" | "Cooking" | "Sports" | "Music" | "Law" | "Softcopy";
-
-export interface Book {
-  id: string;
-  title: string;
-  author: string;
-  price: number;
-  originalPrice: number;
-  condition: BookCondition;
-  category: BookCategory;
-  categories?: BookCategory[];
-  description: string;
-  sellerName: string;
-  sellerPhone: string;
-  sellerLocation: string;
-  sellerAvatar?: string;
-  pickupLocation?: string;
-  imageUri?: string;
-  pdfUri?: string;
-  /** Locally built 20% preview for paid softcopies; forwarded to the upload RPC on create. */
-  pdfPreviewUri?: string;
-  createdAt: string;
-  isSold: boolean;
-  negotiable?: boolean;
-  distance?: number;
-  isSoftcopy?: boolean;
-}
-
-export interface CartItem {
-  bookId: string;
-  quantity: number;
-}
-
-export interface Order {
-  id: string;
-  items: { book: Book; quantity: number }[];
-  totalAmount: number;
-  paymentMethod: "esewa" | "khalti";
-  status: "pending" | "confirmed" | "delivered";
-  createdAt: string;
-}
-
-export interface UserProfile {
-  id?: string;
-  userId?: string;
-  name: string;
-  phone: string;
-  location: string;
-  email: string;
-  imageUri?: string;
-  bio?: string;
-  phoneVerified?: boolean;
-  latitude?: number;
-  longitude?: number;
-}
-
-export interface AppNotification {
-  id: string;
-  title: string;
-  body: string;
-  type: "order" | "chat" | "promo" | "system";
-  read: boolean;
-  createdAt: string;
-  referenceId?: string;
-  icon?: string;
-}
-
-export interface ChatMessage {
-  id: string;
-  senderId: string;
-  text: string;
-  timestamp: string;
-  type?: "text" | "image";
-  imageUrl?: string;
-  originalSize?: number;
-  compressedSize?: number;
-  isRead?: boolean;
-  isDeleted?: boolean;
-  editedAt?: string;
-  deletedAt?: string;
-  replyToMessageId?: string;
-  replyPreview?: string;
-  reactionByUser?: Record<string, string>;
-  reactions?: Array<{ emoji: string; count: number }>;
-}
-
-export interface ChatThread {
-  id: string;
-  bookId: string;
-  bookTitle: string;
-  otherUserId: string;
-  otherUserName: string;
-  otherUserAvatar?: string;
-  otherUserOnline?: boolean;
-  otherUserLastSeen?: string;
-  messages: ChatMessage[];
-  lastMessage?: string;
-  lastMessageTime?: string;
-  unreadCount: number;
-}
+import type {
+  BookCondition,
+  BookCategory,
+  Book,
+  CartItem,
+  Order,
+  UserProfile,
+  AppNotification,
+  ChatMessage,
+  ChatThread,
+} from "./types";
+import {
+  asString,
+  asNumber,
+  normalizeCondition,
+  normalizeCategory,
+  parseBookCategories,
+  areStringArraysEqual,
+  areBooksEqual,
+  areCartItemsEqual,
+  areOrdersEqual,
+  areChatMessagesEqual,
+  areChatMessageArraysEqual,
+  mergeOlderChatMessages,
+  areChatThreadsMetaEqual,
+  areNotificationsEqual,
+  isAuthError,
+  isTransientNetworkError,
+  composePreciseLocation,
+  mapServerChatMessage,
+  mapServerBook,
+  mapServerProfile,
+  mapServerNotification,
+} from "./mappers";
+export { mapServerBook } from "./mappers";
 
 
 
@@ -260,6 +195,8 @@ interface SessionStateValue {
 
 interface BooksStateValue {
   books: Book[];
+  myBooks: Book[];
+  favoriteBooks: Book[];
   /** True until the first catalog request settles; drives the shimmer grid. */
   booksLoading: boolean;
   /** Total active listings on the server for the current sort/location (0 until known). */
@@ -294,7 +231,9 @@ interface BooksStateValue {
   isFavorite: (bookId: string) => boolean;
   /** Re-reads the catalog; used by pull-to-refresh. */
   refreshBooks: () => Promise<Book[]>;
-  /** Re-reads the user's favorite ids; used by pull-to-refresh. */
+  /** Re-reads the signed-in user's own listings directly from Supabase. */
+  refreshMyBooks: () => Promise<Book[]>;
+  /** Re-reads the user's favorite ids and books; used by pull-to-refresh. */
   refreshFavorites: () => Promise<string[]>;
 }
 
@@ -352,33 +291,7 @@ const ChatsContext = createContext<ChatsStateValue | null>(null);
 const NotificationsContext = createContext<NotificationsStateValue | null>(null);
 const ChatTypingContext = createContext<Record<string, string>>({});
 
-const BOOK_CONDITIONS: BookCondition[] = ["Like New", "Good", "Fair", "Used"];
-const BOOK_CATEGORIES: BookCategory[] = [
-  "Fiction",
-  "Science",
-  "Education",
-  "Technology",
-  "Literature",
-  "Children",
-  "History",
-  "Self-Help",
-  "Biography",
-  "Comics",
-  "Religion",
-  "Philosophy",
-  "Psychology",
-  "Business",
-  "Finance",
-  "Health",
-  "Travel",
-  "Art",
-  "Language",
-  "Cooking",
-  "Sports",
-  "Music",
-  "Law",
-  "Softcopy",
-];
+
 
 const DATA_REFRESH_INTERVALS_MS = {
   books: 3 * 60 * 1000,
@@ -397,387 +310,12 @@ const CATALOG_REFRESH_COALESCE_MS = 8000;
 type RefreshBucket = keyof typeof DATA_REFRESH_INTERVALS_MS;
 
 
-function asString(value: unknown, fallback = "") {
-  return typeof value === "string" ? value : fallback;
-}
 
-function asNumber(value: unknown, fallback = 0) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function normalizeCondition(value: unknown): BookCondition {
-  const raw = asString(value, "Good");
-  if (BOOK_CONDITIONS.includes(raw as BookCondition)) return raw as BookCondition;
-  if (/new/i.test(raw)) return "Like New";
-  if (/fair/i.test(raw)) return "Fair";
-  if (/used/i.test(raw)) return "Used";
-  return "Good";
-}
-
-function normalizeCategory(value: unknown): BookCategory {
-  const raw = asString(value, "Fiction");
-  if (BOOK_CATEGORIES.includes(raw as BookCategory)) return raw as BookCategory;
-  if (/academic|entrance|school/i.test(raw)) return "Education";
-  if (/technology|tech/i.test(raw)) return "Technology";
-  if (/history/i.test(raw)) return "History";
-  if (/science/i.test(raw)) return "Science";
-  if (/children|kids/i.test(raw)) return "Children";
-  if (/self|habit|mindset/i.test(raw)) return "Self-Help";
-  if (/soft|digital|pdf/i.test(raw)) return "Softcopy";
-  return "Fiction";
-}
-
-function parseBookCategories(rawCategories: unknown, fallbackCategory: unknown): BookCategory[] {
-  const parsed = new Set<BookCategory>();
-
-  const addCategory = (value: unknown) => {
-    if (typeof value !== "string" || !value.trim()) return;
-    parsed.add(normalizeCategory(value));
-  };
-
-  if (Array.isArray(rawCategories)) {
-    rawCategories.forEach(addCategory);
-  } else if (typeof rawCategories === "string" && rawCategories.trim()) {
-    const text = rawCategories.trim();
-    try {
-      const maybeJson = JSON.parse(text);
-      if (Array.isArray(maybeJson)) maybeJson.forEach(addCategory);
-      else text.split(",").forEach(addCategory);
-    } catch {
-      text.split(",").forEach(addCategory);
-    }
-  }
-
-  addCategory(fallbackCategory);
-  if (parsed.size === 0) parsed.add("Fiction");
-  return Array.from(parsed);
-}
-
-function areStringArraysEqual(a: string[] = [], b: string[] = []) {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
-
-function areBooksEqual(a: Book, b: Book) {
-  return (
-    a.id === b.id &&
-    a.title === b.title &&
-    a.author === b.author &&
-    a.price === b.price &&
-    a.originalPrice === b.originalPrice &&
-    a.condition === b.condition &&
-    a.category === b.category &&
-    areStringArraysEqual(a.categories || [], b.categories || []) &&
-    a.description === b.description &&
-    a.sellerName === b.sellerName &&
-    a.sellerPhone === b.sellerPhone &&
-    a.sellerLocation === b.sellerLocation &&
-    (a.sellerAvatar || "") === (b.sellerAvatar || "") &&
-    (a.pickupLocation || "") === (b.pickupLocation || "") &&
-    (a.imageUri || "") === (b.imageUri || "") &&
-    (a.pdfUri || "") === (b.pdfUri || "") &&
-    a.createdAt === b.createdAt &&
-    a.isSold === b.isSold &&
-    Boolean(a.negotiable) === Boolean(b.negotiable) &&
-    Boolean(a.isSoftcopy) === Boolean(b.isSoftcopy) &&
-    (a.distance ?? null) === (b.distance ?? null)
-  );
-}
-
-function areCartItemsEqual(a: CartItem, b: CartItem) {
-  return a.bookId === b.bookId && a.quantity === b.quantity;
-}
-
-function areOrdersEqual(a: Order, b: Order) {
-  if (
-    a.id !== b.id ||
-    a.totalAmount !== b.totalAmount ||
-    a.paymentMethod !== b.paymentMethod ||
-    a.status !== b.status ||
-    a.createdAt !== b.createdAt ||
-    a.items.length !== b.items.length
-  ) {
-    return false;
-  }
-  for (let i = 0; i < a.items.length; i += 1) {
-    const ai = a.items[i];
-    const bi = b.items[i];
-    if (
-      ai.quantity !== bi.quantity ||
-      ai.book.id !== bi.book.id ||
-      ai.book.title !== bi.book.title ||
-      ai.book.price !== bi.book.price ||
-      ai.book.imageUri !== bi.book.imageUri
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function areChatMessagesEqual(a: ChatMessage, b: ChatMessage) {
-  if (
-    a.id !== b.id ||
-    a.senderId !== b.senderId ||
-    a.text !== b.text ||
-    a.timestamp !== b.timestamp ||
-    (a.type || "text") !== (b.type || "text") ||
-    (a.imageUrl || "") !== (b.imageUrl || "") ||
-    Boolean(a.isRead) !== Boolean(b.isRead) ||
-    Boolean(a.isDeleted) !== Boolean(b.isDeleted) ||
-    (a.editedAt || "") !== (b.editedAt || "") ||
-    (a.deletedAt || "") !== (b.deletedAt || "") ||
-    (a.replyToMessageId || "") !== (b.replyToMessageId || "") ||
-    (a.replyPreview || "") !== (b.replyPreview || "")
-  ) {
-    return false;
-  }
-  const aReactions = a.reactions || [];
-  const bReactions = b.reactions || [];
-  if (aReactions.length !== bReactions.length) return false;
-  for (let i = 0; i < aReactions.length; i += 1) {
-    if (aReactions[i].emoji !== bReactions[i].emoji || aReactions[i].count !== bReactions[i].count) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function areChatMessageArraysEqual(a: ChatMessage[], b: ChatMessage[]) {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (!areChatMessagesEqual(a[i], b[i])) return false;
-  }
-  return true;
-}
-
-function mergeOlderChatMessages(existing: ChatMessage[], olderPage: ChatMessage[]) {
-  if (olderPage.length === 0) return existing;
-  const byId = new Map<string, ChatMessage>();
-  for (const message of existing) byId.set(message.id, message);
-  for (const message of olderPage) {
-    if (!byId.has(message.id)) byId.set(message.id, message);
-  }
-  return Array.from(byId.values()).sort(
-    (left, right) => new Date(left.timestamp).getTime() - new Date(right.timestamp).getTime(),
-  );
-}
-
-function areChatThreadsMetaEqual(a: ChatThread, b: ChatThread) {
-  return (
-    a.id === b.id &&
-    a.bookId === b.bookId &&
-    a.bookTitle === b.bookTitle &&
-    a.otherUserId === b.otherUserId &&
-    a.otherUserName === b.otherUserName &&
-    (a.otherUserAvatar || "") === (b.otherUserAvatar || "") &&
-    Boolean(a.otherUserOnline) === Boolean(b.otherUserOnline) &&
-    (a.otherUserLastSeen || "") === (b.otherUserLastSeen || "") &&
-    (a.lastMessage || "") === (b.lastMessage || "") &&
-    (a.lastMessageTime || "") === (b.lastMessageTime || "") &&
-    a.unreadCount === b.unreadCount
-  );
-}
-
-function areNotificationsEqual(a: AppNotification, b: AppNotification) {
-  return (
-    a.id === b.id &&
-    a.title === b.title &&
-    a.body === b.body &&
-    a.type === b.type &&
-    a.read === b.read &&
-    a.createdAt === b.createdAt &&
-    (a.referenceId || "") === (b.referenceId || "") &&
-    (a.icon || "") === (b.icon || "")
-  );
-}
-
-function isAuthError(error: unknown): boolean {
-  const text = error instanceof Error ? error.message : String(error || "");
-  return /invalid token|not authenticated|jwt|401|user not found|403|forbidden/i.test(text);
-}
-
-function isTransientNetworkError(error: unknown): boolean {
-  const text = error instanceof Error ? error.message : String(error || "");
-  return /failed to fetch api endpoint|network request failed|failed to fetch|timed out|timeout|load failed|cannot reach server/i.test(text);
-}
-
-function composePreciseLocation(place: ExpoLocation.LocationGeocodedAddress | null | undefined): string {
-  if (!place) return "";
-
-  const rawParts = [
-    place.name,
-    place.street,
-    place.streetNumber,
-    place.city,
-    place.district,
-    place.subregion,
-    place.region,
-  ]
-    .map((part) => (typeof part === "string" ? part.trim() : ""))
-    .filter(Boolean)
-    .filter((part) => !/^nepal$/i.test(part));
-
-  const unique: string[] = [];
-  for (const part of rawParts) {
-    const exists = unique.some((added) => added.toLowerCase() === part.toLowerCase());
-    if (!exists) unique.push(part);
-  }
-
-  return unique.slice(0, 3).join(", ");
-}
-
-async function mapServerChatMessage(raw: Record<string, unknown>, myUserId?: string): Promise<ChatMessage> {
-  const senderId = asString(raw.sender_id);
-  const messageTypeRaw = asString(raw.message_type, "text").toLowerCase();
-  // message content is stored as plain text in public.messages; confidentiality is the
-  // messages RLS policy's job (mk_is_chat_participant), not a client-side cipher.
-  const contentRaw = asString(raw.content);
-
-  const content = contentRaw.startsWith("[IMG]") ? contentRaw.replace(/^\[IMG\]\s*/i, "").trim() : contentRaw;
-  const isImage = messageTypeRaw === "image" || contentRaw.startsWith("[IMG]");
-  const imageSource = asString(raw.image_url) || content;
-  const imageUrl = isImage ? await resolvePrivateMediaUrl(imageSource) : "";
-  const isDeleted =
-    asString(raw.is_deleted) === "1" ||
-    asString(raw.is_deleted).toLowerCase() === "true" ||
-    asNumber(raw.is_deleted) === 1;
-  const rawReactions = raw.reaction_by_user as Record<string, unknown> | undefined;
-  const reactionByUser: Record<string, string> = {};
-  if (rawReactions && typeof rawReactions === "object") {
-    for (const [uid, emoji] of Object.entries(rawReactions)) {
-      if (!uid || typeof emoji !== "string" || !emoji.trim()) continue;
-      reactionByUser[uid] = emoji.trim();
-    }
-  }
-  const reactions = Array.isArray(raw.reactions)
-    ? (raw.reactions as Array<Record<string, unknown>>)
-      .map((row) => ({ emoji: asString(row.emoji), count: asNumber(row.count) }))
-      .filter((row) => row.emoji && row.count > 0)
-    : [];
-  const originalSize = asNumber(raw.original_size, asNumber(raw.originalSize));
-  const compressedSize = asNumber(raw.compressed_size, asNumber(raw.compressedSize));
-  return {
-    id: asString(raw.id, `msg-${Date.now()}`),
-    senderId: myUserId && senderId === myUserId ? "me" : "seller",
-    text: isDeleted ? "Message deleted" : isImage ? "Photo" : content,
-    timestamp: asString(raw.created_at, new Date().toISOString()),
-    type: isImage ? "image" : "text",
-    imageUrl: isImage ? imageUrl : undefined,
-    originalSize: originalSize > 0 ? originalSize : undefined,
-    compressedSize: compressedSize > 0 ? compressedSize : undefined,
-    isRead:
-      asString(raw.is_read) === "1" ||
-      asString(raw.is_read).toLowerCase() === "true" ||
-      asNumber(raw.is_read) === 1,
-    isDeleted,
-    editedAt: asString(raw.edited_at),
-    deletedAt: asString(raw.deleted_at),
-    replyToMessageId: asString(raw.reply_to_message_id),
-    replyPreview: asString(raw.reply_preview),
-    reactionByUser,
-    reactions,
-  };
-}
-
-export function mapServerBook(raw: Record<string, unknown>, isLoggedIn = true): Book {
-  const categories = parseBookCategories(raw.categories, raw.category);
-  const category = categories[0] || normalizeCategory(raw.category);
-  const isSoftcopy =
-    asString(raw.is_softcopy) === "1" ||
-    asString(raw.is_softcopy).toLowerCase() === "true" ||
-    asNumber(raw.is_softcopy) === 1 ||
-    category === "Softcopy" ||
-    categories.includes("Softcopy");
-  const sellerName = asString(raw.seller_name, "Seller");
-  const rawAuthor = asString(raw.author, "").trim();
-  const normalizedAuthor =
-    rawAuthor && !/^unknown(\s+author)?$/i.test(rawAuthor)
-      ? rawAuthor
-      : "";
-  const rawDistance =
-    raw.distance === undefined || raw.distance === null
-      ? undefined
-      : asNumber(raw.distance);
-  const normalizedDistance =
-    rawDistance !== undefined &&
-      Number.isFinite(rawDistance) &&
-      rawDistance >= 0 &&
-      rawDistance <= 200
-      ? rawDistance
-      : undefined;
-  return {
-    id: asString(raw.id),
-    title: asString(raw.title, "Untitled"),
-    author: normalizedAuthor,
-    price: asNumber(raw.price),
-    originalPrice: asNumber(raw.original_price, asNumber(raw.price)),
-    condition: normalizeCondition(raw.condition),
-    category,
-    categories,
-    description: asString(raw.description),
-    sellerName,
-    sellerPhone: asString(raw.seller_user_id) || asString(raw.seller_id) || asString(raw.sellerPhone),
-    sellerLocation:
-      asString(raw.seller_location) || asString(raw.location_name) ||
-      (isLoggedIn ? "Location not set" : "Sign in to view pickup location"),
-    sellerAvatar: resolvePublicMediaUrl(raw.seller_avatar),
-    pickupLocation: asString(raw.pickup_location),
-    imageUri: resolvePublicMediaUrl(raw.image_url),
-    pdfUri: asString(raw.pdf_url),
-    createdAt: asString(raw.created_at, new Date().toISOString()),
-    isSold: asString(raw.status) === "sold",
-    negotiable: Boolean(raw.negotiable),
-    distance: normalizedDistance,
-    isSoftcopy,
-  };
-}
-
-function mapServerProfile(raw: Record<string, unknown>): UserProfile {
-  return {
-    id: asString(raw.id),
-    userId: asString(raw.user_id),
-    name: asString(raw.name, "User"),
-    phone: asString(raw.phone),
-    location: asString(raw.location_name) || asString(raw.address),
-    email: asString(raw.email),
-    imageUri: resolvePublicMediaUrl(raw.avatar_url),
-    bio: asString(raw.bio),
-    phoneVerified: Boolean(asString(raw.phone_verified_at)),
-    latitude: asNumber(raw.latitude, 27.7172),
-    longitude: asNumber(raw.longitude, 85.324),
-  };
-}
-
-function normalizeNotificationType(raw: unknown): AppNotification["type"] {
-  const value = asString(raw).toLowerCase();
-  if (value === "order") return "order";
-  if (value === "chat") return "chat";
-  if (value === "promo" || value === "offer") return "promo";
-  return "system";
-}
-
-function mapServerNotification(raw: Record<string, unknown>): AppNotification {
-  return {
-    id: asString(raw.id),
-    title: asString(raw.title, "Notification"),
-    body: asString(raw.message) || asString(raw.body),
-    type: normalizeNotificationType(raw.type),
-    read: asString(raw.is_read) === "1" || asString(raw.is_read).toLowerCase() === "true",
-    createdAt: asString(raw.created_at, new Date().toISOString()),
-    referenceId: asString(raw.reference_id),
-    icon: asString(raw.icon),
-  };
-}
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [books, setBooks] = useState<Book[]>([]);
+  const [myBooks, setMyBooks] = useState<Book[]>([]);
+  const [favoriteBooks, setFavoriteBooks] = useState<Book[]>([]);
   const [booksLoading, setBooksLoading] = useState(true);
   const [booksTotal, setBooksTotal] = useState(0);
   const [booksPage, setBooksPage] = useState(0);
@@ -817,6 +355,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // catch up with a single refresh the next time the user views listings.
   const catalogDirtyRef = useRef(false);
   const refreshBooksPromiseRef = useRef<Promise<Book[]> | null>(null);
+  const refreshMyBooksPromiseRef = useRef<Promise<Book[]> | null>(null);
   const refreshCartPromiseRef = useRef<Promise<CartItem[]> | null>(null);
   const refreshOrdersPromiseRef = useRef<Promise<Order[]> | null>(null);
   const refreshChatsPromiseRef = useRef<Promise<ChatThread[]> | null>(null);
@@ -1167,8 +706,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const latestHandlersRef = useRef({
+    loadData,
+    handleRealtimeEvent,
+    refreshChats,
+    refreshBooks,
+    refreshCart,
+    refreshOrders,
+    refreshNotifications,
+  });
+  latestHandlersRef.current = {
+    loadData,
+    handleRealtimeEvent,
+    refreshChats,
+    refreshBooks,
+    refreshCart,
+    refreshOrders,
+    refreshNotifications,
+  };
+
   useEffect(() => {
-    loadData();
+    void latestHandlersRef.current.loadData();
   }, []);
 
   // Supabase owns the session lifecycle. Mirror sign-outs performed outside
@@ -1207,10 +765,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       disconnectRealtime();
       realtimeRef.current = subscribeToChatRealtime({
         userId: profile.id,
-        onEvent: handleRealtimeEvent,
+        onEvent: (event) => latestHandlersRef.current.handleRealtimeEvent(event),
         onStatus: (status) => {
           if (status === "SUBSCRIBED") {
-            void refreshChats().catch(() => {});
+            void latestHandlersRef.current.refreshChats().catch(() => {});
           }
         },
       });
@@ -1328,11 +886,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // mutation / arrive via push. The poll is a fallback only when realtime is down or the
         // user is anonymous, so it never issues redundant periodic requests while connected.
         const hasLiveRealtime = Boolean(realtimeRef.current);
-        if (catalogActiveRef.current && !hasLiveRealtime && shouldRefresh("books")) tasks.push(refreshBooks());
-        if (!hasLiveRealtime && shouldRefresh("cart")) tasks.push(refreshCart());
-        if (!hasLiveRealtime && shouldRefresh("orders")) tasks.push(refreshOrders());
+        if (catalogActiveRef.current && !hasLiveRealtime && shouldRefresh("books")) tasks.push(latestHandlersRef.current.refreshBooks());
+        if (!hasLiveRealtime && shouldRefresh("cart")) tasks.push(latestHandlersRef.current.refreshCart());
+        if (!hasLiveRealtime && shouldRefresh("orders")) tasks.push(latestHandlersRef.current.refreshOrders());
         if (!hasLiveRealtime && shouldRefresh("notifications")) {
-          tasks.push(refreshNotifications());
+          tasks.push(latestHandlersRef.current.refreshNotifications());
         }
         if (tasks.length > 0) {
           void Promise.allSettled(tasks);
@@ -1340,7 +898,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (catalogActiveRef.current && shouldRefresh("books")) {
-        void refreshBooks().catch(() => { });
+        void latestHandlersRef.current.refreshBooks().catch(() => { });
       }
     }, 30000);
 
@@ -1453,6 +1011,44 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function refreshMyBooks(): Promise<Book[]> {
+    if (refreshMyBooksPromiseRef.current) return refreshMyBooksPromiseRef.current;
+
+    const task = (async () => {
+      try {
+        const response = await getMyBooks();
+        const mapped = (response.books || []).map((b) =>
+          mapServerBook(
+            {
+              ...(b as Record<string, unknown>),
+              seller_name: profile.name,
+              seller_avatar: profile.imageUri,
+              seller_location: profile.location,
+              seller_user_id: profile.userId || profile.id,
+            },
+            true,
+          ),
+        );
+        setMyBooks(mapped);
+        return mapped;
+      } catch (error) {
+        if (isTransientNetworkError(error)) {
+          return myBooks;
+        }
+        return myBooks;
+      }
+    })();
+
+    refreshMyBooksPromiseRef.current = task;
+    try {
+      return await task;
+    } finally {
+      if (refreshMyBooksPromiseRef.current === task) {
+        refreshMyBooksPromiseRef.current = null;
+      }
+    }
+  }
+
   async function refreshProfile() {
     const userId = await getCurrentUserId();
     if (!userId) throw new Error("Not authenticated");
@@ -1531,11 +1127,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }),
           totalAmount: asNumber(order.total_amount),
           paymentMethod: asString(order.payment_method) === "khalti" ? "khalti" : "esewa",
-          status: asString(order.payment_status) !== "completed"
-            ? "pending"
-            : asString(order.delivery_status) === "delivered"
-              ? "delivered"
-              : "confirmed",
+          status: asString(order.delivery_status) === "cancelled"
+            ? "cancelled"
+            : asString(order.payment_status) !== "completed"
+              ? "pending"
+              : asString(order.delivery_status) === "delivered"
+                ? "delivered"
+                : "confirmed",
           createdAt: asString(order.created_at, new Date().toISOString()),
         };
       });
@@ -1666,7 +1264,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       const response = await getFavorites();
       const ids = response.map((f: any) => String(f.id || f.bookId || "")).filter(Boolean);
+      const mappedBooks = response
+        .map((f: { book?: Record<string, unknown> | null }) =>
+          f.book ? mapServerBook(f.book, isLoggedInRef.current) : null,
+        )
+        .filter((b): b is Book => b !== null);
       setFavorites(ids);
+      setFavoriteBooks(mappedBooks);
       return ids;
     } catch (error) {
       console.error("Failed to fetch favorites:", error);
@@ -1680,16 +1284,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!isLoggedIn) return;
     const isFav = favoriteIdSet.has(bookId);
     setFavorites(prev => isFav ? prev.filter(id => id !== bookId) : [...prev, bookId]);
+    if (isFav) {
+      setFavoriteBooks(prev => prev.filter(b => b.id !== bookId));
+    } else {
+      const candidate = booksRef.current.find(b => b.id === bookId) || myBooks.find(b => b.id === bookId);
+      if (candidate) {
+        setFavoriteBooks(prev => [candidate, ...prev.filter(b => b.id !== bookId)]);
+      }
+    }
     try {
       if (isFav) {
         await removeFavorite(bookId);
       } else {
         await addFavorite(bookId);
+        void refreshFavorites();
       }
     } catch (error) {
       setFavorites(prev => isFav ? [...prev, bookId] : prev.filter(id => id !== bookId));
+      void refreshFavorites();
     }
-  }, [isLoggedIn, favoriteIdSet]);
+  }, [isLoggedIn, favoriteIdSet, myBooks]);
 
   const isFavorite = useCallback((bookId: string) => {
     return favoriteIdSet.has(bookId);
@@ -1785,13 +1399,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       if (session) {
         if (session.user) {
+          const meta = session.user.user_metadata ?? {};
+          // Hydrate cloud-synced preferences when available (offline/local stays fallback).
+          const remoteTheme = meta.mk_theme;
+          if (!savedTheme && typeof remoteTheme === "string" && remoteTheme in themes) {
+            setThemeState(remoteTheme as ThemeName);
+            void AsyncStorage.setItem("mk_theme", remoteTheme).catch(() => {});
+          }
+          const remoteNotifPrefs = meta.mk_notification_prefs;
+          if (remoteNotifPrefs && typeof remoteNotifPrefs === "object") {
+            const merged = {
+              ...DEFAULT_NOTIFICATION_PREFS,
+              ...(remoteNotifPrefs as Partial<NotificationPrefs>),
+            };
+            notificationPrefsRef.current = merged;
+            setNotificationPrefsState(merged);
+            void writeNotificationPrefs(merged).catch(() => {});
+          }
           setProfile((prev) => ({
             ...prev,
             id: session.user.id,
             email: session.user.email || prev.email,
             name:
-              (session.user.user_metadata?.full_name as string) ||
-              (session.user.user_metadata?.name as string) ||
+              (meta.full_name as string) ||
+              (meta.name as string) ||
               prev.name,
           }));
         }
@@ -1874,11 +1505,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     notificationPrefsRef.current = next;
     setNotificationPrefsState(next);
     await writeNotificationPrefs(next).catch(() => {});
+    // Sync to Supabase user_metadata so preferences follow the user across devices.
+    void supabase.auth.updateUser({ data: { mk_notification_prefs: next } }).catch(() => {});
   }, []);
 
   async function setTheme(t: ThemeName) {
     setThemeState(t);
     await AsyncStorage.setItem("mk_theme", t);
+    // Sync to Supabase user_metadata so the chosen theme follows the user across devices.
+    void supabase.auth.updateUser({ data: { mk_theme: t } }).catch(() => {});
   }
   async function setHasSeenOnboarding(v: boolean) {
     setHasSeenOnboardingState(v);
@@ -2053,6 +1688,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await wipeLocalSession();
     await AsyncStorage.removeItem(PUSH_TOKEN_CACHE_KEY).catch(() => {});
     setIsLoggedIn(false);
+    setMyBooks([]);
+    setFavoriteBooks([]);
+    setFavorites([]);
     setCart([]);
     setOrders([]);
     setChats([]);
@@ -2153,7 +1791,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       distance: undefined,
     };
     setBooks((prev) => [optimisticBook, ...prev.filter((book) => book.id !== createdId)]);
+    setMyBooks((prev) => [optimisticBook, ...prev.filter((book) => book.id !== createdId)]);
     void refreshBooks().catch(() => { });
+    void refreshMyBooks().catch(() => { });
     // Increment browse badge â€” new book listed
     setBrowseNewBooksCount(prev => prev + 1);
   }
@@ -2192,6 +1832,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       await updateBookRemote(id, payload);
       void refreshBooks().catch(() => { });
+      void refreshMyBooks().catch(() => { });
     } catch (error) {
       if (previous) {
         setBooks((prev) => prev.map((book) => (book.id === id ? previous : book)));
@@ -2202,15 +1843,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   async function removeBook(id: string) {
     const previous = books.find((book) => book.id === id);
+    const previousMine = myBooks.find((book) => book.id === id);
     setBooks((prev) =>
+      prev.map((book) => (book.id === id ? { ...book, isSold: true } : book)),
+    );
+    setMyBooks((prev) =>
       prev.map((book) => (book.id === id ? { ...book, isSold: true } : book)),
     );
     try {
       await updateBookRemote(id, { status: "sold" });
       void refreshBooks().catch(() => { });
+      void refreshMyBooks().catch(() => { });
     } catch (error) {
       if (previous) {
         setBooks((prev) => prev.map((book) => (book.id === id ? previous : book)));
+      }
+      if (previousMine) {
+        setMyBooks((prev) => prev.map((book) => (book.id === id ? previousMine : book)));
       }
       throw error;
     }
@@ -2453,11 +2102,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let avatarError = "";
 
     const phoneChanged = (p.phone || "").trim() !== (profile.phone || "").trim();
+    const cleanInterests = Array.isArray(p.interests)
+      ? p.interests.map((item) => String(item || "").trim()).filter(Boolean)
+      : (profile.interests ?? []);
     const payload: Record<string, unknown> = {
       name: p.name,
       phone: p.phone,
       address: p.location,
       bio: p.bio || "",
+      gender: p.gender ?? profile.gender ?? "",
+      university: p.university ?? profile.university ?? "",
+      custom_university: p.customUniversity ?? profile.customUniversity ?? "",
+      school: p.school ?? profile.school ?? "",
+      interests: cleanInterests,
+      hobbies: p.hobbies ?? profile.hobbies ?? "",
     };
 
     let mappedProfile: UserProfile = {
@@ -2466,6 +2124,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       phone: p.phone,
       location: p.location,
       bio: p.bio,
+      gender: String(payload.gender),
+      university: String(payload.university),
+      customUniversity: String(payload.custom_university),
+      school: String(payload.school),
+      interests: cleanInterests,
+      hobbies: String(payload.hobbies),
       imageUri: !hasNewLocalAvatar ? (nextImage || profile.imageUri) : profile.imageUri,
       ...(phoneChanged ? { phoneVerified: false } : {}),
     };
@@ -2481,6 +2145,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
           address: payload.address,
           location_name: payload.address,
           bio: payload.bio,
+          gender: payload.gender,
+          university: payload.university,
+          custom_university: payload.custom_university,
+          school: payload.school,
+          interests: payload.interests,
+          hobbies: payload.hobbies,
         })
         .eq("id", userId)
         .select("*")
@@ -2869,6 +2539,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCatalogActive,
     toggleFavorite,
     refreshBooks,
+    refreshMyBooks,
     refreshFavorites,
     setHasSeenCart,
     addToCart,
@@ -2917,6 +2588,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCatalogActive,
     toggleFavorite,
     refreshBooks,
+    refreshMyBooks,
     refreshFavorites,
     setHasSeenCart,
     addToCart,
@@ -2969,6 +2641,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCatalogActive: (...args: Parameters<typeof setCatalogActive>) => contextActionsRef.current.setCatalogActive(...args),
     toggleFavorite: (...args: Parameters<typeof toggleFavorite>) => contextActionsRef.current.toggleFavorite(...args),
     refreshBooks: (...args: Parameters<typeof refreshBooks>) => contextActionsRef.current.refreshBooks(...args),
+    refreshMyBooks: (...args: Parameters<typeof refreshMyBooks>) => contextActionsRef.current.refreshMyBooks(...args),
     refreshFavorites: (...args: Parameters<typeof refreshFavorites>) => contextActionsRef.current.refreshFavorites(...args),
   }), []);
 
@@ -3026,6 +2699,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const booksValue = useMemo<BooksStateValue>(() => ({
     books,
+    myBooks,
+    favoriteBooks,
     booksLoading,
     booksTotal,
     booksHasMore,
@@ -3036,6 +2711,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ...stableBooksActions,
   }), [
     books,
+    myBooks,
+    favoriteBooks,
     booksLoading,
     booksTotal,
     booksHasMore,

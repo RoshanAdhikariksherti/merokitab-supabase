@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, RefreshControl,
+  View, Text, StyleSheet, ScrollView, Pressable, TextInput, Platform, RefreshControl, ActivityIndicator,
 } from "react-native";
 import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,7 +33,17 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const { profile, updateProfile, colors, logout, isLoggedIn, refreshProfile } = useSessionState();
   const r = useResponsive();
-  const { books, booksLoading, removeBook, favorites, refreshBooks, refreshFavorites } = useBooksState();
+  const {
+    books,
+    myBooks,
+    favoriteBooks: backendFavoriteBooks,
+    booksLoading,
+    removeBook,
+    favorites,
+    refreshBooks,
+    refreshMyBooks,
+    refreshFavorites,
+  } = useBooksState();
   const { orders, refreshOrders } = useCartState();
   const { chats, refreshChats } = useChatsState();
   const topInset = Platform.OS === "web" ? 67 : insets.top;
@@ -41,6 +51,7 @@ export default function ProfileScreen() {
 
   const { showLogoutConfirm, showSuccess, showAlert, showToast, showOrderReceipt } = useMUI();
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState(profile);
   const [activeTab, setActiveTab] = useState<ProfileTab>("listings");
   const [refreshing, setRefreshing] = useState(false);
@@ -48,21 +59,26 @@ export default function ProfileScreen() {
   // (AppContext recreates refresh* functions on every render, so depending on them directly
   // would re-trigger useFocusEffect in an infinite loop).
   const activeTabRef = useRef<ProfileTab>(activeTab);
-  activeTabRef.current = activeTab;
   const refreshFnsRef = useRef({
     refreshProfile,
     refreshBooks,
+    refreshMyBooks,
     refreshFavorites,
     refreshOrders,
     refreshChats,
   });
-  refreshFnsRef.current = {
-    refreshProfile,
-    refreshBooks,
-    refreshFavorites,
-    refreshOrders,
-    refreshChats,
-  };
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+    refreshFnsRef.current = {
+      refreshProfile,
+      refreshBooks,
+      refreshMyBooks,
+      refreshFavorites,
+      refreshOrders,
+      refreshChats,
+    };
+  });
 
   // Reload what the active tab shows (plus the profile header). Shared by pull-to-refresh and focus.
   const refreshActiveData = useCallback(async () => {
@@ -97,26 +113,55 @@ export default function ProfileScreen() {
     if (params.tab === "messages") setActiveTab("messages");
   }, [params.tab]);
 
-  const myListings = useMemo(
-    () =>
-      books.filter(
-        (b) =>
-          b.sellerPhone === profile.phone ||
-          (profile.userId && b.sellerPhone === profile.userId) ||
-          (profile.id && b.sellerPhone === profile.id),
-      ),
-    [books, profile.phone, profile.userId, profile.id],
-  );
+  const myListings = useMemo(() => {
+    if (Array.isArray(myBooks) && (myBooks.length > 0 || typeof refreshMyBooks === "function")) {
+      return myBooks;
+    }
+    return books.filter(
+      (b) =>
+        b.sellerPhone === profile.phone ||
+        (profile.userId && b.sellerPhone === profile.userId) ||
+        (profile.id && b.sellerPhone === profile.id),
+    );
+  }, [myBooks, refreshMyBooks, books, profile.phone, profile.userId, profile.id]);
   const activeListings = useMemo(() => myListings.filter(b => !b.isSold), [myListings]);
   const favoriteIdSet = useMemo(() => new Set(favorites), [favorites]);
-  const favoriteBooks = useMemo(
-    () => books.filter(b => favoriteIdSet.has(b.id)),
-    [books, favoriteIdSet],
-  );
+  const favoriteBooks = useMemo(() => {
+    if (Array.isArray(backendFavoriteBooks) && backendFavoriteBooks.length > 0) {
+      return backendFavoriteBooks.filter((b) => favoriteIdSet.has(b.id));
+    }
+    return books.filter(b => favoriteIdSet.has(b.id));
+  }, [backendFavoriteBooks, books, favoriteIdSet]);
+
+  function handleSelectTab(tab: ProfileTab) {
+    setActiveTab(tab);
+    if (isLoggedIn) {
+      void refreshForActiveTab(tab, isLoggedIn, {
+        refreshProfile,
+        refreshBooks,
+        refreshMyBooks,
+        refreshFavorites,
+        refreshOrders,
+        refreshChats,
+      });
+    }
+  }
 
   async function handleSave() {
+    if (saving) return;
+    const trimmedName = (draft.name || "").trim();
+    if (!trimmedName) {
+      showToast("Name is required.", "warning");
+      return;
+    }
+    setSaving(true);
     try {
-      const result = await updateProfile(draft);
+      const result = await updateProfile({
+        ...draft,
+        name: trimmedName,
+        location: (draft.location || "").trim(),
+        bio: (draft.bio || "").trim(),
+      });
       // The provider swallows the network error and reports it here, so a failed save no longer
       // shows the success dialog and closes the editor.
       if (result?.ok === false) {
@@ -142,6 +187,8 @@ export default function ProfileScreen() {
         error instanceof Error ? error.message : "Profile could not be saved. Please try again.",
         "error",
       );
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -189,7 +236,25 @@ export default function ProfileScreen() {
   }
 
   async function handleDeleteListing(id: string) {
-    showAlert({ title: "Remove Listing", message: "This will permanently remove your listing.", type: "warning", confirmText: "Remove", cancelText: "Cancel", destructive: true, onConfirm: () => removeBook(id) });
+    showAlert({
+      title: "Remove Listing",
+      message: "This will permanently remove your listing.",
+      type: "warning",
+      confirmText: "Remove",
+      cancelText: "Cancel",
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          await removeBook(id);
+          showToast("Listing removed.", "success");
+        } catch (error) {
+          showToast(
+            error instanceof Error ? error.message : "Failed to remove listing.",
+            "error",
+          );
+        }
+      },
+    });
   }
 
   async function handleEditListing(id: string) {
@@ -229,7 +294,7 @@ export default function ProfileScreen() {
       method: order.paymentMethod,
       date: new Date(order.createdAt).toLocaleString(),
       status: order.status,
-      onCancel: () => handleCancelOrder(order.id)
+      onCancel: order.status === "pending" ? () => handleCancelOrder(order.id) : undefined,
     });
   }
 
@@ -245,6 +310,7 @@ export default function ProfileScreen() {
         try {
           const { cancelOrder } = await import("@/lib/supabase-data");
           await cancelOrder(orderId);
+          await refreshOrders();
           showToast("Order cancelled successfully", "success");
         } catch (e: any) {
           showToast(e.message || "Failed to cancel order", "error");
@@ -316,25 +382,70 @@ export default function ProfileScreen() {
 
             <View style={styles.profileInfo}>
               {editing ? (
-                <TextInput
-                  style={[styles.nameInput, { color: "#fff", borderBottomColor: "#fff" }]}
-                  value={draft.name} onChangeText={v => setDraft(d => ({ ...d, name: v }))}
-                />
+                <>
+                  <TextInput
+                    testID="profile-name-input"
+                    style={[styles.nameInput, { color: "#fff", borderBottomColor: "#fff" }]}
+                    value={draft.name}
+                    onChangeText={v => setDraft(d => ({ ...d, name: v }))}
+                    placeholder="Full name"
+                    placeholderTextColor="rgba(255,255,255,0.6)"
+                  />
+                  <TextInput
+                    testID="profile-location-input"
+                    style={[styles.metaInput, { color: "#fff", borderBottomColor: "rgba(255,255,255,0.5)" }]}
+                    value={draft.location}
+                    onChangeText={v => setDraft(d => ({ ...d, location: v }))}
+                    placeholder="City / Area (e.g. Kathmandu)"
+                    placeholderTextColor="rgba(255,255,255,0.6)"
+                  />
+                  <TextInput
+                    testID="profile-bio-input"
+                    style={[styles.metaInput, { color: "#fff", borderBottomColor: "rgba(255,255,255,0.5)" }]}
+                    value={draft.bio || ""}
+                    onChangeText={v => setDraft(d => ({ ...d, bio: v }))}
+                    placeholder="Short bio..."
+                    placeholderTextColor="rgba(255,255,255,0.6)"
+                  />
+                </>
               ) : (
-                <Text style={styles.name}>{profile.name}</Text>
+                <>
+                  <Text style={styles.name}>{profile.name}</Text>
+                  <Text style={styles.email}>{profile.email}</Text>
+                  {Boolean(profile.location) && (
+                    <View style={styles.metaRow}>
+                      <Ionicons name="location-outline" size={13} color="rgba(255,255,255,0.85)" />
+                      <Text style={styles.metaText} numberOfLines={1}>{profile.location}</Text>
+                    </View>
+                  )}
+                  {Boolean(profile.bio) && (
+                    <Text style={styles.bioText} numberOfLines={2}>{profile.bio}</Text>
+                  )}
+                </>
               )}
-              <Text style={styles.email}>{profile.email}</Text>
-              <Pressable
-                style={styles.editBtn}
-                onPress={() => setEditing(prev => {
-                  const next = !prev;
-                  if (!next) setDraft(profile);
-                  return next;
-                })}
-              >
-                <Ionicons name={editing ? "close" : "create-outline"} size={14} color="#fff" />
-                <Text style={styles.editBtnText}>{editing ? "Cancel" : "Edit Profile"}</Text>
-              </Pressable>
+              <View style={styles.actionRow}>
+                <Pressable
+                  style={styles.editBtn}
+                  onPress={() => setEditing(prev => {
+                    const next = !prev;
+                    if (!next) setDraft(profile);
+                    return next;
+                  })}
+                >
+                  <Ionicons name={editing ? "close" : "create-outline"} size={14} color="#fff" />
+                  <Text style={styles.editBtnText}>{editing ? "Cancel" : "Edit Profile"}</Text>
+                </Pressable>
+                {!editing && (
+                  <Pressable
+                    testID="profile-full-edit-button"
+                    style={styles.editBtn}
+                    onPress={() => router.push("/edit-profile")}
+                  >
+                    <Ionicons name={profile.phoneVerified ? "checkmark-circle" : "shield-outline"} size={14} color={profile.phoneVerified ? "#86EFAC" : "#fff"} />
+                    <Text style={styles.editBtnText}>{profile.phoneVerified ? "Details" : "Verify & Details"}</Text>
+                  </Pressable>
+                )}
+              </View>
             </View>
           </View>
 
@@ -363,7 +474,7 @@ export default function ProfileScreen() {
               key={tab}
               testID={`profile-tab-${tab}`}
               style={[styles.tab, activeTab === tab && { borderBottomColor: colors.primary }]}
-              onPress={() => setActiveTab(tab)}
+              onPress={() => handleSelectTab(tab)}
             >
               <Text style={[styles.tabText, { color: activeTab === tab ? colors.primary : colors.textTertiary }]}>
                 {tab === "listings" ? "My Listings" : tab === "favorites" ? "Wishlist" : tab === "orders" ? "Orders" : "Messages"}
@@ -378,7 +489,7 @@ export default function ProfileScreen() {
           {activeTab === "listings" && (
             <View style={styles.grid}>
               {booksLoading && activeListings.length === 0 ? (
-                <ShimmerBookGrid columns={2} rows={2} />
+                <ShimmerBookGrid columns={2} rows={2} colors={colors} />
               ) : activeListings.length === 0 ? (
                 <View style={styles.empty}>
                   <Text style={{ color: colors.textSecondary }}>No books listed yet.</Text>
@@ -403,7 +514,7 @@ export default function ProfileScreen() {
           {activeTab === "favorites" && (
             <View style={styles.grid}>
               {booksLoading && favoriteBooks.length === 0 ? (
-                <ShimmerBookGrid columns={2} rows={2} />
+                <ShimmerBookGrid columns={2} rows={2} colors={colors} />
               ) : favoriteBooks.length === 0 ? (
                 <View style={styles.empty}>
                   <Text style={{ color: colors.textSecondary }}>No favorite books yet.</Text>
@@ -428,8 +539,10 @@ export default function ProfileScreen() {
                 >
                   <View style={styles.orderHead}>
                     <Text style={[styles.orderId, { color: colors.textPrimary }]}>ID: #{order.id.slice(-6)}</Text>
-                    <View style={[styles.statusTag, { backgroundColor: colors.tag }]}>
-                      <Text style={[styles.statusText, { color: colors.primary }]}>{order.status}</Text>
+                    <View style={[styles.statusTag, { backgroundColor: order.status === "cancelled" ? "rgba(239,68,68,0.14)" : colors.tag }]}>
+                      <Text style={[styles.statusText, { color: order.status === "cancelled" ? colors.error : order.status === "delivered" ? "#16A34A" : colors.primary }]}>
+                        {order.status}
+                      </Text>
                     </View>
                   </View>
                   {order.items.map((item, i) => (
@@ -507,9 +620,9 @@ export default function ProfileScreen() {
       </ScrollView>
 
       {editing && (
-        <View style={[styles.editFab, { backgroundColor: colors.primary }]}>
-          <Pressable style={styles.fabBtn} onPress={handleSave}>
-            <Ionicons name="checkmark" size={28} color="#fff" />
+        <View style={[styles.editFab, { backgroundColor: colors.primary, opacity: saving ? 0.75 : 1 }]}>
+          <Pressable testID="profile-save-button" style={styles.fabBtn} onPress={handleSave} disabled={saving}>
+            {saving ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="checkmark" size={28} color="#fff" />}
           </Pressable>
         </View>
       )}
@@ -537,8 +650,13 @@ const styles = StyleSheet.create({
   profileInfo: { flex: 1, gap: 4 },
   name: { fontSize: 24, fontFamily: "Poppins_700Bold", color: "#fff" },
   nameInput: { fontSize: 22, fontFamily: "Poppins_700Bold", borderBottomWidth: 1, paddingBottom: 2 },
+  metaInput: { fontSize: 13, fontFamily: "Poppins_400Regular", borderBottomWidth: 1, paddingBottom: 2, marginTop: 4 },
   email: { fontSize: 13, fontFamily: "Poppins_400Regular", color: "rgba(255,255,255,0.8)" },
-  editBtn: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.2)", paddingHorizontal: 15, paddingVertical: 8, borderRadius: 20, alignSelf: "flex-start", marginTop: 10 },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
+  metaText: { fontSize: 12, fontFamily: "Poppins_500Medium", color: "rgba(255,255,255,0.9)", flex: 1 },
+  bioText: { fontSize: 12, fontFamily: "Poppins_400Regular", color: "rgba(255,255,255,0.85)", marginTop: 2, lineHeight: 17 },
+  actionRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 10 },
+  editBtn: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.2)", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },
   editBtnText: { fontSize: 12, fontFamily: "Poppins_600SemiBold", color: "#fff" },
   statsRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 30, marginTop: 30 },
   stat: { alignItems: "center" },

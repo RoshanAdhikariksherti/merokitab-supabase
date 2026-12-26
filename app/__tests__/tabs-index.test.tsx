@@ -1,13 +1,15 @@
 import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import HomeScreen from '../(tabs)/index';
-import { useBooksState, useNotificationsState, useSessionState } from '@/context/AppContext';
+import { useBooksState, useCartState, useNotificationsState, useSessionState } from '@/context/AppContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 jest.mock('@/context/AppContext', () => ({
   useBooksState: jest.fn(),
+  useCartState: jest.fn(),
   useNotificationsState: jest.fn(),
   useSessionState: jest.fn(),
+  mapServerBook: (raw: Record<string, unknown>) => raw,
 }));
 
 jest.mock('@/components/BookCard', () => ({
@@ -46,7 +48,13 @@ describe('Home tab index screen', () => {
       profile: { name: 'Reader', id: 'u1', userId: 'u1', phone: '9800' },
       colors,
     });
-    (useBooksState as jest.Mock).mockReturnValue({ books: [] });
+    (useBooksState as jest.Mock).mockReturnValue({
+      books: [],
+      booksLoading: false,
+      refreshBooks: jest.fn().mockResolvedValue([]),
+      setCatalogActive: jest.fn(),
+    });
+    (useCartState as jest.Mock).mockReturnValue({ cartCount: 0 });
     (useNotificationsState as jest.Mock).mockReturnValue({ unreadNotifCount: 0 });
     (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
   });

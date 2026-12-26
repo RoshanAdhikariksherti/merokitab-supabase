@@ -188,7 +188,7 @@ function RootLayoutNav() {
     // instead of a blank white frame between the splash and the first real screen.
     return (
       <View style={[styles.container, { backgroundColor: colors.background, paddingTop: Platform.OS === "web" ? 80 : 70 }]}>
-        <ShimmerPage rows={5} />
+        <ShimmerPage rows={2} colors={colors} />
       </View>
     );
   }

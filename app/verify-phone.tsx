@@ -26,6 +26,7 @@ export default function VerifyPhoneScreen() {
   const {
     profile,
     colors,
+    isLoggedIn,
     verifyPhoneSendCode,
     verifyPhoneCheckCode,
     verifyWhatsAppSendCode,
@@ -43,8 +44,18 @@ export default function VerifyPhoneScreen() {
   const [code, setCode] = useState(["", "", "", "", "", ""]);
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
+  const [inlineError, setInlineError] = useState("");
   const inputRefs = useRef<(TextInput | null)[]>([]);
   const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function handleModeSwitch(nextMode: VerificationMode) {
+    if (nextMode === mode || loading) return;
+    setMode(nextMode);
+    setStep("input");
+    setCode(["", "", "", "", "", ""]);
+    setCountdown(0);
+    setInlineError("");
+  }
 
   // Clear the post-verify redirect if the user leaves first — prevents a stale safeBack("/login").
   useEffect(
@@ -67,6 +78,11 @@ export default function VerifyPhoneScreen() {
   const fullPhone = `${countryCode}${phoneNumber.trim()}`;
 
   async function handleSendCode() {
+    setInlineError("");
+    if (!isLoggedIn) {
+      showWarning("Sign In Required", "Please sign in to verify your phone number.");
+      return;
+    }
     const rawNumber = phoneNumber.trim();
     if (!rawNumber) {
       showWarning("Phone Required", "Please enter your mobile phone number.");
@@ -90,13 +106,16 @@ export default function VerifyPhoneScreen() {
           if (Platform.OS !== "web") {
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           }
+          setCode(["", "", "", "", "", ""]);
           setStep("verify");
           setCountdown(60);
+          setTimeout(() => inputRefs.current[0]?.focus(), 120);
           showSuccess(
             "WhatsApp Code Sent",
             result.message || "A 6-digit verification code has been sent to your WhatsApp."
           );
         } else {
+          setInlineError(result.message || "Unable to send WhatsApp code.");
           showWarning("Verification Notice", result.message || "Unable to send WhatsApp code.");
         }
       } else {
@@ -105,14 +124,18 @@ export default function VerifyPhoneScreen() {
           if (Platform.OS !== "web") {
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           }
+          setCode(["", "", "", "", "", ""]);
           setStep("verify");
           setCountdown(60);
+          setTimeout(() => inputRefs.current[0]?.focus(), 120);
           showSuccess("SMS Sent", "A 6-digit SMS verification code has been sent.");
         } else {
+          setInlineError(result.message || "Unable to send SMS code.");
           showWarning("SMS Notice", result.message || "Unable to send SMS code.");
         }
       }
     } catch (err: any) {
+      setInlineError(err?.message || "Failed to initiate verification.");
       showToast(err?.message || "Failed to initiate verification.", "error");
     } finally {
       setLoading(false);
@@ -120,13 +143,33 @@ export default function VerifyPhoneScreen() {
   }
 
   function handleCodeChange(text: string, index: number) {
-    const cleanDigit = text.replace(/\D/g, "").slice(-1);
+    if (inlineError) setInlineError("");
+    const digits = text.replace(/\D/g, "");
+    if (!digits) {
+      const next = [...code];
+      next[index] = "";
+      setCode(next);
+      return;
+    }
+    // Support pasting a full/partial OTP code directly into any digit box.
+    if (digits.length > 1) {
+      const next = [...code];
+      let lastFilled = index;
+      for (let i = 0; i < digits.length && index + i < 6; i++) {
+        next[index + i] = digits[i];
+        lastFilled = index + i;
+      }
+      setCode(next);
+      inputRefs.current[Math.min(5, lastFilled)]?.focus();
+      return;
+    }
+
     const newCode = [...code];
-    newCode[index] = cleanDigit;
+    newCode[index] = digits;
     setCode(newCode);
 
     // Auto-advance to next input
-    if (cleanDigit && index < 5) {
+    if (index < 5) {
       inputRefs.current[index + 1]?.focus();
     }
   }
@@ -178,9 +221,11 @@ export default function VerifyPhoneScreen() {
         if (Platform.OS !== "web") {
           await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         }
+        setInlineError(result.message || "Invalid verification code.");
         showWarning("Verification Failed", result.message || "Invalid verification code.");
       }
     } catch (err: any) {
+      setInlineError(err?.message || "Failed to verify code.");
       showToast(err?.message || "Failed to verify code.", "error");
     } finally {
       setLoading(false);
@@ -259,7 +304,7 @@ export default function VerifyPhoneScreen() {
                 styles.modeBtn,
                 mode === "whatsapp" && { backgroundColor: "#25D366" },
               ]}
-              onPress={() => setMode("whatsapp")}
+              onPress={() => handleModeSwitch("whatsapp")}
             >
               <Ionicons
                 name="logo-whatsapp"
@@ -281,7 +326,7 @@ export default function VerifyPhoneScreen() {
                 styles.modeBtn,
                 mode === "sms" && { backgroundColor: colors.primary },
               ]}
-              onPress={() => setMode("sms")}
+              onPress={() => handleModeSwitch("sms")}
             >
               <Ionicons
                 name="chatbubble-ellipses-outline"
@@ -377,7 +422,7 @@ export default function VerifyPhoneScreen() {
                 <Text style={[styles.sectionHeading, { color: colors.textPrimary }]}>
                   Enter Verification Code
                 </Text>
-                <Pressable onPress={() => setStep("input")} hitSlop={10}>
+                <Pressable onPress={() => { setStep("input"); setCode(["", "", "", "", "", ""]); setInlineError(""); }} hitSlop={10}>
                   <Text style={[styles.changeNumberText, { color: colors.primary }]}>Change</Text>
                 </Pressable>
               </View>
@@ -407,11 +452,17 @@ export default function VerifyPhoneScreen() {
                     onChangeText={(text) => handleCodeChange(text, index)}
                     onKeyPress={(e) => handleKeyPress(e, index)}
                     keyboardType="number-pad"
-                    maxLength={1}
+                    maxLength={6}
                     selectTextOnFocus
                   />
                 ))}
               </View>
+
+              {inlineError ? (
+                <Text style={{ color: colors.error || "#EF4444", fontSize: 12, fontFamily: "Poppins_500Medium", textAlign: "center", marginBottom: 12, marginTop: -10 }}>
+                  {inlineError}
+                </Text>
+              ) : null}
 
               {/* Verify Button */}
               <Pressable

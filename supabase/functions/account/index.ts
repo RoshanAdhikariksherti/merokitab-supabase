@@ -14,12 +14,34 @@ import {
   supabaseUrl,
 } from "../_shared/supabase.ts";
 
-async function readAuthUser(userId: string) {
+interface AuthUserRecord {
+  email?: string;
+  phone?: string;
+  app_metadata?: { provider?: string; providers?: unknown };
+  identities?: Array<{ provider?: string }>;
+}
+
+async function readAuthUser(userId: string): Promise<AuthUserRecord | null> {
   const res = await fetch(`${supabaseUrl()}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
     headers: serviceHeaders(),
   });
   if (!res.ok) return null;
-  return (await res.json()) as { email?: string; phone?: string; app_metadata?: Record<string, unknown> };
+  return (await res.json()) as AuthUserRecord;
+}
+
+function hasEmailPasswordProvider(account: AuthUserRecord | null): boolean {
+  if (!account) return false;
+  const providers = Array.isArray(account.app_metadata?.providers)
+    ? account.app_metadata.providers.map((p) => String(p).toLowerCase())
+    : [];
+  if (providers.includes("email")) return true;
+  if (typeof account.app_metadata?.provider === "string" && account.app_metadata.provider.toLowerCase() === "email") {
+    return true;
+  }
+  if (Array.isArray(account.identities) && account.identities.some((id) => String(id?.provider || "").toLowerCase() === "email")) {
+    return true;
+  }
+  return false;
 }
 
 async function verifyPassword(email: string, password: string) {
@@ -37,9 +59,9 @@ async function handleDelete(req: Request) {
   const auth = await authenticateUser(req);
   if (!auth) return errorResponse("Unauthorized", 401);
 
-  const body = (await req.json().catch(() => ({}))) as { password?: string };
+  const body = (await req.json().catch(() => ({}))) as { password?: string; confirmation?: string };
   const password = String(body.password || "");
-  if (!password) return errorResponse("Password is required to delete your account");
+  const confirmation = String(body.confirmation || "").trim().toUpperCase();
 
   // GoTrue rate-limits sign-in per IP; this endpoint would otherwise be a second, unlimited
   // password oracle for anyone holding a stolen access token.
@@ -53,13 +75,23 @@ async function handleDelete(req: Request) {
   }
 
   const account = await readAuthUser(auth.userId);
-  const email = (account?.email || "").trim();
-  if (!email) {
-    return errorResponse("This account signs in with a social provider. Use that provider to sign in, then set a password before deleting the account.");
-  }
+  if (!account) return errorResponse("Account not found", 404);
 
-  if (!(await verifyPassword(email, password))) {
-    return errorResponse("Password is incorrect");
+  const email = (account.email || "").trim();
+  const usesPassword = hasEmailPasswordProvider(account) && Boolean(email);
+
+  if (usesPassword) {
+    if (!password) return errorResponse("Password is required to delete your account");
+    if (!(await verifyPassword(email, password))) {
+      return errorResponse("Password is incorrect");
+    }
+  } else {
+    // OAuth / social-login (e.g. Google) and passwordless accounts cannot verify a password.
+    // Require an explicit typed confirmation ("DELETE") alongside the live verified Bearer token.
+    const typedConfirm = confirmation || password.trim().toUpperCase();
+    if (typedConfirm !== "DELETE") {
+      return errorResponse("Type DELETE to confirm deleting your account.");
+    }
   }
 
   const purge = await callRpc<Record<string, number>>("mk_purge_account", { p_user_id: auth.userId });

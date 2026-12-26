@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Platform, Animated, useWindowDimensions,
+  View, Text, StyleSheet, ScrollView, Pressable, Platform, Animated, useWindowDimensions, RefreshControl,
 } from "react-native";
 import { Image } from "expo-image";
 import { useResponsive, centeredContent } from "@/lib/responsive";
@@ -18,7 +18,7 @@ import {
 import { useMUI } from "@/components/MaterialUI";
 import { formatBookPriceLabel, isFreeSoftcopyPrice } from "@/lib/book-price";
 import { AdBanner } from "@/components/AdBanner";
-import { ShimmerCard, ShimmerRows } from "@/components/Shimmer";
+import { ShimmerCartScreen } from "@/components/Shimmer";
 import { useAnimatedValue } from "@/hooks/useAnimatedValue";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
@@ -51,7 +51,7 @@ function QuantityStepper({ quantity, onDecrease, onIncrease, colors, disabled, t
   );
 }
 
-function AnimatedCartItem({ item, onRemove, onPress, onIncrease, onDecrease, onSelect, selected, colors, index, unavailable }: {
+function AnimatedCartItem({ item, onRemove, onPress, onIncrease, onDecrease, onSelect, selected, colors, index, unavailable, qtyBusy }: {
   item: ResolvedCartItem;
   onRemove: () => void;
   onPress: () => void;
@@ -62,6 +62,7 @@ function AnimatedCartItem({ item, onRemove, onPress, onIncrease, onDecrease, onS
   colors: any;
   index: number;
   unavailable?: boolean;
+  qtyBusy?: boolean;
 }) {
   const { book, quantity, bookId } = item;
   const slideX = useAnimatedValue(60);
@@ -142,6 +143,7 @@ function AnimatedCartItem({ item, onRemove, onPress, onIncrease, onDecrease, onS
               onDecrease={onDecrease}
               onIncrease={onIncrease}
               colors={colors}
+              disabled={qtyBusy}
               testIdSuffix={bookId || String(index)}
             />
           )}
@@ -156,7 +158,7 @@ function AnimatedCartItem({ item, onRemove, onPress, onIncrease, onDecrease, onS
 
 export default function CartScreen() {
   const insets = useSafeAreaInsets();
-  const { books, booksLoading } = useBooksState();
+  const { books, booksLoading, refreshBooks } = useBooksState();
   const {
     cart, cartTotal, cartCount, removeFromCart, updateCartQuantity, clearCart, setHasSeenCart,
   } = useCartState();
@@ -170,6 +172,18 @@ export default function CartScreen() {
   const isCompact = width < 390;
 
   const [deselectedIds, setDeselectedIds] = useState<Set<string>>(new Set());
+  const [refreshing, setRefreshing] = useState(false);
+  const [busyQtyIds, setBusyQtyIds] = useState<Set<string>>(new Set());
+
+  const handleRefresh = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await refreshBooks();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshing, refreshBooks]);
 
   const headerY = useAnimatedValue(-30);
   const headerOp = useAnimatedValue(0);
@@ -217,28 +231,33 @@ export default function CartScreen() {
 
   // Group available items by seller so a multi-seller cart can be checked out one seller at a
   // time (mk_place_order only accepts a single seller and clears the whole cart server-side).
+  // mapServerBook stores the seller UUID on `sellerPhone`, so check it as well as raw seller_id/sellerId.
   const sellerGroups = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; items: ResolvedCartItem[]; total: number }>();
+    const map = new Map<string, { id: string; name: string; items: ResolvedCartItem[]; total: number; allFree: boolean }>();
     for (const item of availableItems) {
       const b = item.book;
-      const sid = String(b.seller_id || b.sellerId || "").trim() || "__unknown__";
+      const sid = String(b.seller_id || b.sellerId || b.sellerPhone || "").trim() || "__unknown__";
       const existing = map.get(sid);
-      const linePrice = isFreeSoftcopyPrice(b.price, b.isSoftcopy) ? 0 : b.price * item.quantity;
+      const isFree = isFreeSoftcopyPrice(b.price, b.isSoftcopy);
+      const linePrice = isFree ? 0 : b.price * item.quantity;
       if (existing) {
         existing.items.push(item);
         existing.total += linePrice;
+        existing.allFree = existing.allFree && isFree;
       } else {
         map.set(sid, {
           id: sid,
           name: String(b.seller_name || b.sellerName || "Seller"),
           items: [item],
           total: linePrice,
+          allFree: isFree,
         });
       }
     }
     return Array.from(map.values());
   }, [availableItems]);
   const isMultiSeller = sellerGroups.length > 1;
+  const hasAvailableItems = availableItems.length > 0;
 
   const selectedAvailable = useMemo(
     () => availableItems.filter((i) => !deselectedIds.has(i.bookId)),
@@ -247,7 +266,12 @@ export default function CartScreen() {
   const allSelected = availableItems.length > 0 && selectedAvailable.length === availableItems.length;
 
   const totalSavings = useMemo(
-    () => availableItems.reduce((sum, { book, quantity }) => sum + ((book.originalPrice - book.price) * quantity), 0),
+    () =>
+      availableItems.reduce((sum, { book, quantity }) => {
+        const original = Number(book.originalPrice) || 0;
+        const price = Number(book.price) || 0;
+        return sum + (original > price ? (original - price) * quantity : 0);
+      }, 0),
     [availableItems],
   );
 
@@ -284,12 +308,30 @@ export default function CartScreen() {
   }
 
   async function handleChangeQty(bookId: string, nextQty: number) {
+    if (busyQtyIds.has(bookId) || nextQty < 1 || nextQty > MAX_QTY) return;
+    setBusyQtyIds((prev) => new Set(prev).add(bookId));
     try {
       await updateCartQuantity(bookId, nextQty);
     } catch (error) {
       console.error("Failed to update quantity", error);
       showToast("Couldn't update quantity. Please try again.", "error", 2500);
+    } finally {
+      setBusyQtyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(bookId);
+        return next;
+      });
     }
+  }
+
+  async function handleRemoveUnavailable() {
+    const ids = unavailableItems.map((i) => i.bookId).filter(Boolean);
+    if (ids.length === 0) return;
+    if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const results = await Promise.allSettled(ids.map((id) => removeFromCart(id)));
+    const failed = results.filter((r) => r.status === "rejected").length;
+    if (failed > 0) showToast(`${ids.length - failed} removed, ${failed} failed`, "error", 2500);
+    else showToast("Unavailable items removed", "info", 2000);
   }
 
   function handleClearCart() {
@@ -338,6 +380,15 @@ export default function CartScreen() {
   }
 
   function handleCheckout() {
+    if (!hasAvailableItems) {
+      showAlert({
+        title: "No available items",
+        message: "Remove sold out or unavailable items before proceeding to checkout.",
+        type: "warning",
+        confirmText: "OK",
+      });
+      return;
+    }
     // Login check disabled — allow guest checkout.
     if (isMultiSeller) {
       showAlert({
@@ -370,10 +421,8 @@ export default function CartScreen() {
 
   if (cart.length > 0 && availableItems.length === 0 && unavailableItems.length === 0 && booksLoading) {
     return (
-      <View style={[styles.container, { backgroundColor: colors.background, paddingTop: topInset + 18, paddingHorizontal: 16, gap: 14 }]}>
-        <ShimmerCard height={74} />
-        <ShimmerRows count={3} avatarSize={52} />
-        <ShimmerCard height={150} />
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <ShimmerCartScreen topInset={topInset} colors={colors} />
       </View>
     );
   }
@@ -422,6 +471,14 @@ export default function CartScreen() {
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: isCompact ? 12 : 16, paddingBottom: 120 + tabBarHeight + bottomInset, paddingTop: 14, ...centeredContent(r.width) }}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         {availableItems.length > 0 && (
           <View style={styles.toolbar}>
@@ -474,6 +531,7 @@ export default function CartScreen() {
                   onRemove={() => targetBookId && handleRemove(targetBookId)}
                   onIncrease={() => targetBookId && handleChangeQty(targetBookId, item.quantity + 1)}
                   onDecrease={() => targetBookId && handleChangeQty(targetBookId, item.quantity - 1)}
+                  qtyBusy={busyQtyIds.has(targetBookId)}
                 />
               );
             })}
@@ -482,7 +540,9 @@ export default function CartScreen() {
                 style={({ pressed }) => [styles.sellerCheckoutBtn, { backgroundColor: colors.primary, opacity: pressed ? 0.9 : 1 }]}
                 onPress={() => handleCheckoutSeller(group)}
               >
-                <Text style={styles.sellerCheckoutText}>Checkout this seller · Rs. {group.total}</Text>
+                <Text style={styles.sellerCheckoutText}>
+                  Checkout this seller · {group.allFree ? "Free" : `Rs. ${group.total}`}
+                </Text>
                 <Ionicons name="chevron-forward" size={18} color="#fff" />
               </Pressable>
             )}
@@ -491,7 +551,12 @@ export default function CartScreen() {
 
         {unavailableItems.length > 0 && (
           <View style={{ marginTop: 6 }}>
-            <Text style={[styles.unavailableTitle, { color: colors.textSecondary }]}>Unavailable ({unavailableItems.length})</Text>
+            <View style={styles.unavailableHeaderRow}>
+              <Text style={[styles.unavailableTitle, { color: colors.textSecondary }]}>Unavailable ({unavailableItems.length})</Text>
+              <Pressable onPress={() => void handleRemoveUnavailable()} hitSlop={8} testID="remove-unavailable">
+                <Text style={styles.removeUnavailableText}>Remove all</Text>
+              </Pressable>
+            </View>
             {unavailableItems.map((item, idx) => {
               const targetBookId = item.bookId || item.book?.id || "";
               return (
@@ -549,11 +614,20 @@ export default function CartScreen() {
 
       <View style={[styles.checkoutBar, { bottom: tabBarHeight, backgroundColor: colors.surface, borderTopColor: colors.border, left: isCompact ? 8 : 10, right: isCompact ? 8 : 10 }]}>
         <Pressable
-          style={({ pressed }) => [styles.checkoutBtn, { backgroundColor: isMultiSeller ? "#9CA3AF" : colors.primary, opacity: pressed ? 0.9 : 1 }]}
+          style={({ pressed }) => [
+            styles.checkoutBtn,
+            { backgroundColor: isMultiSeller || !hasAvailableItems ? "#9CA3AF" : colors.primary, opacity: pressed ? 0.9 : 1 },
+          ]}
           onPress={handleCheckout}
-          disabled={isMultiSeller}
+          disabled={isMultiSeller || !hasAvailableItems}
         >
-          <Text style={styles.checkoutBtnText}>{isMultiSeller ? "Checkout one seller at a time" : "Proceed to checkout"}</Text>
+          <Text style={styles.checkoutBtnText}>
+            {!hasAvailableItems
+              ? "No available items"
+              : isMultiSeller
+                ? "Checkout one seller at a time"
+                : "Proceed to checkout"}
+          </Text>
         </Pressable>
       </View>
     </View>
@@ -608,7 +682,9 @@ const styles = StyleSheet.create({
   sellerHeaderCount: { fontSize: 12, fontFamily: "Poppins_400Regular" },
   sellerCheckoutBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 14, paddingVertical: 12, marginBottom: 12 },
   sellerCheckoutText: { fontSize: 13, fontFamily: "Poppins_700Bold", color: "#fff" },
-  unavailableTitle: { fontSize: 13, fontFamily: "Poppins_600SemiBold", marginBottom: 8, marginTop: 4 },
+  unavailableHeaderRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8, marginTop: 4 },
+  unavailableTitle: { fontSize: 13, fontFamily: "Poppins_600SemiBold" },
+  removeUnavailableText: { fontSize: 12, fontFamily: "Poppins_600SemiBold", color: "#EF4444" },
   warningBox: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderRadius: 14, marginBottom: 12, backgroundColor: "#FEF3C7", borderWidth: 1, borderColor: "#FCD34D" },
   warningText: { flex: 1, fontSize: 12, fontFamily: "Poppins_500Medium", color: "#92400E", lineHeight: 17 },
   summaryCard: {

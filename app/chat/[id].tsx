@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
-  ActivityIndicator, Animated, FlatList, Image,
+  ActivityIndicator, Animated, FlatList,
   Platform, Pressable, StyleSheet,
   Text, TextInput, View, Modal, Alert, Keyboard, Share
 } from "react-native";
+import { Image } from "expo-image";
 import { useLocalSearchParams } from "expo-router";
 import { safeBack } from "@/lib/navigation";
 import { useResponsive, centeredContent } from "@/lib/responsive";
@@ -21,13 +22,13 @@ import type { ThemeColors, ThemeName } from "@/constants/colors";
 import { optimizeImageForUpload } from "@/lib/media-optimizer";
 import { redactSensitiveText } from "@/lib/redact";
 import { checkChatMessagePolicy } from "@/lib/chat-policy";
-import { Shimmer, ShimmerAvatar, ShimmerRows } from "@/components/Shimmer";
+import { ShimmerChatScreen } from "@/components/Shimmer";
 import { useAnimatedValue } from "@/hooks/useAnimatedValue";
 
 const IMAGE_MEDIA_TYPE = ["images"] as ImagePicker.MediaType[];
 const ALLOWED_IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
 const ALLOWED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
-const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
+const QUICK_REACTIONS = ["Ã°Å¸â€˜Â", "Ã¢ÂÂ¤Ã¯Â¸Â", "Ã°Å¸Ëœâ€š", "Ã°Å¸ËœÂ®", "Ã°Å¸ËœÂ¢", "Ã°Å¸â€Â¥"];
 
 function formatFileSize(bytes?: number) {
   if (!bytes || bytes <= 0) return "0 KB";
@@ -57,7 +58,7 @@ function shareTextForMessage(message: ChatMessage, otherUserName: string) {
   return message.text || "Message";
 }
 
-/** Timestamp formatting is memoized per row — toLocaleTimeString is costly on Android. */
+/** Timestamp formatting is memoized per row Ã¢â‚¬â€ toLocaleTimeString is costly on Android. */
 function formatMessageClock(timestamp: string) {
   const parsed = new Date(timestamp);
   if (Number.isNaN(parsed.getTime())) return "";
@@ -101,7 +102,7 @@ const ChatMessageRow = React.memo(
       <View style={[styles.msgRow, isMe ? styles.rowMe : styles.rowOther]}>
         {!isMe && (
           <View style={[styles.msgAvatarWrap, { borderColor: chatUi.avatarRing }]}>
-            <Image source={{ uri: otherUserAvatar }} style={styles.msgAvatar} />
+            <Image source={{ uri: otherUserAvatar }} style={styles.msgAvatar} contentFit="cover" cachePolicy="memory-disk" />
             <View style={[styles.avatarMiniDot, { backgroundColor: chatUi.online }]} />
           </View>
         )}
@@ -125,7 +126,7 @@ const ChatMessageRow = React.memo(
             </View>
           ) : null}
           {item.type === "image" && item.imageUrl ? (
-            <Image source={{ uri: item.imageUrl }} style={styles.chatImage} resizeMode="cover" />
+            <Image source={{ uri: item.imageUrl }} style={styles.chatImage} contentFit="cover" cachePolicy="memory-disk" transition={150} />
           ) : null}
           {item.text && item.text !== "Photo" && item.text !== "[Image]" ? (
             <Text style={[
@@ -621,15 +622,8 @@ export default function ChatDetailScreen() {
 
   if (!chat) {
     return (
-      <View style={[styles.centered, { padding: 20, justifyContent: "flex-start", paddingTop: insets.top + 60 }]}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 22 }}>
-          <ShimmerAvatar size={44} />
-          <View style={{ flex: 1, gap: 8 }}>
-            <Shimmer width="55%" height={14} borderRadius={6} />
-            <Shimmer width="30%" height={10} borderRadius={6} />
-          </View>
-        </View>
-        <ShimmerRows count={6} avatarSize={36} />
+      <View style={[styles.centered, { backgroundColor: colors.background, alignItems: "stretch", justifyContent: "flex-start" }]}>
+        <ShimmerChatScreen topInset={insets.top} colors={colors} />
       </View>
     );
   }
@@ -654,7 +648,7 @@ export default function ChatDetailScreen() {
           </Pressable>
           <View style={styles.headerUser}>
             <View style={styles.avatarBorder}>
-              <Image source={{ uri: chat.otherUserAvatar }} style={styles.headerAvatar} />
+              <Image source={{ uri: chat.otherUserAvatar }} style={styles.headerAvatar} contentFit="cover" cachePolicy="memory-disk" />
               <View style={[styles.onlineDot, { backgroundColor: chat.otherUserOnline ? chatUi.online : "#94A3B8" }]} />
             </View>
             <View style={styles.headerText}>
